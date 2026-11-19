@@ -640,15 +640,20 @@ async function main() {
       const count = document.getElementById('wallpaper-library-count');
       const addBtn = document.getElementById('wallpaper-add-btn');
       const addSpan = document.getElementById('wallpaper-add-label');
+      const tabOverflow = Array.from(document.querySelectorAll('#wallpaper-tabs .wallpaper-tab')).some(
+        (tab) => tab.scrollWidth > tab.clientWidth + 1,
+      );
       return {
         countText: count.textContent,
         addText: addSpan.textContent,
         countClipped: count.scrollWidth > count.clientWidth + 1,
         addClipped: addSpan.scrollWidth > addBtn.clientWidth + 1,
+        tabOverflow,
       };
     });
     assert.strictEqual(narrowClip.countClipped, false, `340px EN count clipped: "${narrowClip.countText}"`);
     assert.strictEqual(narrowClip.addClipped, false, `340px EN add button clipped: "${narrowClip.addText}"`);
+    assert.strictEqual(narrowClip.tabOverflow, false, '340px EN wallpaper 3 tabs must not clip or overflow');
 
     // Narrow 340px EN check for Clock subview + flip 12h + seconds + English date subtitle
     await narrowPage.click('#settings-back');
@@ -725,8 +730,338 @@ async function main() {
     }
     await shortContext.close();
 
+    // 6. Phase 3 Bing Daily Wallpaper: default-off zero requests, 8-day cache, attribution, save-to-local dedup, offline & responsive check
+    const bingDayPngs = new Map();
+    for (let i = 0; i < 8; i += 1) {
+      bingDayPngs.set(
+        `Day${i}`,
+        encodePng(240, 160, () => [(25 + i * 28) % 255, (70 + i * 20) % 255, (145 + i * 12) % 255, 255]),
+      );
+    }
+    const formatKey = (date) => (
+      `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`
+    );
+    const makeBingFeed = () => ({
+      images: Array.from({ length: 8 }, (_, idx) => {
+        const d = new Date();
+        d.setDate(d.getDate() - idx);
+        const key = formatKey(d);
+        return {
+          startdate: key,
+          enddate: key,
+          url: `/th?id=OHR.Day${idx}.jpg`,
+          copyright: `Bing Mock Scene ${idx} (© Mock Photographer ${idx})`,
+          copyrightlink: `/search?q=BingScene${idx}`,
+          title: `Scene Title ${idx}`,
+        };
+      }),
+    });
+
+    async function attachBingMockRoutes(targetContext, state) {
+      await targetContext.route(/^https:\/\/www\.bing\.com\//, async (route) => {
+        const url = route.request().url();
+        state.requests.push(url);
+        if (state.offline) {
+          await route.abort();
+          return;
+        }
+        if (url.includes('/HPImageArchive.aspx')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json; charset=utf-8',
+            headers: { 'access-control-allow-origin': '*' },
+            body: JSON.stringify(makeBingFeed()),
+          });
+          return;
+        }
+        const dayMatch = /OHR\.(Day\d)\.jpg/.exec(url);
+        if (dayMatch && bingDayPngs.has(dayMatch[1])) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'image/png',
+            headers: { 'access-control-allow-origin': '*' },
+            body: bingDayPngs.get(dayMatch[1]),
+          });
+          return;
+        }
+        await route.abort();
+      });
+    }
+
+    const bingState = { offline: false, requests: [] };
+    const bingContext = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });
+    await attachBingMockRoutes(bingContext, bingState);
+    const bingPage = await bingContext.newPage();
+    bingPage.on('pageerror', (err) => errors.push(`bing pageerror: ${err.message}`));
+    bingPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`bing console.error: ${msg.text()}`);
+    });
+
+    await bingPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await bingPage.reload({ waitUntil: 'networkidle' });
+    assert.strictEqual(bingState.requests.length, 0, 'Bing disabled by default must make zero network requests');
+
+    await bingPage.click('#settings-btn');
+    await bingPage.waitForSelector('#settings-panel.is-open');
+    await bingPage.click('#mode-toggle [data-mode="wallpaper"]');
+    await bingPage.click('#wallpaper-open-btn');
+    await bingPage.click('#wallpaper-bing-tab');
+    await bingPage.click('#bing-enable-btn');
+
+    await bingPage.waitForFunction(
+      () => document.querySelectorAll('#bing-gallery .bing-thumb').length === 8
+        && document.body.classList.contains('has-wallpaper')
+        && document.getElementById('wallpaper-attribution').hidden === false,
+    );
+    const day0Attr = await bingPage.evaluate(() => {
+      const link = document.getElementById('wallpaper-attribution-link');
+      const text = document.getElementById('wallpaper-attribution-text').textContent;
+      return { rel: link.getAttribute('rel'), href: link.href, text };
+    });
+    assert.strictEqual(day0Attr.rel, 'noopener noreferrer');
+    assert(day0Attr.href.startsWith('https://www.bing.com/search?q=BingScene0'), `Unexpected Bing attribution link: ${day0Attr.href}`);
+    assert(day0Attr.text.includes('Bing Mock Scene 0'));
+
+    // Switch to Day 1 wallpaper -> verify attribution updates
+    await bingPage.locator('#bing-gallery .bing-thumb').nth(1).locator('.wallpaper-thumb-main').click();
+    await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution-text').textContent.includes('Bing Mock Scene 1'));
+
+    // Toggle attribution visibility off then back on
+    await bingPage.click('#bing-attribution-toggle');
+    await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution').hidden === true);
+    await bingPage.click('#bing-attribution-toggle');
+    await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution').hidden === false);
+
+    // Save Day 0 to local library -> check persistence & duplicate prevention
+    const day0SaveBtn = bingPage.locator('#bing-gallery .bing-thumb').first().locator('.bing-save-btn');
+    await day0SaveBtn.click();
+    await bingPage.waitForFunction(() => document.querySelector('#bing-gallery .bing-thumb .bing-save-btn')?.classList.contains('saved'));
+    const afterFirstSave = await bingPage.evaluate(async () => {
+      const lib = await window.__wallpaperAssets.getLibrary();
+      return { count: lib.wallpapers.length, source: lib.wallpaperSource, itemId: lib.onlineWallpapers[0].id };
+    });
+    assert.strictEqual(afterFirstSave.count, 1);
+    assert.strictEqual(afterFirstSave.source, 'bing');
+    await day0SaveBtn.click();
+    await bingPage.waitForTimeout(150);
+    const afterDupSave = await bingPage.evaluate(async () => {
+      const lib = await window.__wallpaperAssets.getLibrary();
+      const dupRes = await window.__wallpaperAssets.saveOnlineToLocal(lib.onlineWallpapers[0].id);
+      return { count: lib.wallpapers.length, duplicate: Boolean(dupRes.duplicate) };
+    });
+    assert.strictEqual(afterDupSave.count, 1, 'Saving same Bing wallpaper twice must deduplicate');
+    assert.strictEqual(afterDupSave.duplicate, true);
+
+    // Check attribution & settings button non-overlap across 1280x800, 1280x480, and 340x700
+    await bingPage.click('#settings-close');
+    await bingPage.waitForTimeout(320);
+    for (const vp of [{ width: 1280, height: 800 }, { width: 1280, height: 480 }, { width: 340, height: 700 }]) {
+      await bingPage.setViewportSize(vp);
+      const layout = await bingPage.evaluate(() => {
+        const attrRect = document.getElementById('wallpaper-attribution').getBoundingClientRect();
+        const btnRect = document.getElementById('settings-btn').getBoundingClientRect();
+        const overlaps = !(
+          attrRect.right <= btnRect.left - 2
+          || attrRect.left >= btnRect.right + 2
+          || attrRect.bottom <= btnRect.top - 2
+          || attrRect.top >= btnRect.bottom + 2
+        );
+        return {
+          overflowX: document.documentElement.scrollWidth > window.innerWidth,
+          inBounds: attrRect.left >= 0 && attrRect.right <= window.innerWidth && attrRect.bottom <= window.innerHeight,
+          overlaps,
+        };
+      });
+      assert.strictEqual(layout.overflowX, false, `${vp.width}x${vp.height} Bing page overflow`);
+      assert.strictEqual(layout.inBounds, true, `${vp.width}x${vp.height} attribution clipped outside viewport`);
+      assert.strictEqual(layout.overlaps, false, `${vp.width}x${vp.height} attribution overlaps #settings-btn`);
+    }
+
+    // Offline reload must still display cached Bing wallpaper & attribution without errors
+    await bingPage.setViewportSize({ width: 1280, height: 800 });
+    bingState.offline = true;
+    await bingPage.reload({ waitUntil: 'networkidle' });
+    await bingPage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
+    assert.strictEqual(await bingPage.evaluate(() => document.getElementById('wallpaper-attribution').hidden), false);
+    assert(await bingPage.evaluate(() => document.getElementById('wallpaper-attribution-text').textContent.includes('Bing Mock Scene 1')));
+    await bingContext.close();
+
+    // 7. Chrome Web Store Bing optional permission + navigator.locks race test
+    const csBingState = { offline: false, requests: [] };
+    const csBingContext = await setupContext(browser, { locale: 'zh-CN' });
+    await attachBingMockRoutes(csBingContext, csBingState);
+    await csBingContext.addInitScript(() => {
+      const granted = new Set();
+      const addedListeners = new Set();
+      const removedListeners = new Set();
+      let pendingResolve = null;
+      window.__mockPermMode = 'grant';
+      window.__permLog = { requested: [], removed: [] };
+      window.__hasPendingPerm = () => typeof pendingResolve === 'function';
+      window.__resolvePendingPerm = (value) => {
+        const fn = pendingResolve;
+        pendingResolve = null;
+        if (value) granted.add('https://www.bing.com/*');
+        fn?.(Boolean(value));
+      };
+      window.__getGrantedOrigins = () => Array.from(granted);
+      window.chrome = window.chrome || {};
+      window.chrome.permissions = {
+        async contains({ origins = [] }) {
+          return origins.every((o) => granted.has(o));
+        },
+        request({ origins = [] }) {
+          window.__permLog.requested.push(...origins);
+          if (window.__mockPermMode === 'deferred') {
+            return new Promise((resolve) => { pendingResolve = resolve; });
+          }
+          if (window.__mockPermMode === 'deny') return Promise.resolve(false);
+          origins.forEach((o) => granted.add(o));
+          addedListeners.forEach((fn) => fn({ origins }));
+          return Promise.resolve(true);
+        },
+        async remove({ origins = [] }) {
+          window.__permLog.removed.push(...origins);
+          origins.forEach((o) => granted.delete(o));
+          removedListeners.forEach((fn) => fn({ origins }));
+          return true;
+        },
+        onAdded: { addListener(fn) { addedListeners.add(fn); } },
+        onRemoved: { addListener(fn) { removedListeners.add(fn); } },
+      };
+    });
+    const csBingPage = await csBingContext.newPage();
+    csBingPage.on('pageerror', (err) => errors.push(`cs-bing pageerror: ${err.message}`));
+    csBingPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`cs-bing console.error: ${msg.text()}`);
+    });
+    await csBingPage.goto(`${baseUrl}/chrome-store/newtab.html`, { waitUntil: 'networkidle' });
+    assert.strictEqual(csBingState.requests.length, 0, 'Chrome Store Bing disabled must make zero requests');
+
+    await csBingPage.click('#settings-btn');
+    await csBingPage.waitForSelector('#settings-panel.is-open');
+    await csBingPage.click('#mode-toggle [data-mode="wallpaper"]');
+    await csBingPage.click('#wallpaper-open-btn');
+    await csBingPage.click('#wallpaper-bing-tab');
+    await csBingPage.click('#bing-enable-btn');
+
+    await csBingPage.waitForFunction(
+      () => document.querySelectorAll('#bing-gallery .bing-thumb').length === 8
+        && document.body.classList.contains('has-wallpaper'),
+    );
+    assert(await csBingPage.evaluate(() => window.__permLog.requested.includes('https://www.bing.com/*')));
+
+    // Disable Bing -> revokes optional permission and clears attribution
+    await csBingPage.click('#bing-enable-toggle');
+    await csBingPage.waitForFunction(
+      () => document.getElementById('bing-enable-toggle').checked === false
+        && !window.__getGrantedOrigins().includes('https://www.bing.com/*'),
+    );
+    assert(await csBingPage.evaluate(() => window.__permLog.removed.includes('https://www.bing.com/*')));
+    assert.strictEqual(await csBingPage.evaluate(() => document.getElementById('wallpaper-attribution').hidden), true);
+
+    // Concurrent race: deferred prompt resolves AFTER another tab already disabled bingEnabled
+    await csBingPage.evaluate(() => { window.__mockPermMode = 'deferred'; });
+    await csBingPage.click('#bing-enable-btn');
+    await csBingPage.waitForFunction(() => window.__hasPendingPerm());
+    await csBingPage.evaluate(() => {
+      window.__willowPreferences.write('bingEnabled', false);
+      window.__resolvePendingPerm(true);
+    });
+    await csBingPage.waitForTimeout(200);
+    const raceResult = await csBingPage.evaluate(() => ({
+      prefValue: JSON.parse(localStorage.getItem('newtab-setting:bingEnabled')).value,
+      granted: window.__getGrantedOrigins(),
+    }));
+    assert.strictEqual(raceResult.prefValue, false, 'Concurrent disable must win over stale permission prompt');
+    assert.strictEqual(raceResult.granted.includes('https://www.bing.com/*'), false, 'Stale grant must be revoked inside lock');
+    await csBingContext.close();
+
+    // 8. IndexedDB v2 -> v3 lossless upgrade check
+    const upgradeContext = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });
+    const upgradePage = await upgradeContext.newPage();
+    upgradePage.on('pageerror', (err) => errors.push(`idb-upgrade pageerror: ${err.message}`));
+    upgradePage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`idb-upgrade console.error: ${msg.text()}`);
+    });
+    await upgradePage.goto(`${baseUrl}/privacy-policy.html`, { waitUntil: 'networkidle' });
+    const sampleDataUrl = `data:image/png;base64,${encodePng(64, 64, () => [42, 92, 132, 255]).toString('base64')}`;
+    await upgradePage.evaluate((dataUrl) => new Promise((resolve, reject) => {
+      const req = indexedDB.open('willowtab-assets', 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        db.createObjectStore('wallpapers', { keyPath: 'id' });
+        db.createObjectStore('library');
+        db.createObjectStore('thumbnails');
+      };
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['wallpapers', 'library'], 'readwrite');
+        tx.objectStore('wallpapers').put({
+          id: 'v2-local-1',
+          name: 'LegacyV2.png',
+          sourcePath: 'LegacyV2.png',
+          brightness: 0.25,
+          complexity: 0.2,
+          createdAt: 1000,
+          data: dataUrl,
+        });
+        tx.objectStore('library').put({
+          revision: 1,
+          bgMode: 'wallpaper',
+          activeWallpaperId: 'v2-local-1',
+          wallpapers: [{
+            id: 'v2-local-1',
+            name: 'LegacyV2.png',
+            sourcePath: 'LegacyV2.png',
+            brightness: 0.25,
+            complexity: 0.2,
+            createdAt: 1000,
+          }],
+          wallpaperRotation: 'off',
+          wallpaperRotationMode: 'sequence',
+          lastWallpaperRotationAt: 0,
+        }, 'state');
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    }), sampleDataUrl);
+
+    await upgradePage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await upgradePage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
+    const upgradedInfo = await upgradePage.evaluate(async () => {
+      const lib = await window.__wallpaperAssets.getLibrary();
+      const dbCheck = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('willowtab-assets');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const info = {
+            version: db.version,
+            hasOnlineStore: db.objectStoreNames.contains('onlineWallpapers'),
+          };
+          db.close();
+          resolve(info);
+        };
+      });
+      return {
+        dbCheck,
+        localIds: lib.wallpapers.map((w) => w.id),
+        wallpaperSource: lib.wallpaperSource,
+      };
+    });
+    assert.strictEqual(upgradedInfo.dbCheck.version, 3);
+    assert.strictEqual(upgradedInfo.dbCheck.hasOnlineStore, true);
+    assert.deepStrictEqual(upgradedInfo.localIds, ['v2-local-1']);
+    assert.strictEqual(upgradedInfo.wallpaperSource, 'local');
+    await upgradeContext.close();
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, narrow EN, short 480p, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, narrow EN, short 480p, and dark privacy-policy.');
   } finally {
     await browser.close().catch(() => {});
     server.close();

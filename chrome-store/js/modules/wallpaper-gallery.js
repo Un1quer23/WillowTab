@@ -19,6 +19,7 @@ export function initWallpaperGallery({
   updateLibrary,
   wallpaperView,
   onSyncUI,
+  onSubViewChange,
   panel,
   closeBtn,
   backBtn,
@@ -32,6 +33,7 @@ export function initWallpaperGallery({
   const wallpaperSummary = document.getElementById('wallpaper-summary');
   const wallpaperTabs = document.getElementById('wallpaper-tabs');
   const wallpaperLibraryPanel = document.getElementById('wallpaper-library-panel');
+  const wallpaperBingPanel = document.getElementById('wallpaper-bing-panel');
   const wallpaperPreferencesPanel = document.getElementById('wallpaper-preferences-panel');
   const wallpaperLibraryCount = document.getElementById('wallpaper-library-count');
   const wallpaperAddBtn = document.getElementById('wallpaper-add-btn');
@@ -97,6 +99,10 @@ export function initWallpaperGallery({
 
   function updateWallpaperSummary() {
     if (!wallpaperSummary) return;
+    if (settings.wallpaperSource === 'bing' && settings.bingEnabled) {
+      wallpaperSummary.textContent = t('settings.wallpaperBing');
+      return;
+    }
     const count = settings.wallpapers.length;
     const pieces = [t('settings.wallpaperCount', { count })];
     if (settings.wallpaperRotation !== 'off' && wallpaperView.hasEnoughWallpapersForRotation()) {
@@ -169,7 +175,7 @@ export function initWallpaperGallery({
   }
 
   function updateThumbElement(thumb, wallpaper, index, total) {
-    const isActive = wallpaper.id === settings.activeWallpaperId;
+    const isActive = settings.wallpaperSource !== 'bing' && wallpaper.id === settings.activeWallpaperId;
     const isSelected = selectedWallpaperIds.has(wallpaper.id);
     thumb.classList.toggle('active', isActive);
     thumb.classList.toggle('selected', isSelected);
@@ -351,11 +357,12 @@ export function initWallpaperGallery({
   }
 
   function setWallpaperSubView(view, focusTab = false) {
-    const nextView = view === 'preferences' ? 'preferences' : 'library';
+    const nextView = view === 'preferences' || view === 'bing' ? view : 'library';
     if (wallpaperSubView !== nextView) setWallpaperSelectionMode(false);
     wallpaperSubView = nextView;
     closeWallpaperAddMenu(false);
     if (wallpaperLibraryPanel) wallpaperLibraryPanel.hidden = nextView !== 'library';
+    if (wallpaperBingPanel) wallpaperBingPanel.hidden = nextView !== 'bing';
     if (wallpaperPreferencesPanel) wallpaperPreferencesPanel.hidden = nextView !== 'preferences';
     if (wallpaperTabs) {
       wallpaperTabs.querySelectorAll('[role="tab"]').forEach((tab) => {
@@ -368,6 +375,7 @@ export function initWallpaperGallery({
     }
     if (wallpaperSettingsView) wallpaperSettingsView.scrollTop = 0;
     renderWallpaperGallery();
+    onSubViewChange?.(nextView);
   }
 
   function openWallpaperDeleteConfirm(ids, returnFocus = document.activeElement) {

@@ -18,6 +18,7 @@
     "https://suggestqueries.google.com/*",
     "https://www.baidu.com/*",
     "https://api.bing.com/*",
-    "https://duckduckgo.com/*"
+    "https://duckduckgo.com/*",
+    "https://www.bing.com/*"
   ]
 }

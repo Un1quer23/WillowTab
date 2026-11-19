@@ -72,7 +72,18 @@ function assertRuntimeWiring() {
     }
     assert.doesNotMatch(html, /id="greeting-toggle"/, `${label} legacy #greeting-toggle must be removed`);
     assert.doesNotMatch(html, /id="search-motto"[^>]*data-i18n=/, `${label} #search-motto must not use data-i18n overwrite`);
+    assert.match(html, /id="wallpaper-bing-tab"/);
+    assert.match(html, /id="wallpaper-bing-panel"/);
+    assert.match(html, /id="bing-enable-toggle"/);
+    assert.match(html, /id="wallpaper-attribution"/);
+    assert.match(html, /id="wallpaper-attribution-link"[^>]*rel="noopener noreferrer"/);
     assert.match(html, /id="color-presets"[^>]*role="radiogroup"/);
+
+    const assets = fs.readFileSync(path.join(root, prefix, 'js', 'assets.js'), 'utf8');
+    assert.match(assets, /const DB_VERSION = 3;/);
+    assert.match(assets, /if \(!db\.objectStoreNames\.contains\(LIBRARY\)\) db\.createObjectStore\(LIBRARY\);/);
+    assert.match(assets, /if \(!db\.objectStoreNames\.contains\(THUMBNAILS\)\) db\.createObjectStore\(THUMBNAILS\);/);
+    assert.match(assets, /if \(!db\.objectStoreNames\.contains\(ONLINE_WALLPAPERS\)\)/);
     assert.doesNotMatch(html, /type="color"|custom-color-hue|custom-color-hex|custom-color-error/);
 
     for (const removed of ['js/clock.js', 'js/search.js', 'js/settings.js']) {
@@ -128,7 +139,8 @@ function assertPrivacyDisclosure() {
     const html = fs.readFileSync(path.join(root, prefix, 'newtab.html'), 'utf8');
     const i18n = fs.readFileSync(path.join(root, prefix, 'js', 'i18n.js'), 'utf8');
 
-    assert.match(privacy, /datetime="2026-08-11"/, `${label} privacy date is stale`);
+    assert.match(privacy, /datetime="2026-11-19"/, `${label} privacy date is stale`);
+    assert.match(privacy, /privacy\.section3_2/, `${label} privacy policy omits Bing wallpaper section`);
     assert.match(privacy, /privacy\.section4\.li3/, `${label} privacy policy omits the search permission`);
     assert.match(privacy, /prefers-color-scheme:\s*dark/, `${label} privacy policy lacks dark mode styling`);
     assert.match(privacy, /搜索联想开关/, `${label} privacy policy omits the local suggestions setting`);
@@ -136,8 +148,10 @@ function assertPrivacyDisclosure() {
     assert.doesNotMatch(privacy, /不收集、不存储、不传输|不存在服务器端数据泄露的风险/);
 
     assert.match(html, /settings\.suggestionsDesc">开启后，输入的关键词会发送到当前选择的搜索引擎/);
+    assert.match(i18n, /'privacy\.section3_2\.title':/);
     assert.match(i18n, /'privacy\.section4\.li3':/);
-    assert.match(i18n, /August 11, 2026/);
+    assert.match(i18n, /November 19, 2026/);
+    assert.match(i18n, /www\.bing\.com/);
     assert.match(i18n, /such as an IP address and browser request headers/);
     assert.doesNotMatch(i18n, /completely offline|no risk of server-side data breaches/);
   }
@@ -489,9 +503,63 @@ function assertMinuteClock() {
   assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 6);
 }
 
+function assertBingProviderSecurity() {
+  const source = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-providers', 'bing.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  const sandbox = {
+    URL,
+    window: { __willowPreferences: { isChromeStore: false } },
+    compressImage: async () => { throw new Error('unused'); },
+    analyzeWallpaperImage: async () => { throw new Error('unused'); },
+  };
+  vm.runInNewContext(source, sandbox, { filename: 'js/modules/wallpaper-providers/bing.js' });
+
+  assert.strictEqual(sandbox.resolveBingUrl('/th?id=OHR.Test.jpg'), 'https://www.bing.com/th?id=OHR.Test.jpg');
+  assert.strictEqual(sandbox.resolveBingUrl('https://www.bing.com/az/hprichbg/rb/a.jpg'), 'https://www.bing.com/az/hprichbg/rb/a.jpg');
+  for (const unsafe of [
+    '',
+    null,
+    'http://www.bing.com/th?id=a.jpg',
+    'https://evil.example/th?id=a.jpg',
+    '//evil.example/th?id=a.jpg',
+    'javascript:alert(1)',
+    'data:image/png;base64,AAAA',
+  ]) {
+    assert.strictEqual(sandbox.resolveBingUrl(unsafe), '', `Unsafe URL must be rejected: ${unsafe}`);
+  }
+
+  const normalized = sandbox.normalizeBingImageItem({
+    enddate: '20261119',
+    url: '/th?id=OHR.Mountain.jpg',
+    title: 'Mountain Dawn',
+    copyright: 'Mountain Dawn (© Photographer)',
+    copyrightlink: 'https://www.bing.com/search?q=Mountain',
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(normalized)), {
+    id: 'bing:20261119',
+    provider: 'bing',
+    dateKey: '20261119',
+    title: 'Mountain Dawn',
+    copyright: 'Mountain Dawn (© Photographer)',
+    copyrightLink: 'https://www.bing.com/search?q=Mountain',
+    imageUrl: 'https://www.bing.com/th?id=OHR.Mountain.jpg',
+  });
+  assert.strictEqual(sandbox.normalizeBingImageItem({
+    enddate: '20261119',
+    url: 'https://evil.example/a.jpg',
+  }), null);
+  assert.strictEqual(sandbox.normalizeBingImageItem({
+    enddate: 'bad-date',
+    url: '/th?id=a.jpg',
+  }), null);
+  assert.strictEqual(sandbox.getLocalDateKey(new Date(2026, 10, 19)), '20261119');
+}
+
 assertPolicyBoundaries();
 assertRuntimeWiring();
 assertPrivacyDisclosure();
 assertLegacyPaletteMigration();
 assertMinuteClock();
+assertBingProviderSecurity();
 console.log('Runtime validation passed.');

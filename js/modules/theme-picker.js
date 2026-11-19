@@ -91,7 +91,11 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, t }
 
   function syncThemePickerUI() {
     const scheme = effectiveThemeIsDark() ? 'dark' : 'light';
-    const hasWallpapers = settings.wallpapers.length > 0;
+    const hasBingData = settings.wallpaperSource === 'bing'
+      && settings.bingEnabled
+      && Array.isArray(settings.onlineWallpapers)
+      && settings.onlineWallpapers.some((item) => item.hasData);
+    const hasWallpapers = settings.wallpapers.length > 0 || hasBingData;
     const wallpaperModeOption = modeToggle?.querySelector('[data-mode="wallpaper"]');
     const showEmptyHint = settings.bgMode === 'wallpaper' && !hasWallpapers;
 

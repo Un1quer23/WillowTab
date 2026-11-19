@@ -11,6 +11,7 @@ import {
 import { initClockSettings } from './clock-settings.js';
 import { getPaletteLabelKey, initThemePicker, migrateLegacyPalette } from './theme-picker.js';
 import { clearToast, showToast } from './toast.js';
+import { initWallpaperBing } from './wallpaper-bing.js';
 import { initWallpaperGallery } from './wallpaper-gallery.js';
 import { createWallpaperView } from './wallpaper-view.js';
 
@@ -50,6 +51,13 @@ export function initSettingsPanel(searchApi, clockApi) {
     wallpaperRotation: 'off',
     wallpaperRotationMode: 'sequence',
     lastWallpaperRotationAt: 0,
+    wallpaperSource: 'local',
+    bingEnabled: false,
+    bingAutoDaily: true,
+    activeBingDateKey: '',
+    bingLastSyncDate: '',
+    showWallpaperAttribution: true,
+    onlineWallpapers: [],
   };
 
   const settings = { ...DEFAULTS };
@@ -186,6 +194,18 @@ export function initSettingsPanel(searchApi, clockApi) {
   }
 
   let gallery = null;
+  let wallpaperBing = null;
+
+  function resolveActiveEntry(state) {
+    if (!state || state.bgMode !== 'wallpaper') return null;
+    if (state.wallpaperSource === 'bing' && state.bingEnabled) {
+      const items = Array.isArray(state.onlineWallpapers) ? state.onlineWallpapers : [];
+      return items.find((item) => item.dateKey === state.activeBingDateKey && item.hasData)
+        || items.find((item) => item.hasData)
+        || null;
+    }
+    return state.wallpapers?.find((item) => item.id === state.activeWallpaperId) || null;
+  }
 
   const wallpaperView = createWallpaperView({
     settings,
@@ -199,12 +219,18 @@ export function initSettingsPanel(searchApi, clockApi) {
 
   function applyLibrary(state, render = true) {
     if (!state || state.revision <= libraryRevision) return;
-    const previous = settings.wallpapers.find((item) => item.id === settings.activeWallpaperId);
-    const active = state.wallpapers.find((item) => item.id === state.activeWallpaperId);
+    const previous = resolveActiveEntry(settings);
+    const active = resolveActiveEntry(state);
     const backgroundChanged = settings.bgMode !== state.bgMode
+      || settings.wallpaperSource !== state.wallpaperSource
+      || settings.bingEnabled !== state.bingEnabled
       || previous?.id !== active?.id
+      || Boolean(previous?.hasData) !== Boolean(active?.hasData)
       || previous?.brightness !== active?.brightness
       || previous?.complexity !== active?.complexity;
+    const attributionChanged = settings.showWallpaperAttribution !== state.showWallpaperAttribution
+      || previous?.title !== active?.title
+      || previous?.copyright !== active?.copyright;
     const { revision, ...snapshot } = state;
     libraryRevision = revision;
     Object.assign(settings, snapshot);
@@ -212,6 +238,8 @@ export function initSettingsPanel(searchApi, clockApi) {
     if (!render) return;
     if (backgroundChanged || (settings.bgMode === 'wallpaper' && active && !wallpaperView.hasActiveWallpaperData())) {
       wallpaperView.applyBackground();
+    } else if (attributionChanged) {
+      wallpaperView.syncAttribution();
     }
     if (!panel.hidden) syncUI();
     wallpaperView.scheduleWallpaperRotation();
@@ -267,11 +295,24 @@ export function initSettingsPanel(searchApi, clockApi) {
     updateLibrary,
     wallpaperView,
     onSyncUI: () => syncUI(),
+    onSubViewChange(view) {
+      if (view === 'bing') wallpaperBing?.renderBingGallery();
+    },
     panel,
     closeBtn,
     backBtn,
     wallpaperSection,
     wallpaperOpenBtn,
+  });
+
+  wallpaperBing = initWallpaperBing({
+    settings,
+    t,
+    ensureLibrary,
+    applyLibrary,
+    updateLibrary,
+    onSyncUI: () => syncUI(),
+    panel,
   });
 
   function notifyClockPresentationChange() {
@@ -295,6 +336,7 @@ export function initSettingsPanel(searchApi, clockApi) {
     themePicker.syncThemePickerUI();
     gallery.renderWallpaperGallery();
     gallery.syncWallpaperControls();
+    wallpaperBing.syncUI();
     clockSettings.syncClockSettingsUI();
 
     shadowSlider.value = settings.shadowStrength;
@@ -617,6 +659,8 @@ export function initSettingsPanel(searchApi, clockApi) {
 
   settingsReady.finally(() => {
     applyAll();
+    wallpaperBing.refreshAvailability();
+    wallpaperBing.maybeAutoSyncOnStartup();
   });
 
   return api;

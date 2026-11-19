@@ -64,6 +64,12 @@
     </button>
   </footer>
 
+  <div id="wallpaper-attribution" class="wallpaper-attribution" hidden>
+    <a id="wallpaper-attribution-link" class="wallpaper-attribution-link" target="_blank" rel="noopener noreferrer">
+      <span id="wallpaper-attribution-text" class="wallpaper-attribution-text"></span>
+    </a>
+  </div>
+
   <div id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title" hidden>
     <div class="settings-panel-header">
       <button type="button" id="settings-back" class="action-btn small icon-only settings-back" data-i18n-aria="settings.back" aria-label="返回" hidden>
@@ -196,7 +202,8 @@
 
     <div id="wallpaper-settings-view" class="settings-content settings-view wallpaper-settings-content" hidden>
       <div id="wallpaper-tabs" class="wallpaper-tabs" role="tablist" data-i18n-aria="settings.wallpaperSettings" aria-label="壁纸设置">
-        <button id="wallpaper-library-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-library-panel" tabindex="0" data-wallpaper-tab="library" data-i18n="settings.wallpaperLibrary">壁纸库</button>
+        <button id="wallpaper-library-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-library-panel" tabindex="0" data-wallpaper-tab="library" data-i18n="settings.wallpaperLibrary">本地壁纸库</button>
+        <button id="wallpaper-bing-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-bing-panel" tabindex="-1" data-wallpaper-tab="bing" data-i18n="settings.wallpaperBing">必应每日</button>
         <button id="wallpaper-preferences-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-preferences-panel" tabindex="-1" data-wallpaper-tab="preferences" data-i18n="settings.wallpaperPreferences">壁纸设置</button>
       </div>
 
@@ -232,6 +239,40 @@
 
         <div class="wallpaper-gallery" id="wallpaper-gallery" role="list" data-i18n-aria="settings.wallpaperLibrary" aria-label="壁纸库"></div>
         <div id="wallpaper-reorder-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+      </section>
+
+      <section id="wallpaper-bing-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-bing-tab" tabindex="0" hidden>
+        <div class="setting-row">
+          <label class="setting-toggle-row" for="bing-enable-toggle">
+            <span data-i18n="settings.bingEnable">启用必应每日壁纸</span>
+            <input type="checkbox" id="bing-enable-toggle" class="setting-switch">
+          </label>
+        </div>
+
+        <div id="bing-disabled-card" class="bing-disabled-card">
+          <p id="bing-permission-desc" class="bing-permission-desc" data-i18n="bing.permissionDescGeneric"></p>
+          <button id="bing-enable-btn" class="action-btn small bing-enable-btn" type="button" data-i18n="settings.bingEnableBtn">开启必应每日壁纸</button>
+        </div>
+
+        <div id="bing-enabled-controls" hidden>
+          <div class="setting-row">
+            <label class="setting-toggle-row" for="bing-auto-daily-toggle">
+              <span data-i18n="settings.bingAutoDaily">每日自动更新</span>
+              <input type="checkbox" id="bing-auto-daily-toggle" class="setting-switch" checked>
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="setting-toggle-row" for="bing-attribution-toggle">
+              <span data-i18n="settings.bingShowAttribution">显示壁纸出处</span>
+              <input type="checkbox" id="bing-attribution-toggle" class="setting-switch" checked>
+            </label>
+          </div>
+          <div class="bing-header">
+            <span id="bing-status-text" class="wallpaper-library-count"></span>
+            <button id="bing-refresh-btn" class="action-btn small" type="button" data-i18n="settings.bingRefresh">刷新</button>
+          </div>
+          <div class="wallpaper-gallery bing-gallery" id="bing-gallery" role="list" data-i18n-aria="settings.wallpaperBing" aria-label="必应每日"></div>
+        </div>
       </section>
 
       <section id="wallpaper-preferences-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-preferences-tab" tabindex="0" hidden>

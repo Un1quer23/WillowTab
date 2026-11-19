@@ -6,7 +6,7 @@
     'shadowStrength', 'settingsBtnPosition', 'tabTitle', 'showGreeting',
     'clockStyle', 'clockFormat', 'showSeconds', 'clockSubtitleMode', 'clockSubtitleText',
     'searchMottoMode', 'searchMottoText',
-    'wallpaperReadability', 'wallpaperSurfaceMode', 'enableSuggestions',
+    'wallpaperReadability', 'wallpaperSurfaceMode', 'enableSuggestions', 'bingEnabled',
   ];
   const listeners = new Set();
   let legacyRaw;

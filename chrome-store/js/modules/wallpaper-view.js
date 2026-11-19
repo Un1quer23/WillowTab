@@ -130,8 +130,55 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     return window.__willowColor.readableColor(surfaces, desired, endpoint, targetContrast).hex;
   }
 
+  function getActiveWallpaper() {
+    if (settings.bgMode !== 'wallpaper') return null;
+    if (settings.wallpaperSource === 'bing' && settings.bingEnabled) {
+      const items = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
+      const match = items.find((item) => item.dateKey === settings.activeBingDateKey);
+      if (match?.hasData || match?.data) return match;
+      return items.find((item) => item.hasData || item.data) || null;
+    }
+    return settings.wallpapers.find((wallpaper) => wallpaper.id === settings.activeWallpaperId) || null;
+  }
+
+  function syncAttribution(active = getActiveWallpaper()) {
+    const box = document.getElementById('wallpaper-attribution');
+    const link = document.getElementById('wallpaper-attribution-link');
+    const text = document.getElementById('wallpaper-attribution-text');
+    if (!box || !link || !text) return;
+
+    const show = Boolean(
+      settings.bgMode === 'wallpaper'
+      && settings.wallpaperSource === 'bing'
+      && settings.bingEnabled
+      && settings.showWallpaperAttribution !== false
+      && active
+      && (active.title || active.copyright),
+    );
+    box.hidden = !show;
+    if (!show) {
+      text.textContent = '';
+      link.removeAttribute('href');
+      return;
+    }
+
+    const label = active.copyright || active.title || '';
+    text.textContent = label;
+    link.title = label;
+    let safeHref = '';
+    if (active.copyrightLink) {
+      try {
+        const parsed = new URL(active.copyrightLink, 'https://www.bing.com');
+        if (parsed.protocol === 'https:' && parsed.origin === 'https://www.bing.com') {
+          safeHref = parsed.href;
+        }
+      } catch (_) {}
+    }
+    link.href = safeHref || 'https://www.bing.com';
+  }
+
   function hasEnoughWallpapersForRotation() {
-    return settings.wallpapers.length >= 2;
+    return settings.wallpaperSource !== 'bing' && settings.wallpapers.length >= 2;
   }
 
   function getRotationInterval() {
@@ -140,6 +187,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
   function canRotateWallpaper() {
     return settings.bgMode === 'wallpaper'
+      && settings.wallpaperSource !== 'bing'
       && settings.activeWallpaperId
       && hasEnoughWallpapersForRotation()
       && getRotationInterval() > 0;
@@ -499,7 +547,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       const analysis = await analyzer.analyzeTextSurface({
         wallpaperUrl: activeWallpaperData,
         image: activeWallpaperImage,
-        wallpaperId: settings.activeWallpaperId,
+        wallpaperId: getActiveWallpaper()?.id || '',
         element: time,
         viewport: {
           width: window.innerWidth || document.documentElement.clientWidth,
@@ -544,7 +592,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       const analysis = await analyzer.analyzeControlSurface({
         wallpaperUrl: activeWallpaperData,
         image: activeWallpaperImage,
-        wallpaperId: settings.activeWallpaperId,
+        wallpaperId: getActiveWallpaper()?.id || '',
         viewport: {
           width: window.innerWidth || document.documentElement.clientWidth,
           height: window.innerHeight || document.documentElement.clientHeight,
@@ -664,9 +712,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const token = ++wallpaperApplyToken;
     const root = document.documentElement;
     const body = document.body;
-    const active = settings.bgMode === 'wallpaper'
-      ? settings.wallpapers.find((wallpaper) => wallpaper.id === settings.activeWallpaperId)
-      : null;
+    const active = getActiveWallpaper();
 
     body.classList.remove('has-wallpaper', 'wallpaper-readable');
     delete body.dataset.wallpaperSurface;
@@ -676,6 +722,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     wallpaperSurfaceAnalysisToken++;
     root.style.removeProperty('--overlay-strength');
     clearWallpaperAdaptiveVars();
+    syncAttribution(active);
 
     if (active) {
       body.classList.add('has-wallpaper');
@@ -750,7 +797,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   function updateWallpaperPresentation() {
     const root = document.documentElement;
     const body = document.body;
-    const active = settings.wallpapers.find((w) => w.id === settings.activeWallpaperId);
+    const active = getActiveWallpaper();
+    syncAttribution(active);
     if (settings.bgMode !== 'wallpaper' || !active || !body.classList.contains('has-wallpaper')) {
       applyBackground();
       return;
@@ -775,7 +823,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   schemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-scheme'] });
 
   const engineIconObserver = new MutationObserver(() => {
-    const active = settings.wallpapers.find((wallpaper) => wallpaper.id === settings.activeWallpaperId);
+    const active = getActiveWallpaper();
     if (settings.bgMode === 'wallpaper' && active && activeWallpaperData) {
       syncWallpaperSurfaceAnalysis(active.brightness ?? 0, active.complexity ?? 0);
     }
@@ -806,6 +854,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   return {
     applyBackground,
     updateWallpaperPresentation,
+    syncAttribution,
     applyShadowStrength,
     hasEnoughWallpapersForRotation,
     rotateWallpaperIfDue,

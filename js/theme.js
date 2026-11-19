@@ -94,8 +94,9 @@
     html.style.backgroundColor = 'var(--startup-background-color, var(--bg-primary))';
 
     const wallpapers = Array.isArray(settings.wallpapers) ? settings.wallpapers : [];
-    const active = settings.bgMode === 'wallpaper' && settings.activeWallpaperId
-      ? (wallpapers.find((item) => item?.id === settings.activeWallpaperId) || wallpapers[0])
+    const activeId = settings.activeStartupId || settings.activeWallpaperId;
+    const active = settings.bgMode === 'wallpaper' && activeId
+      ? (wallpapers.find((item) => item?.id === activeId) || wallpapers[0])
       : null;
     const legacyWallpaper = typeof settings.wallpaper === 'string' && settings.wallpaper;
     if (active || legacyWallpaper) {
