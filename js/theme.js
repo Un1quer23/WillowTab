@@ -1,19 +1,43 @@
 (() => {
   const STORAGE_KEY = 'theme';
-  const DEFAULT_LIGHT_PALETTE = 'sage';
-  const DEFAULT_DARK_PALETTE = 'warm-charcoal';
+  const DEFAULT_LIGHT_PALETTE = 'sky-aero';
+  const DEFAULT_DARK_PALETTE = 'midnight-aero';
   const DEFAULT_RADIUS = '28px';
   const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip'];
   const DEFAULT_CLOCK_STYLE = 'mono';
-  const LIGHT_PALETTE_IDS = ['sage', 'warm-oat', 'mist-pine', 'mist-blue', 'soft-lavender', 'soft-clay'];
-  const DARK_PALETTE_IDS = ['warm-charcoal', 'deep-pine', 'night-slate', 'dusk-plum'];
+  const THEME_ATMOSPHERES = ['aurora', 'glow', 'minimal'];
+  const DEFAULT_THEME_ATMOSPHERE = 'glow';
+  const GLASS_STYLES = ['classic', 'balanced', 'light'];
+  const DEFAULT_GLASS_STYLE = 'balanced';
+  const LIGHT_PALETTE_IDS = ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach'];
+  const DARK_PALETTE_IDS = ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass'];
+  const LEGACY_LIGHT_MAP = {
+    sage: 'meadow-breeze',
+    'warm-oat': 'morning-pearl',
+    'mist-pine': 'aqua-mint',
+    'mist-blue': 'sky-aero',
+    'soft-lavender': 'iris-mist',
+    'soft-clay': 'sunlit-peach',
+  };
+  const LEGACY_DARK_MAP = {
+    'warm-charcoal': 'obsidian-glass',
+    'deep-pine': 'aurora-teal',
+    'night-slate': 'midnight-aero',
+    'dusk-plum': 'twilight-iris',
+  };
   const LEGACY_HEX_TO_PALETTE = {
-    '#bfbb98': 'sage',
-    '#e7e1d3': 'warm-oat',
-    '#c9d5cf': 'mist-pine',
-    '#c8d4e3': 'mist-blue',
-    '#d7cedc': 'soft-lavender',
-    '#ddbfb2': 'soft-clay',
+    '#b8e2fb': 'sky-aero',
+    '#b0ebe6': 'aqua-mint',
+    '#c2eab8': 'meadow-breeze',
+    '#d9e7f5': 'morning-pearl',
+    '#cfd6f7': 'iris-mist',
+    '#fbdac4': 'sunlit-peach',
+    '#bfbb98': 'meadow-breeze',
+    '#e7e1d3': 'morning-pearl',
+    '#c9d5cf': 'aqua-mint',
+    '#c8d4e3': 'sky-aero',
+    '#d7cedc': 'iris-mist',
+    '#ddbfb2': 'sunlit-peach',
   };
 
   const html = document.documentElement;
@@ -43,9 +67,12 @@
 
   function resolvePalette(colorScheme, prefs) {
     if (colorScheme === 'dark') {
-      return DARK_PALETTE_IDS.includes(prefs?.darkPalette) ? prefs.darkPalette : DEFAULT_DARK_PALETTE;
+      if (DARK_PALETTE_IDS.includes(prefs?.darkPalette)) return prefs.darkPalette;
+      if (LEGACY_DARK_MAP[prefs?.darkPalette]) return LEGACY_DARK_MAP[prefs.darkPalette];
+      return DEFAULT_DARK_PALETTE;
     }
     if (LIGHT_PALETTE_IDS.includes(prefs?.lightPalette)) return prefs.lightPalette;
+    if (LEGACY_LIGHT_MAP[prefs?.lightPalette]) return LEGACY_LIGHT_MAP[prefs.lightPalette];
     if (typeof prefs?.bgColor === 'string') {
       const mapped = LEGACY_HEX_TO_PALETTE[prefs.bgColor.trim().toLowerCase()];
       if (mapped) return mapped;
@@ -69,12 +96,16 @@
     syncPalette();
   }
 
-  function setSettingsButtonPosition(position) {
-    html.dataset.settingsBtnPosition = position === 'dropdown' ? 'dropdown' : 'footer';
-  }
-
   function setClockStyle(style) {
     html.dataset.clockStyle = CLOCK_STYLES.includes(style) ? style : DEFAULT_CLOCK_STYLE;
+  }
+
+  function setThemeAtmosphere(mode) {
+    html.dataset.themeAtmosphere = THEME_ATMOSPHERES.includes(mode) ? mode : DEFAULT_THEME_ATMOSPHERE;
+  }
+
+  function setGlassStyle(style) {
+    html.dataset.glassStyle = GLASS_STYLES.includes(style) ? style : DEFAULT_GLASS_STYLE;
   }
 
   function isLightWallpaperSurface(brightness, effective) {
@@ -88,7 +119,8 @@
 
     syncPalette(prefs);
     setClockStyle(settings.clockStyle);
-    setSettingsButtonPosition(settings.settingsBtnPosition);
+    setThemeAtmosphere(settings.themeAtmosphere);
+    setGlassStyle(settings.glassStyle);
     html.style.setProperty('--radius-ui', settings.radius === undefined ? DEFAULT_RADIUS : settings.radius);
     html.dataset.startupBackground = 'theme';
     html.style.backgroundColor = 'var(--startup-background-color, var(--bg-primary))';
@@ -101,7 +133,7 @@
     const legacyWallpaper = typeof settings.wallpaper === 'string' && settings.wallpaper;
     if (active || legacyWallpaper) {
       html.dataset.startupBackground = 'wallpaper';
-      html.style.setProperty('--startup-background-color', 'var(--wallpaper-background-color, #1a1a1a)');
+      html.style.setProperty('--startup-background-color', 'var(--wallpaper-background-color, #111c29)');
       const preview = window.__wallpaperAssets?.getStartupPreview(active?.id);
       if (preview) html.style.setProperty('--startup-wallpaper', `url("${preview}")`);
       const rawOverlay = Number(settings.overlayStrength ?? 25);
@@ -113,7 +145,7 @@
       const useDarkSurface = settings.wallpaperSurfaceMode === 'dark'
         || (settings.wallpaperSurfaceMode === 'auto' && settings.wallpaperReadability !== false && !lightSurface);
       if (useDarkSurface) html.dataset.startupWallpaperSurface = 'dark';
-      html.style.setProperty('--startup-wallpaper-text-color', lightSurface && !useDarkSurface ? '#272016' : '#f3eddf');
+      html.style.setProperty('--startup-wallpaper-text-color', lightSurface && !useDarkSurface ? '#0f2234' : '#f4f9ff');
     }
   }
 
@@ -141,7 +173,14 @@
     clockStyles: CLOCK_STYLES,
     defaultClockStyle: DEFAULT_CLOCK_STYLE,
     setClockStyle,
-    setSettingsButtonPosition,
+    themeAtmospheres: THEME_ATMOSPHERES,
+    defaultThemeAtmosphere: DEFAULT_THEME_ATMOSPHERE,
+    setThemeAtmosphere,
+    glassStyles: GLASS_STYLES,
+    defaultGlassStyle: DEFAULT_GLASS_STYLE,
+    setGlassStyle,
+    legacyLightPaletteMap: LEGACY_LIGHT_MAP,
+    legacyDarkPaletteMap: LEGACY_DARK_MAP,
     isLightWallpaperSurface,
     finishStartupBackground,
   };
@@ -170,6 +209,12 @@
     }
     if (!field || field === 'clockStyle') {
       setClockStyle(window.__willowPreferences?.readEntry('clockStyle')?.value);
+    }
+    if (!field || field === 'themeAtmosphere') {
+      setThemeAtmosphere(window.__willowPreferences?.readEntry('themeAtmosphere')?.value);
+    }
+    if (!field || field === 'glassStyle') {
+      setGlassStyle(window.__willowPreferences?.readEntry('glassStyle')?.value);
     }
   });
 })();

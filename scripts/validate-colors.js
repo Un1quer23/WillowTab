@@ -6,8 +6,8 @@ const wallpaperColor = require('../js/wallpaper-color.js');
 
 const WALLPAPER_TARGET = 6.0;
 const WALLPAPER_TIME_TARGET = 6.0;
-const WALLPAPER_LIGHT_CONTROL_COLOR = '#272016';
-const WALLPAPER_DARK_CONTROL_COLOR = '#f3eddf';
+const WALLPAPER_LIGHT_CONTROL_COLOR = '#0f2234';
+const WALLPAPER_DARK_CONTROL_COLOR = '#f4f9ff';
 
 const root = path.resolve(__dirname, '..');
 const styleSource = fs.readFileSync(path.join(root, 'css', 'style.css'), 'utf8');
@@ -70,8 +70,8 @@ function contrastHex(fg, bg) {
 }
 
 // Validate curated Light (6) and Dark (4) palettes defined in CSS tokens match JS presets & contrast targets.
-const expectedLightIds = ['sage', 'warm-oat', 'mist-pine', 'mist-blue', 'soft-lavender', 'soft-clay'];
-const expectedDarkIds = ['warm-charcoal', 'deep-pine', 'night-slate', 'dusk-plum'];
+const expectedLightIds = ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach'];
+const expectedDarkIds = ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass'];
 
 assert.deepStrictEqual(color.LIGHT_PRESETS.map((p) => p.id), expectedLightIds);
 assert.deepStrictEqual(color.DARK_PRESETS.map((p) => p.id), expectedDarkIds);
@@ -145,27 +145,7 @@ for (const [name, p, minText] of [['Light panel', lightPanel, 4.5], ['Dark panel
   assert(vsSelected >= 4.5, `${name} focus ring against active segment must be >= 4.5:1`);
 }
 
-// Wallpaper contrast solver suite (unchanged).
-function stepTowardSurface(candidate, surface) {
-  return {
-    r: candidate.r + Math.sign(surface.r - candidate.r),
-    g: candidate.g + Math.sign(surface.g - candidate.g),
-    b: candidate.b + Math.sign(surface.b - candidate.b),
-  };
-}
-
-function assertOneStepTight(name, result, target = WALLPAPER_TARGET) {
-  const candidate = color.parseHex(result.color);
-  const limitingSurface = result.surfaces.reduce((limiting, surface) => (
-    color.contrast(candidate, surface) < color.contrast(candidate, limiting) ? surface : limiting
-  ));
-  const closer = stepTowardSurface(candidate, limitingSurface);
-  assert(
-    color.minimumContrast(closer, result.surfaces) < target,
-    `${name} can move one RGB step closer to its limiting surface without dropping below target`,
-  );
-}
-
+// Wallpaper contrast solver suite (Aero endpoints, no artificial contrast tightening).
 const wallpaperCases = {
   light: [{ r: 245, g: 245, b: 245 }, { r: 255, g: 255, b: 255 }],
   dark: [{ r: 8, g: 8, b: 8 }, { r: 24, g: 24, b: 24 }],
@@ -185,10 +165,10 @@ function analysisFor(surfaces) {
   };
 }
 
-function assertTightWallpaperResult(name, result) {
+function assertWallpaperResult(name, result) {
   assert(
     !['#000000', '#ffffff'].includes(result.color),
-    `${name} must retain a warm endpoint`,
+    `${name} must retain a balanced Aero endpoint`,
   );
   assert.strictEqual(result.scrimAlpha, 0, `${name} must not receive a local scrim`);
   assert.strictEqual(result.scrim, 'rgba(0, 0, 0, 0.0000)', `${name} scrim must stay transparent`);
@@ -199,10 +179,6 @@ function assertTightWallpaperResult(name, result) {
       result.minimumContrast >= WALLPAPER_TARGET,
       `${name} is ${result.minimumContrast.toFixed(4)}, expected at least ${WALLPAPER_TARGET}`,
     );
-    assert(
-      result.minimumContrast < WALLPAPER_TARGET + 0.1,
-      `${name} retains avoidable contrast: ${result.minimumContrast.toFixed(4)}`,
-    );
     return;
   }
   const bestEndpointRatio = Math.max(
@@ -211,7 +187,7 @@ function assertTightWallpaperResult(name, result) {
   );
   assert(
     Math.abs(result.minimumContrast - bestEndpointRatio) < 0.000001,
-    `${name} should use the best possible warm endpoint without a scrim`,
+    `${name} should use the best possible Aero endpoint without a scrim`,
   );
 }
 
@@ -223,7 +199,7 @@ for (const [name, surfaces] of Object.entries(wallpaperCases)) {
   );
   for (const state of ['normal', 'hover']) {
     const result = solved[state];
-    assertTightWallpaperResult(`${name} ${state}`, result);
+    assertWallpaperResult(`${name} ${state}`, result);
   }
   assert.strictEqual(
     solved.normal.meetsTarget,
@@ -346,14 +322,6 @@ for (const [name, pairCase] of Object.entries(pairedCases)) {
   }
 }
 
-const identicalPair = wallpaperColor.solveControlPair(
-  analysisFor(wallpaperCases.light),
-  analysisFor(wallpaperCases.light),
-  WALLPAPER_LIGHT_CONTROL_COLOR,
-  WALLPAPER_TARGET,
-);
-assertOneStepTight('identical light shared color', identicalPair.engine.normal);
-
 const bestEffortPair = wallpaperColor.solveControlPair(
   analysisFor(wallpaperCases.split),
   analysisFor(wallpaperCases.light),
@@ -368,9 +336,9 @@ assert.strictEqual(bestEffortPair.engine.normal.color, bestEffortPair.submit.nor
 assert.strictEqual(bestEffortPair.diagnostics.normal.bestEffort, true, 'Best-effort pair diagnostic is incorrect');
 
 const wallpaperTimeCases = {
-  light: { surfaces: wallpaperCases.light, desired: '#241f18', meetsTarget: true },
-  dark: { surfaces: wallpaperCases.dark, desired: '#f6efe2', meetsTarget: true },
-  split: { surfaces: wallpaperCases.split, desired: '#f6efe2', meetsTarget: false },
+  light: { surfaces: wallpaperCases.light, desired: '#0f2234', meetsTarget: true },
+  dark: { surfaces: wallpaperCases.dark, desired: '#f4f9ff', meetsTarget: true },
+  split: { surfaces: wallpaperCases.split, desired: '#f4f9ff', meetsTarget: false },
 };
 
 for (const [name, timeCase] of Object.entries(wallpaperTimeCases)) {
@@ -384,16 +352,12 @@ for (const [name, timeCase] of Object.entries(wallpaperTimeCases)) {
   assert.strictEqual(result.scrim, 'rgba(0, 0, 0, 0.0000)', `${name} time scrim must stay transparent`);
   assert(
     !['#000000', '#ffffff'].includes(result.color),
-    `${name} time must use a warm text color`,
+    `${name} time must use a harmonized Aero text color`,
   );
   if (timeCase.meetsTarget) {
     assert(
       result.minimumContrast >= WALLPAPER_TIME_TARGET,
       `${name} time contrast is ${result.minimumContrast.toFixed(4)}`,
-    );
-    assert(
-      result.minimumContrast < WALLPAPER_TIME_TARGET + 0.1,
-      `${name} time retains avoidable contrast: ${result.minimumContrast.toFixed(4)}`,
     );
   }
 }

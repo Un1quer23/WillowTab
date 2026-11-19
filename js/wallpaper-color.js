@@ -1,8 +1,8 @@
 (() => {
   const ANALYSIS_CACHE_LIMIT = 32;
-  const SOLVER_VERSION = 'paired-6-shared-warm-controls-no-scrim-time-6-warm-no-scrim-v9';
-  const CONTROL_DARK_ENDPOINT = '#272016';
-  const CONTROL_LIGHT_ENDPOINT = '#f3eddf';
+  const SOLVER_VERSION = 'paired-6-shared-aero-controls-no-scrim-time-6-aero-no-scrim-v10';
+  const CONTROL_DARK_ENDPOINT = '#0f2234';
+  const CONTROL_LIGHT_ENDPOINT = '#f4f9ff';
   const analysisCache = new Map();
 
   function colorApi() {
@@ -449,39 +449,9 @@
     return colorApi().minimumContrast(candidate, surfaces);
   }
 
-  function tightenToTarget(candidate, surfaces, target) {
-    const api = colorApi();
-    let resolved = api.parseHex(candidate);
-    let ratio = minimumContrast(resolved, surfaces);
-    if (ratio <= target + 0.1) return { color: api.toHex(resolved), ratio };
-    let limiting = surfaces[0];
-    surfaces.forEach((surface) => {
-      if (api.contrast(resolved, surface) < api.contrast(resolved, limiting)) limiting = surface;
-    });
-    let low = 0;
-    let high = 1;
-    for (let iteration = 0; iteration < 24; iteration += 1) {
-      const middle = (low + high) / 2;
-      const mixed = api.mix(resolved, limiting, middle);
-      if (minimumContrast(mixed, surfaces) >= target) low = middle;
-      else high = middle;
-    }
-    let hex = api.toHex(api.mix(resolved, limiting, low));
-    ratio = minimumContrast(api.parseHex(hex), surfaces);
-    if (ratio < target) {
-      for (let step = 1; step <= 255; step += 1) {
-        const amount = Math.max(0, low - step / 65535);
-        hex = api.toHex(api.mix(resolved, limiting, amount));
-        ratio = minimumContrast(api.parseHex(hex), surfaces);
-        if (ratio >= target) break;
-      }
-    }
-    return { color: hex, ratio };
-  }
-
   function solveState(state, desiredColor, target) {
     const api = colorApi();
-    const desired = api.parseHex(desiredColor) || api.parseHex('#9f5300');
+    const desired = api.parseHex(desiredColor) || api.parseHex('#09589e');
     const darkEndpoint = api.parseHex(CONTROL_DARK_ENDPOINT);
     const lightEndpoint = api.parseHex(CONTROL_LIGHT_ENDPOINT);
     const surfaces = state.surfaces;
@@ -492,7 +462,7 @@
     const endpoint = endpoints[0].endpoint;
     const readable = api.readableColor(surfaces, desired, endpoint, target);
     const resolved = readable.ratio >= target
-      ? tightenToTarget(readable.hex, surfaces, target)
+      ? { color: readable.hex, ratio: readable.ratio }
       : { color: api.toHex(endpoint), ratio: endpoints[0].ratio };
     const meetsTarget = resolved.ratio >= target;
     return {
@@ -525,7 +495,7 @@
 
   function oklchDistance(first, second) {
     const api = colorApi();
-    const fallback = api.parseHex('#9f5300');
+    const fallback = api.parseHex('#09589e');
     const resolve = (value) => (typeof value === 'string' ? api.parseHex(value) : value) || fallback;
     const a = api.rgbToOklch(resolve(first));
     const b = api.rgbToOklch(resolve(second));
@@ -653,27 +623,27 @@
   function solveTextStyle(analysis, desiredColor, target = 6.0) {
     if (!analysis?.surfaces?.length) return null;
     const color = colorApi();
-    const black = color.parseHex('#000000');
-    const white = color.parseHex('#ffffff');
-    const endpoint = [black, white].sort((first, second) => (
-      minimumContrast(second, analysis.surfaces) - minimumContrast(first, analysis.surfaces)
-    ))[0];
+    const endpoint = [CONTROL_DARK_ENDPOINT, CONTROL_LIGHT_ENDPOINT]
+      .map((hex) => color.parseHex(hex))
+      .sort((first, second) => (
+        minimumContrast(second, analysis.surfaces) - minimumContrast(first, analysis.surfaces)
+      ))[0];
     const readable = color.readableColor(analysis.surfaces, desiredColor, endpoint, target);
-    const tightened = readable.ratio >= target
-      ? tightenToTarget(readable.hex, analysis.surfaces, target)
-      : ['#241f18', '#f6efe2']
+    const resolved = readable.ratio >= target
+      ? { color: readable.hex, ratio: readable.ratio }
+      : [CONTROL_DARK_ENDPOINT, CONTROL_LIGHT_ENDPOINT]
         .map((candidate) => ({
           color: candidate,
           ratio: minimumContrast(color.parseHex(candidate), analysis.surfaces),
         }))
         .sort((first, second) => second.ratio - first.ratio)[0];
     return {
-      color: tightened.color,
+      color: resolved.color,
       scrim: 'rgba(0, 0, 0, 0.0000)',
       scrimAlpha: 0,
-      minimumContrast: tightened.ratio,
+      minimumContrast: resolved.ratio,
       fallback: false,
-      meetsTarget: tightened.ratio >= target,
+      meetsTarget: resolved.ratio >= target,
       surfaces: analysis.surfaces,
     };
   }

@@ -22,14 +22,11 @@ export function initWallpaperGallery({
   onSubViewChange,
   panel,
   closeBtn,
-  backBtn,
-  wallpaperSection,
-  wallpaperOpenBtn,
 }) {
   const wallpaperAssets = window.__wallpaperAssets;
   const wallpaperPolicy = window.__willowWallpaperPolicy;
 
-  const wallpaperSettingsView = document.getElementById('wallpaper-settings-view');
+  const wallpaperPane = document.getElementById('settings-pane-wallpaper');
   const wallpaperSummary = document.getElementById('wallpaper-summary');
   const wallpaperTabs = document.getElementById('wallpaper-tabs');
   const wallpaperLibraryPanel = document.getElementById('wallpaper-library-panel');
@@ -75,7 +72,7 @@ export function initWallpaperGallery({
 
   function wallpaperLibraryVisible() {
     return !panel.hidden && !panel.classList.contains('is-closing')
-      && !wallpaperSettingsView?.hidden && wallpaperSubView === 'library';
+      && !wallpaperPane?.hidden && wallpaperSubView === 'library';
   }
 
   const thumbnailObserver = new IntersectionObserver((entries) => {
@@ -373,7 +370,7 @@ export function initWallpaperGallery({
         if (selected && focusTab) tab.focus();
       });
     }
-    if (wallpaperSettingsView) wallpaperSettingsView.scrollTop = 0;
+    if (wallpaperPane) wallpaperPane.scrollTop = 0;
     renderWallpaperGallery();
     onSubViewChange?.(nextView);
   }

@@ -26,7 +26,7 @@ export function initWallpaperBing({
   const isChromeStore = Boolean(preferences?.isChromeStore);
   const permissionApi = isChromeStore ? globalThis.chrome?.permissions : null;
 
-  const wallpaperSettingsView = document.getElementById('wallpaper-settings-view');
+  const wallpaperPane = document.getElementById('settings-pane-wallpaper');
   const bingPanel = document.getElementById('wallpaper-bing-panel');
   const bingEnableToggle = document.getElementById('bing-enable-toggle');
   const bingEnableBtn = document.getElementById('bing-enable-btn');
@@ -49,7 +49,7 @@ export function initWallpaperBing({
 
   function bingPanelVisible() {
     return !panel.hidden && !panel.classList.contains('is-closing')
-      && !wallpaperSettingsView?.hidden && !bingPanel?.hidden;
+      && !wallpaperPane?.hidden && !bingPanel?.hidden;
   }
 
   const thumbnailObserver = new IntersectionObserver((entries) => {

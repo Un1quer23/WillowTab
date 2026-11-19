@@ -43,12 +43,12 @@ function assertPolicyBoundaries() {
 function assertRuntimeWiring() {
   assert.deepStrictEqual(
     color.LIGHT_PRESETS.map((preset) => preset.id),
-    ['sage', 'warm-oat', 'mist-pine', 'mist-blue', 'soft-lavender', 'soft-clay'],
+    ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach'],
     'Light preset order changed unexpectedly',
   );
   assert.deepStrictEqual(
     color.DARK_PRESETS.map((preset) => preset.id),
-    ['warm-charcoal', 'deep-pine', 'night-slate', 'dusk-plum'],
+    ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass'],
     'Dark preset order changed unexpectedly',
   );
 
@@ -62,14 +62,29 @@ function assertRuntimeWiring() {
     assert.match(html, /id="search-submit"[^>]*data-i18n-aria="search\.submit"[^>]*data-i18n-title="search\.submit"/);
     assert.match(html, /id="clock-section"[^>]*data-clock-style="mono"/);
     assert.match(html, /id="clock-stage"/);
-    assert.match(html, /id="clock-open-btn"/);
-    assert.match(html, /id="clock-settings-view"/);
+    assert.match(html, /id="settings-panel"/);
+    assert.match(html, /id="settings-nav"[^>]*role="tablist"/);
+    for (const tab of ['appearance', 'wallpaper', 'clock', 'general', 'about']) {
+      assert.match(html, new RegExp(`id="settings-tab-${tab}"[^>]*data-settings-tab="${tab}"`), `${label} missing settings tab ${tab}`);
+      assert.match(html, new RegExp(`id="settings-pane-${tab}"`), `${label} missing settings pane ${tab}`);
+    }
+    assert.match(html, /id="theme-atmosphere-options"/);
+    assert.match(html, /id="glass-style-options"/);
     assert.match(html, /id="clock-seconds-toggle"/);
     assert.match(html, /id="clock-subtitle-mode-options"/);
     assert.match(html, /id="search-motto-mode-options"/);
+    assert.match(html, /id="onboarding-replay-btn"/);
+    assert.match(html, /id="onboarding-backdrop"/);
+    assert.match(html, /id="onboarding-card"/);
     for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
       assert.match(html, new RegExp(`data-clock-style="${style}"`), `${label} missing clock style ${style}`);
     }
+    assert.doesNotMatch(html, /id="settings-btn"/, `${label} bottom #settings-btn footer must be removed`);
+    assert.doesNotMatch(html, /id="about-panel"/, `${label} standalone #about-panel modal must be merged into settings`);
+    assert.doesNotMatch(html, /id="btn-pos-options"/, `${label} #btn-pos-options must be removed`);
+    assert.doesNotMatch(html, /id="settings-btn-position-options"/, `${label} #settings-btn-position-options must be removed`);
+    assert.doesNotMatch(html, /id="settings-back"/, `${label} #settings-back secondary drawer button must be removed`);
+    assert.doesNotMatch(html, /id="wallpaper-open-btn"|id="clock-open-btn"/, `${label} legacy secondary view buttons must be removed`);
     assert.doesNotMatch(html, /id="greeting-toggle"/, `${label} legacy #greeting-toggle must be removed`);
     assert.doesNotMatch(html, /id="search-motto"[^>]*data-i18n=/, `${label} #search-motto must not use data-i18n overwrite`);
     assert.match(html, /id="wallpaper-bing-tab"/);
@@ -99,16 +114,21 @@ function assertRuntimeWiring() {
     assert.match(search, /hasPermission\(\[suggestionOrigin\(engine\)\]\)/);
     assert.match(search, /onRemoved\?\.addListener\(refreshAvailability\)/);
     assert.match(search, /addEventListener\('compositionend'/);
-    assert.match(search, /document\.documentElement\.dataset\.settingsBtnPosition === 'dropdown'/);
+    assert.match(search, /data-action="settings"|'settings'/);
+    assert.doesNotMatch(search, /settingsBtnPosition/);
     assert.match(search, /addEventListener\('storage'/);
     assert.match(search, /suggestionsEl\.addEventListener\('mousedown', \(event\) => \{\s*event\.preventDefault\(\);/);
     assert.match(search, /search\.toggleEngineCurrent/);
 
     const theme = fs.readFileSync(path.join(root, prefix, 'js', 'theme.js'), 'utf8');
-    assert.match(theme, /const DEFAULT_LIGHT_PALETTE = 'sage'/);
-    assert.match(theme, /const DEFAULT_DARK_PALETTE = 'warm-charcoal'/);
+    assert.match(theme, /const DEFAULT_LIGHT_PALETTE = 'sky-aero'/);
+    assert.match(theme, /const DEFAULT_DARK_PALETTE = 'midnight-aero'/);
+    assert.match(theme, /const DEFAULT_THEME_ATMOSPHERE = 'glow'/);
+    assert.match(theme, /const DEFAULT_GLASS_STYLE = 'balanced'/);
     assert.match(theme, /wallpaperAssets\?\.readStartupLibrary\(\)/);
-    assert.match(theme, /setSettingsButtonPosition\(settings\.settingsBtnPosition\)/);
+    assert.match(theme, /setThemeAtmosphere\(/);
+    assert.match(theme, /setGlassStyle\(/);
+    assert.doesNotMatch(theme, /setSettingsButtonPosition/);
     assert.match(theme, /syncPalette\(/);
     assert.match(theme, /addEventListener\('storage'/);
     assert.doesNotMatch(theme, /applySolidPalette/);
@@ -127,8 +147,9 @@ function assertRuntimeWiring() {
     assert.match(settingsPanel, /wallpaperAssets\.initialize\(/);
     assert.match(settingsPanel, /preferences\.write\(field, value\)/);
     assert.match(settingsPanel, /savedPreferences\.showGreeting === false/);
-    assert.match(settingsPanel, /clock-open-btn/);
-    assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML/);
+    assert.match(settingsPanel, /setSettingsCategory/);
+    assert.match(settingsPanel, /onboarding-replay-btn/);
+    assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML|clock-open-btn/);
   }
 }
 
@@ -172,7 +193,7 @@ function runLegacyMigration(settingsInput) {
     window: {
       __willowColor: color,
       __theme: {
-        defaultLightPalette: 'sage',
+        defaultLightPalette: 'sky-aero',
         lightPalettes: color.LIGHT_PRESETS.map((preset) => preset.id),
       },
     },
@@ -193,54 +214,72 @@ function runLegacyMigration(settingsInput) {
 }
 
 function assertLegacyPaletteMigration() {
-  assert.deepStrictEqual(color.findNearestLightPalette('#BFBB98'), { id: 'sage', exact: true });
-  assert.deepStrictEqual(color.findNearestLightPalette('#E7E1D3'), { id: 'warm-oat', exact: true });
-  assert.deepStrictEqual(color.findNearestLightPalette('#5577AA'), { id: 'mist-blue', exact: false });
-  assert.deepStrictEqual(color.findNearestLightPalette('#F5F5DC'), { id: 'warm-oat', exact: false });
+  assert.deepStrictEqual(color.findNearestLightPalette('#B8E2FB'), { id: 'sky-aero', exact: true });
+  assert.deepStrictEqual(color.findNearestLightPalette('#BFBB98'), { id: 'meadow-breeze', exact: true });
+  assert.deepStrictEqual(color.findNearestLightPalette('#E7E1D3'), { id: 'morning-pearl', exact: true });
+  assert.deepStrictEqual(color.findNearestLightPalette('#5577AA'), { id: 'morning-pearl', exact: false });
+  assert.deepStrictEqual(color.findNearestLightPalette('#F5F5DC'), { id: 'meadow-breeze', exact: false });
   const blackMatch = color.findNearestLightPalette('#000000');
   assert(color.LIGHT_PRESETS.some((preset) => preset.id === blackMatch.id) && blackMatch.exact === false);
   for (const invalid of ['not-a-color', 42, null]) {
     assert.strictEqual(color.findNearestLightPalette(invalid), null);
   }
 
-  // Already migrated settings should stay untouched.
-  assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'mist-pine', bgColor: '#5577AA' }), {
-    lightPalette: 'mist-pine',
+  // Already migrated Aero settings should stay untouched.
+  assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'aqua-mint', bgColor: '#5577AA' }), {
+    lightPalette: 'aqua-mint',
     savedFields: [],
     notice: '',
   });
 
-  // Exact legacy preset HEX migrates silently.
-  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#E7E1D3' }), {
-    lightPalette: 'warm-oat',
+  // Phase 1 palette ID maps silently to its Phase 4 Aero equivalent.
+  assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'sage', bgColor: '#5577AA' }), {
+    lightPalette: 'meadow-breeze',
+    savedFields: ['lightPalette'],
+    notice: '',
+  });
+  assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'warm-oat' }), {
+    lightPalette: 'morning-pearl',
     savedFields: ['lightPalette'],
     notice: '',
   });
 
-  // Custom HEX migrates to nearest OKLCH light palette with one-time notice.
-  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#5577AA' }), {
-    lightPalette: 'mist-blue',
+  // Exact new & legacy preset HEX migrates silently.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#B8E2FB' }), {
+    lightPalette: 'sky-aero',
     savedFields: ['lightPalette'],
-    notice: { key: 'notice.paletteMigrated', paletteId: 'mist-blue' },
+    notice: '',
+  });
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#E7E1D3' }), {
+    lightPalette: 'morning-pearl',
+    savedFields: ['lightPalette'],
+    notice: '',
   });
 
-  // Invalid legacy value resets to default sage palette.
+  // Custom HEX migrates to nearest OKLCH Aero light palette with one-time notice.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#5577AA' }), {
+    lightPalette: 'morning-pearl',
+    savedFields: ['lightPalette'],
+    notice: { key: 'notice.paletteMigrated', paletteId: 'morning-pearl' },
+  });
+
+  // Invalid legacy value resets to default sky-aero palette.
   for (const invalid of ['not-a-color', 42, null]) {
     assert.deepStrictEqual(runLegacyMigration({ bgColor: invalid }), {
-      lightPalette: 'sage',
+      lightPalette: 'sky-aero',
       savedFields: ['lightPalette'],
       notice: 'notice.paletteReset',
     });
   }
 
-  // Empty/unset legacy value silently defaults to sage.
+  // Empty/unset legacy value silently defaults to sky-aero.
   assert.deepStrictEqual(runLegacyMigration({ bgColor: '' }), {
-    lightPalette: 'sage',
+    lightPalette: 'sky-aero',
     savedFields: ['lightPalette'],
     notice: '',
   });
   assert.deepStrictEqual(runLegacyMigration({}), {
-    lightPalette: 'sage',
+    lightPalette: 'sky-aero',
     savedFields: [],
     notice: '',
   });
@@ -556,10 +595,49 @@ function assertBingProviderSecurity() {
   assert.strictEqual(sandbox.getLocalDateKey(new Date(2026, 10, 19)), '20261119');
 }
 
+function assertOnboardingLogic() {
+  const source = fs.readFileSync(path.join(root, 'js', 'modules', 'onboarding.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+
+  function checkFooterStep(userAgent, isChromeStore) {
+    const sandbox = {
+      navigator: { userAgent },
+      window: { __willowPreferences: { isChromeStore } },
+      localStorage: { getItem() { return null; }, setItem() {} },
+      document: { getElementById() { return null; } },
+    };
+    vm.runInNewContext(source, sandbox, { filename: 'js/modules/onboarding.js' });
+    return sandbox.shouldShowChromeFooterStep();
+  }
+
+  assert.strictEqual(
+    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', false),
+    true,
+    'Chrome desktop must include Chrome footer onboarding step',
+  );
+  assert.strictEqual(
+    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 HeadlessChrome/131.0.0.0 Safari/537.36', false),
+    true,
+    'HeadlessChrome must include Chrome footer onboarding step',
+  );
+  assert.strictEqual(
+    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', false),
+    false,
+    'Edge must skip Chrome footer onboarding step',
+  );
+  assert.strictEqual(
+    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', true),
+    true,
+    'Chrome Web Store build must include Chrome footer onboarding step',
+  );
+}
+
 assertPolicyBoundaries();
 assertRuntimeWiring();
 assertPrivacyDisclosure();
 assertLegacyPaletteMigration();
 assertMinuteClock();
 assertBingProviderSecurity();
+assertOnboardingLogic();
 console.log('Runtime validation passed.');

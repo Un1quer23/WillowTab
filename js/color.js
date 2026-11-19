@@ -2,20 +2,45 @@
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 
   const LIGHT_PRESETS = Object.freeze([
-    Object.freeze({ id: 'sage', swatch: '#BFBB98', labelKey: 'color.sage' }),
-    Object.freeze({ id: 'warm-oat', swatch: '#E7E1D3', labelKey: 'color.warmOat' }),
-    Object.freeze({ id: 'mist-pine', swatch: '#C9D5CF', labelKey: 'color.mistPine' }),
-    Object.freeze({ id: 'mist-blue', swatch: '#C8D4E3', labelKey: 'color.mistBlue' }),
-    Object.freeze({ id: 'soft-lavender', swatch: '#D7CEDC', labelKey: 'color.softLavender' }),
-    Object.freeze({ id: 'soft-clay', swatch: '#DDBFB2', labelKey: 'color.softClay' }),
+    Object.freeze({ id: 'sky-aero', swatch: '#B8E2FB', labelKey: 'color.skyAero' }),
+    Object.freeze({ id: 'aqua-mint', swatch: '#B0EBE6', labelKey: 'color.aquaMint' }),
+    Object.freeze({ id: 'meadow-breeze', swatch: '#C2EAB8', labelKey: 'color.meadowBreeze' }),
+    Object.freeze({ id: 'morning-pearl', swatch: '#D9E7F5', labelKey: 'color.morningPearl' }),
+    Object.freeze({ id: 'iris-mist', swatch: '#CFD6F7', labelKey: 'color.irisMist' }),
+    Object.freeze({ id: 'sunlit-peach', swatch: '#FBDAC4', labelKey: 'color.sunlitPeach' }),
   ]);
 
   const DARK_PRESETS = Object.freeze([
-    Object.freeze({ id: 'warm-charcoal', swatch: '#141311', labelKey: 'color.warmCharcoal' }),
-    Object.freeze({ id: 'deep-pine', swatch: '#111816', labelKey: 'color.deepPine' }),
-    Object.freeze({ id: 'night-slate', swatch: '#12161E', labelKey: 'color.nightSlate' }),
-    Object.freeze({ id: 'dusk-plum', swatch: '#18141C', labelKey: 'color.duskPlum' }),
+    Object.freeze({ id: 'midnight-aero', swatch: '#0C1B2E', labelKey: 'color.midnightAero' }),
+    Object.freeze({ id: 'aurora-teal', swatch: '#081F24', labelKey: 'color.auroraTeal' }),
+    Object.freeze({ id: 'twilight-iris', swatch: '#14142B', labelKey: 'color.twilightIris' }),
+    Object.freeze({ id: 'obsidian-glass', swatch: '#12171F', labelKey: 'color.obsidianGlass' }),
   ]);
+
+  const LEGACY_LIGHT_PALETTE_MAP = Object.freeze({
+    sage: 'meadow-breeze',
+    'warm-oat': 'morning-pearl',
+    'mist-pine': 'aqua-mint',
+    'mist-blue': 'sky-aero',
+    'soft-lavender': 'iris-mist',
+    'soft-clay': 'sunlit-peach',
+  });
+
+  const LEGACY_DARK_PALETTE_MAP = Object.freeze({
+    'warm-charcoal': 'obsidian-glass',
+    'deep-pine': 'aurora-teal',
+    'night-slate': 'midnight-aero',
+    'dusk-plum': 'twilight-iris',
+  });
+
+  const LEGACY_HEX_TO_LIGHT_PALETTE = Object.freeze({
+    '#bfbb98': 'meadow-breeze',
+    '#e7e1d3': 'morning-pearl',
+    '#c9d5cf': 'aqua-mint',
+    '#c8d4e3': 'sky-aero',
+    '#d7cedc': 'iris-mist',
+    '#ddbfb2': 'sunlit-peach',
+  });
 
   function parseHex(value) {
     if (typeof value !== 'string') return null;
@@ -200,6 +225,9 @@
     const normalized = toHex(parsed);
     const exactMatch = LIGHT_PRESETS.find((preset) => preset.swatch.toLowerCase() === normalized);
     if (exactMatch) return { id: exactMatch.id, exact: true };
+    if (LEGACY_HEX_TO_LIGHT_PALETTE[normalized]) {
+      return { id: LEGACY_HEX_TO_LIGHT_PALETTE[normalized], exact: true };
+    }
     const sourceOklch = rgbToOklch(parsed);
     const chromaFactor = Math.min(sourceOklch.c, 0.06) / 0.06;
     let best = LIGHT_PRESETS[0];
@@ -227,6 +255,8 @@
   const api = {
     LIGHT_PRESETS,
     DARK_PRESETS,
+    LEGACY_LIGHT_PALETTE_MAP,
+    LEGACY_DARK_PALETTE_MAP,
     parseHex,
     toHex,
     mix,

@@ -101,7 +101,40 @@ function encodePng(width, height, rgbaAt) {
   ]);
 }
 
+const DEFAULT_SCREENSHOT_DIR = path.join(
+  'C:',
+  'Users',
+  '26718',
+  '.gemini',
+  'antigravity',
+  'brain',
+  'ea3f893c-a2a9-41cc-b6c1-f40eb34c1480',
+);
+const SCREENSHOT_DIR = process.env.AERO_SCREENSHOT_DIR
+  || (fs.existsSync(DEFAULT_SCREENSHOT_DIR) ? DEFAULT_SCREENSHOT_DIR : '');
+
+async function maybeScreenshot(page, filename) {
+  if (!SCREENSHOT_DIR) return;
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, filename) });
+}
+
+async function openSettings(page) {
+  await page.click('#engine-toggle');
+  await page.waitForSelector('#engine-dropdown.visible');
+  await page.click('#engine-dropdown .engine-dropdown-settings[data-action="settings"]');
+  await page.waitForSelector('#settings-panel.is-open');
+}
+
 function parseRgb(cssColor) {
+  const srgbMatch = /color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)/i.exec(cssColor || '');
+  if (srgbMatch) {
+    return {
+      r: Number(srgbMatch[1]) * 255,
+      g: Number(srgbMatch[2]) * 255,
+      b: Number(srgbMatch[3]) * 255,
+      a: srgbMatch[4] == null ? 1 : Number(srgbMatch[4]),
+    };
+  }
   const match = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)/i.exec(cssColor || '');
   if (!match) return null;
   return {
@@ -109,6 +142,15 @@ function parseRgb(cssColor) {
     g: Number(match[2]),
     b: Number(match[3]),
     a: match[4] == null ? 1 : Number(match[4]),
+  };
+}
+
+function compositeOver(fg, bg) {
+  const a = fg.a ?? 1;
+  return {
+    r: fg.r * a + bg.r * (1 - a),
+    g: fg.g * a + bg.g * (1 - a),
+    b: fg.b * a + bg.b * (1 - a),
   };
 }
 
@@ -126,11 +168,20 @@ function contrastRatio(fg, bg) {
 }
 
 async function setupContext(browser, options = {}) {
-  const context = await browser.newContext({
+  const contextOptions = {
     locale: options.locale || 'zh-CN',
     viewport: options.viewport || { width: 1280, height: 800 },
     colorScheme: options.colorScheme || 'light',
-  });
+  };
+  if (options.userAgent) contextOptions.userAgent = options.userAgent;
+  const context = await browser.newContext(contextOptions);
+  if (options.skipOnboarding !== false) {
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem('willowtab-onboarding-v1', '1');
+      } catch (_) {}
+    });
+  }
   await context.route(/^https:\/\//, async (route) => {
     const url = route.request().url();
     const corsHeaders = { 'access-control-allow-origin': '*' };
@@ -184,7 +235,100 @@ async function main() {
   const errors = [];
 
   try {
-    // 1. Generic build full functional, theme, wallpaper, focus, and a11y checks.
+    // 0. Browser-aware First-Run Onboarding (Chrome 3 steps vs Edge 2 steps) & Replay
+    const chromeOnboardCtx = await setupContext(browser, {
+      colorScheme: 'light',
+      locale: 'zh-CN',
+      skipOnboarding: false,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    });
+    const chromeOnboardPage = await chromeOnboardCtx.newPage();
+    chromeOnboardPage.on('pageerror', (err) => errors.push(`chrome-onboard pageerror: ${err.message}`));
+    chromeOnboardPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`chrome-onboard console.error: ${msg.text()}`);
+    });
+    await chromeOnboardPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await chromeOnboardPage.waitForSelector('#onboarding-card:not([hidden])');
+    const step1State = await chromeOnboardPage.evaluate(() => ({
+      badge: document.getElementById('onboarding-step-badge').textContent.trim(),
+      spotlight: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'),
+      prevHidden: document.getElementById('onboarding-prev').hidden,
+      visualHidden: document.getElementById('onboarding-visual').hidden,
+    }));
+    assert(step1State.badge.endsWith('1/3'), `Chrome onboarding step 1 badge mismatch: ${step1State.badge}`);
+    assert.strictEqual(step1State.spotlight, true, 'Step 1 must spotlight #engine-toggle');
+    assert.strictEqual(step1State.prevHidden, true);
+    assert.strictEqual(step1State.visualHidden, true);
+
+    await chromeOnboardPage.click('#onboarding-next');
+    await chromeOnboardPage.waitForTimeout(180);
+    const step2State = await chromeOnboardPage.evaluate(() => ({
+      badge: document.getElementById('onboarding-step-badge').textContent.trim(),
+      spotlight: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'),
+      visualHidden: document.getElementById('onboarding-visual').hidden,
+      hasFooterMock: !!document.querySelector('#onboarding-visual .onboarding-footer-mock .onboarding-menu-item'),
+    }));
+    assert(step2State.badge.endsWith('2/3'), `Chrome onboarding step 2 badge mismatch: ${step2State.badge}`);
+    assert.strictEqual(step2State.spotlight, false);
+    assert.strictEqual(step2State.visualHidden, false);
+    assert.strictEqual(step2State.hasFooterMock, true, 'Chrome step 2 must show footer removal mock diagram');
+    await maybeScreenshot(chromeOnboardPage, 'aero-onboarding-chrome.png');
+
+    await chromeOnboardPage.click('#onboarding-next');
+    const step3State = await chromeOnboardPage.evaluate(() => ({
+      badge: document.getElementById('onboarding-step-badge').textContent.trim(),
+      visualHidden: document.getElementById('onboarding-visual').hidden,
+      openSettingsHidden: document.getElementById('onboarding-open-settings').hidden,
+    }));
+    assert(step3State.badge.endsWith('3/3'), `Chrome onboarding step 3 badge mismatch: ${step3State.badge}`);
+    assert.strictEqual(step3State.visualHidden, true);
+    assert.strictEqual(step3State.openSettingsHidden, false);
+
+    await chromeOnboardPage.click('#onboarding-open-settings');
+    await chromeOnboardPage.waitForSelector('#settings-panel.is-open');
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), '1');
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
+
+    await chromeOnboardPage.reload({ waitUntil: 'networkidle' });
+    await chromeOnboardPage.waitForTimeout(150);
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
+
+    await openSettings(chromeOnboardPage);
+    await chromeOnboardPage.click('#settings-tab-general');
+    await chromeOnboardPage.click('#onboarding-replay-btn');
+    await chromeOnboardPage.waitForSelector('#onboarding-card:not([hidden])');
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('settings-panel').hidden), true);
+    await chromeOnboardPage.keyboard.press('Escape');
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
+    await chromeOnboardCtx.close();
+
+    const edgeOnboardCtx = await setupContext(browser, {
+      colorScheme: 'light',
+      locale: 'zh-CN',
+      skipOnboarding: false,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+    });
+    const edgeOnboardPage = await edgeOnboardCtx.newPage();
+    edgeOnboardPage.on('pageerror', (err) => errors.push(`edge-onboard pageerror: ${err.message}`));
+    await edgeOnboardPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await edgeOnboardPage.waitForSelector('#onboarding-card:not([hidden])');
+    const edgeStep1Badge = await edgeOnboardPage.evaluate(() => document.getElementById('onboarding-step-badge').textContent.trim());
+    assert(edgeStep1Badge.endsWith('1/2'), `Edge step 1 badge mismatch: ${edgeStep1Badge}`);
+    await edgeOnboardPage.click('#onboarding-next');
+    const edgeStep2 = await edgeOnboardPage.evaluate(() => ({
+      badge: document.getElementById('onboarding-step-badge').textContent.trim(),
+      visualHidden: document.getElementById('onboarding-visual').hidden,
+      openSettingsHidden: document.getElementById('onboarding-open-settings').hidden,
+    }));
+    assert(edgeStep2.badge.endsWith('2/2'), `Edge onboarding must skip Chrome footer step, got ${edgeStep2.badge}`);
+    assert.strictEqual(edgeStep2.visualHidden, true);
+    assert.strictEqual(edgeStep2.openSettingsHidden, false);
+    await edgeOnboardPage.click('#onboarding-next');
+    assert.strictEqual(await edgeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
+    assert.strictEqual(await edgeOnboardPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), '1');
+    await edgeOnboardCtx.close();
+
+    // 1. Generic build full functional, Aero theme, atmosphere, glass, wallpaper, focus, and a11y checks.
     const context = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });
     const page = await context.newPage();
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
@@ -194,42 +338,84 @@ async function main() {
 
     await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
 
-    // Default palette & color scheme
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.colorScheme), 'light');
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'sage');
+    // Default Aero palette, atmosphere, glass & unified settings entry (no footer #settings-btn)
+    const defaultsState = await page.evaluate(() => ({
+      scheme: document.documentElement.dataset.colorScheme,
+      palette: document.documentElement.dataset.palette,
+      atmosphere: document.documentElement.dataset.themeAtmosphere,
+      glassStyle: document.documentElement.dataset.glassStyle,
+      hasLegacyBtn: document.getElementById('settings-btn') !== null,
+      fontUiIsolated: getComputedStyle(document.getElementById('engine-dropdown')).fontFamily !== '',
+    }));
+    assert.strictEqual(defaultsState.scheme, 'light');
+    assert.strictEqual(defaultsState.palette, 'sky-aero');
+    assert.strictEqual(defaultsState.atmosphere, 'glow');
+    assert.strictEqual(defaultsState.glassStyle, 'balanced');
+    assert.strictEqual(defaultsState.hasLegacyBtn, false, 'Legacy bottom #settings-btn must be removed');
 
-    // Open settings and test all 6 light + 4 dark palettes + persistence
-    await page.click('#settings-btn');
+    // Alt + , shortcut opens centered settings from focused search input and Escape restores focus
+    await page.keyboard.press('Alt+,');
     await page.waitForSelector('#settings-panel.is-open');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(260);
+    assert.strictEqual(await page.evaluate(() => document.activeElement?.id), 'search-input');
+
+    // Open settings via #engine-toggle -> #engine-dropdown and test all 6 light + 4 dark Aero palettes, atmosphere & glass
+    await openSettings(page);
 
     const lightSwatches = await page.locator('#color-presets .color-swatch').evaluateAll((els) => els.map((el) => el.dataset.palette));
-    assert.deepStrictEqual(lightSwatches, ['sage', 'warm-oat', 'mist-pine', 'mist-blue', 'soft-lavender', 'soft-clay']);
+    assert.deepStrictEqual(lightSwatches, ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach']);
     for (const id of lightSwatches) {
       await page.click(`#color-presets .color-swatch[data-palette="${id}"]`);
       assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), id);
     }
 
+    await page.click('#color-presets .color-swatch[data-palette="sky-aero"]');
+    for (const atm of ['aurora', 'glow', 'minimal']) {
+      await page.click(`#theme-atmosphere-options [data-atmosphere="${atm}"]`);
+      assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.themeAtmosphere), atm);
+    }
+    for (const glass of ['classic', 'balanced', 'light']) {
+      await page.click(`#glass-style-options [data-glass-style="${glass}"]`);
+      assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.glassStyle), glass);
+    }
+    await page.click('#theme-atmosphere-options [data-atmosphere="aurora"]');
+    await page.click('#glass-style-options [data-glass-style="classic"]');
+    await page.waitForTimeout(160);
+    await maybeScreenshot(page, 'aero-light-settings.png');
+    await page.click('#settings-close');
+    await page.waitForTimeout(260);
+    await maybeScreenshot(page, 'aero-light-main.png');
+
+    await openSettings(page);
     await page.click('#theme-options .theme-option[data-theme="dark"]');
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.colorScheme), 'dark');
     const darkSwatches = await page.locator('#color-presets .color-swatch').evaluateAll((els) => els.map((el) => el.dataset.palette));
-    assert.deepStrictEqual(darkSwatches, ['warm-charcoal', 'deep-pine', 'night-slate', 'dusk-plum']);
+    assert.deepStrictEqual(darkSwatches, ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass']);
     for (const id of darkSwatches) {
       await page.click(`#color-presets .color-swatch[data-palette="${id}"]`);
       assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), id);
     }
+    await page.click('#color-presets .color-swatch[data-palette="midnight-aero"]');
+    await page.waitForTimeout(160);
+    await maybeScreenshot(page, 'aero-dark-settings.png');
+
+    await page.click('#color-presets .color-swatch[data-palette="twilight-iris"]');
+    await page.click('#theme-atmosphere-options [data-atmosphere="minimal"]');
+    await page.click('#glass-style-options [data-glass-style="light"]');
 
     // Flush debounced save and reload to check persistence
     await page.waitForTimeout(250);
     await page.reload({ waitUntil: 'networkidle' });
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.colorScheme), 'dark');
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'dusk-plum');
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'twilight-iris');
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.themeAtmosphere), 'minimal');
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.glassStyle), 'light');
 
     // Phase 2: Clock styles (6), 12h + seconds live tick, Escape restore, reload persistence
-    await page.click('#settings-btn');
-    await page.waitForSelector('#settings-panel.is-open');
-    await page.click('#clock-open-btn');
-    await page.waitForSelector('#clock-settings-view:not([hidden])');
-    assert.strictEqual(await page.evaluate(() => document.getElementById('settings-panel-title').textContent), '时钟与文案');
+    await openSettings(page);
+    await page.click('#settings-tab-clock');
+    await page.waitForSelector('#settings-pane-clock:not([hidden])');
 
     for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
       await page.click(`#clock-style-options .clock-style-card[data-clock-style="${style}"]`);
@@ -264,16 +450,13 @@ async function main() {
     assert.notStrictEqual(flip12hAfter, flip12hBefore.text, 'Seconds clock must tick live');
 
     await page.keyboard.press('Escape');
-    const backFromClock = await page.evaluate(() => ({
-      mainHidden: document.getElementById('settings-main-view').hidden,
-      clockHidden: document.getElementById('clock-settings-view').hidden,
+    await page.waitForTimeout(280);
+    const closedFromClock = await page.evaluate(() => ({
+      panelHidden: document.getElementById('settings-panel').hidden,
       activeId: document.activeElement?.id,
     }));
-    assert.strictEqual(backFromClock.mainHidden, false);
-    assert.strictEqual(backFromClock.clockHidden, true);
-    assert.strictEqual(backFromClock.activeId, 'clock-open-btn');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(320);
+    assert.strictEqual(closedFromClock.panelHidden, true);
+    assert.strictEqual(closedFromClock.activeId, 'engine-toggle');
 
     await page.reload({ waitUntil: 'networkidle' });
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.clockStyle), 'flip');
@@ -281,10 +464,9 @@ async function main() {
     assert(/\b(AM|PM)\b/.test(await page.evaluate(() => document.getElementById('time').textContent)));
 
     // Phase 2: 4 subtitle modes, custom subtitle/motto persistence, typing hides motto, legacy migration
-    await page.click('#settings-btn');
-    await page.waitForSelector('#settings-panel.is-open');
-    await page.click('#clock-open-btn');
-    await page.waitForSelector('#clock-settings-view:not([hidden])');
+    await openSettings(page);
+    await page.click('#settings-tab-clock');
+    await page.waitForSelector('#settings-pane-clock:not([hidden])');
 
     await page.click('#clock-subtitle-mode-options [data-subtitle-mode="none"]');
     assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), true);
@@ -332,9 +514,8 @@ async function main() {
     await page.fill('#search-input', '');
     assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').hidden), false);
 
-    await page.click('#settings-btn');
-    await page.waitForSelector('#settings-panel.is-open');
-    await page.click('#clock-open-btn');
+    await openSettings(page);
+    await page.click('#settings-tab-clock');
     await page.click('#search-motto-mode-options [data-motto-mode="none"]');
     await page.click('#settings-close');
     await page.waitForTimeout(320);
@@ -364,11 +545,11 @@ async function main() {
     assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').textContent), 'Think Different.');
 
     // Rapid open-close-open Settings panel must finish open
-    await page.click('#settings-btn');
+    await page.keyboard.press('Alt+,');
     await page.waitForSelector('#settings-panel.is-open');
     await page.click('#settings-close');
     await page.waitForTimeout(25);
-    await page.click('#settings-btn');
+    await page.keyboard.press('Alt+,');
     await page.waitForTimeout(350);
     const panelOpenAfterRapidToggle = await page.evaluate(() => {
       const panel = document.getElementById('settings-panel');
@@ -414,7 +595,7 @@ async function main() {
     const engineNode = axTree.nodes.find((node) => node.role?.value === 'button' && node.name?.value?.includes('Google'));
     assert(engineNode, 'CDP AXTree must expose current engine name on #engine-toggle');
 
-    // Legacy migration test (#5577AA -> mist-blue with Toast; reload -> no Toast; #E7E1D3 -> silent warm-oat)
+    // Legacy migration test (#5577AA -> morning-pearl with Toast; reload -> no Toast; #E7E1D3 -> silent morning-pearl; sage -> silent meadow-breeze)
     await page.evaluate(() => {
       localStorage.setItem('theme', 'light');
       localStorage.removeItem('newtab-setting:lightPalette');
@@ -422,7 +603,7 @@ async function main() {
     });
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(100);
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'mist-blue');
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'morning-pearl');
     assert.strictEqual(
       await page.evaluate(() => document.getElementById('toast-region').classList.contains('visible')),
       true,
@@ -441,22 +622,32 @@ async function main() {
     });
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(100);
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'warm-oat');
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'morning-pearl');
     assert.strictEqual(
       await page.evaluate(() => document.getElementById('toast-region').classList.contains('visible')),
       false,
       'Exact legacy preset match should migrate silently without Toast',
+    );
+    await page.evaluate(() => {
+      localStorage.setItem('newtab-setting:lightPalette', JSON.stringify({ value: 'sage', version: 'mig-3' }));
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(100);
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'meadow-breeze');
+    assert.strictEqual(
+      await page.evaluate(() => document.getElementById('toast-region').classList.contains('visible')),
+      false,
+      'Phase 1 palette ID must migrate silently without Toast',
     );
 
     // Import wallpapers (1 split white-top/black-bottom 240x160, 1 portrait 100x2100 for long-edge compress check)
     const splitPng = encodePng(240, 160, (_, y, _w, h) => (y < h / 2 ? [255, 255, 255, 255] : [0, 0, 0, 255]));
     const tallPng = encodePng(100, 2100, () => [32, 64, 96, 255]);
 
-    await page.click('#settings-btn');
-    await page.waitForSelector('#settings-panel.is-open');
+    await openSettings(page);
     await page.click('#theme-options .theme-option[data-theme="dark"]');
     await page.click('#mode-toggle [data-mode="wallpaper"]');
-    await page.waitForSelector('#wallpaper-section:not([hidden])');
+    await page.waitForSelector('#wallpaper-mode-hint:not([hidden])');
 
     // Switch #mode-toggle & verify wallpaper mode with 0 wallpapers shows hint, then disappears after upload
     assert.strictEqual(await page.evaluate(() => document.getElementById('wallpaper-mode-hint').hidden), false);
@@ -465,8 +656,8 @@ async function main() {
       'wallpaper-mode-hint',
     );
 
-    await page.click('#wallpaper-open-btn');
-    await page.waitForSelector('#wallpaper-settings-view:not([hidden])');
+    await page.click('#settings-tab-wallpaper');
+    await page.waitForSelector('#settings-pane-wallpaper:not([hidden])');
     await page.setInputFiles('#wallpaper-photo-input', [
       { name: 'split.png', mimeType: 'image/png', buffer: splitPng },
       { name: 'tall.png', mimeType: 'image/png', buffer: tallPng },
@@ -490,9 +681,10 @@ async function main() {
     await page.locator('.wallpaper-thumb', { hasText: 'split.png' }).locator('.wallpaper-thumb-main').click();
     await page.waitForTimeout(250);
 
-    // Verify Dark Mode + Wallpaper Mode keeps Settings panel, About modal, Delete Confirm, and Toast DARK
+    // Verify Dark Mode + Wallpaper Mode keeps centered Settings window & Delete Confirm DARK Aero sapphire
     const darkWallpaperPanelBg = await page.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).backgroundColor);
-    assert.strictEqual(darkWallpaperPanelBg, 'rgb(20, 19, 17)', `Settings panel in dark+wallpaper must stay #141311, got ${darkWallpaperPanelBg}`);
+    const panelRgb = parseRgb(darkWallpaperPanelBg);
+    assert(panelRgb && panelRgb.r < 40 && panelRgb.g < 55 && panelRgb.b < 75, `Settings panel in dark+wallpaper must stay dark Aero glass, got ${darkWallpaperPanelBg}`);
 
     // Verify management mode, disabled delete hover, enabled danger hover, batch delete focus trap & focus restore
     await page.click('#wallpaper-select-mode-btn');
@@ -510,12 +702,13 @@ async function main() {
     await delBtn.hover();
     await page.waitForTimeout(200);
     const enabledDangerColor = await delBtn.evaluate((el) => getComputedStyle(el).color);
-    assert.strictEqual(enabledDangerColor, 'rgb(239, 129, 118)', `Enabled danger button must apply dark danger hover red, got ${enabledDangerColor}`);
+    assert.strictEqual(enabledDangerColor, 'rgb(255, 148, 140)', `Enabled danger button must apply dark danger red, got ${enabledDangerColor}`);
 
     await delBtn.click();
     await page.waitForSelector('#wallpaper-confirm-dialog.is-open');
     const confirmBg = await page.evaluate(() => getComputedStyle(document.getElementById('wallpaper-confirm-dialog')).backgroundColor);
-    assert.strictEqual(confirmBg, 'rgb(20, 19, 17)', 'Delete confirm dialog must stay dark in Dark Mode');
+    const confirmRgb = parseRgb(confirmBg);
+    assert(confirmRgb && confirmRgb.r < 40 && confirmRgb.g < 55 && confirmRgb.b < 75, `Delete confirm dialog must stay dark Aero in Dark Mode, got ${confirmBg}`);
 
     // Test trapFocus handles container/external focus
     await page.evaluate(() => document.getElementById('wallpaper-confirm-dialog').focus());
@@ -537,7 +730,7 @@ async function main() {
 
     await page.click('#wallpaper-manage-done-btn');
 
-    // Check aria-valuetext on overlay slider & flip card contrast across light/dark wallpaper surfaces
+    // Check aria-valuetext on overlay slider & Aero flip card contrast across light/dark wallpaper surfaces
     await page.click('#wallpaper-preferences-tab');
     const overlayVal = await page.evaluate(() => document.getElementById('overlay-slider').getAttribute('aria-valuetext'));
     assert.strictEqual(overlayVal, '25%');
@@ -549,8 +742,8 @@ async function main() {
       const card = document.querySelector('#clock-stage .clock-flip-card');
       return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
     });
-    assert.strictEqual(lightWallFlip.bg, 'rgba(248, 245, 238, 0.94)');
-    assert.strictEqual(lightWallFlip.fg, 'rgb(39, 38, 28)');
+    assert.strictEqual(lightWallFlip.bg, 'rgba(242, 250, 255, 0.94)');
+    assert.strictEqual(lightWallFlip.fg, 'rgb(15, 34, 52)');
 
     await page.click('#wallpaper-surface-mode-options [data-surface-mode="dark"]');
     await page.waitForTimeout(250);
@@ -558,15 +751,15 @@ async function main() {
       const card = document.querySelector('#clock-stage .clock-flip-card');
       return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
     });
-    assert.strictEqual(darkWallFlip.bg, 'rgba(28, 25, 21, 0.94)');
-    assert.strictEqual(darkWallFlip.fg, 'rgb(243, 237, 223)');
+    assert.strictEqual(darkWallFlip.bg, 'rgba(14, 28, 44, 0.94)');
+    assert.strictEqual(darkWallFlip.fg, 'rgb(242, 248, 255)');
 
     await page.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
     await page.evaluate(() => window.__willowPreferences.write('clockStyle', 'mono'));
     await page.waitForTimeout(200);
 
-    await page.click('#settings-back');
-    // Returning to main settings view when 1 wallpaper exists must NOT set aria-describedby on wallpaper radio
+    await page.click('#settings-tab-appearance');
+    // Switching back to appearance when 1 wallpaper exists must NOT set aria-describedby on wallpaper radio
     assert.strictEqual(
       await page.evaluate(() => document.querySelector('#mode-toggle [data-mode="wallpaper"]').getAttribute('aria-describedby')),
       null,
@@ -575,19 +768,24 @@ async function main() {
     await page.locator('#shadow-slider').dispatchEvent('input');
     assert.strictEqual(await page.evaluate(() => document.getElementById('shadow-slider').getAttribute('aria-valuetext')), '0');
 
-    // Also verify About modal is dark in Dark+Wallpaper
-    await page.click('#about-btn');
-    await page.waitForSelector('#about-panel.is-open');
-    assert.strictEqual(
-      await page.evaluate(() => getComputedStyle(document.getElementById('about-panel')).backgroundColor),
-      'rgb(20, 19, 17)',
-    );
-    await page.click('#about-close');
-    await page.waitForTimeout(260);
+    // Verify canvas serif font does NOT leak onto centered Aero UI chrome
+    const panelFontBefore = await page.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).fontFamily);
+    await page.click('#font-options [data-font="serif"]');
+    const fontIsolation = await page.evaluate(() => ({
+      bodyFont: getComputedStyle(document.body).fontFamily,
+      panelFont: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
+    }));
+    assert.strictEqual(fontIsolation.panelFont, panelFontBefore, 'UI chrome font must stay isolated from canvas serif font');
+    assert(fontIsolation.bodyFont.includes('Georgia'), `Expected canvas body font Georgia, got ${fontIsolation.bodyFont}`);
+    await page.click('#font-options [data-font="system"]');
+
+    // Verify embedded About tab inside centered settings
+    await page.click('#settings-tab-about');
+    await page.waitForSelector('#settings-pane-about:not([hidden]) .about-card');
     await page.click('#settings-close');
     await page.waitForTimeout(320);
 
-    // Check wallpaper search focus with shadow=0 changes ::after borderColor & Phase 0 dropdown contrast
+    // Check wallpaper search focus with shadow=0 changes ::after borderColor & suggestion contrast
     const unfocusedBorder = await page.evaluate(() => getComputedStyle(document.querySelector('.search-input-wrapper'), '::after').borderColor);
     await page.click('#search-input');
     await page.waitForTimeout(200);
@@ -598,13 +796,21 @@ async function main() {
     await page.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
     const suggestContrast = await page.evaluate(() => {
       const item = document.querySelector('#suggestions-dropdown .suggest-item');
-      const dd = document.getElementById('suggestions-dropdown');
+      const itemRect = item.getBoundingClientRect();
+      const wrapperBefore = getComputedStyle(document.querySelector('.search-input-wrapper'), '::before');
+      const overlayStrength = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--overlay-strength')) || 0;
+      const inTopHalf = (itemRect.top + itemRect.height / 2) < (window.innerHeight / 2);
+      const rawPixel = inTopHalf ? 255 : 0;
+      const overlayChannel = Math.round(rawPixel * (1 - overlayStrength));
       return {
         fg: getComputedStyle(item).color,
-        bg: getComputedStyle(dd).backgroundColor,
+        surfaceBg: wrapperBefore.backgroundColor,
+        backing: { r: overlayChannel, g: overlayChannel, b: overlayChannel },
       };
     });
-    const ratio = contrastRatio(parseRgb(suggestContrast.fg), parseRgb(suggestContrast.bg));
+    const fgRgb = parseRgb(suggestContrast.fg);
+    const effectiveBg = compositeOver(parseRgb(suggestContrast.surfaceBg) || suggestContrast.backing, suggestContrast.backing);
+    const ratio = contrastRatio(fgRgb, effectiveBg);
     assert(ratio >= 4.5, `Wallpaper suggestion item contrast ${ratio.toFixed(2)} < 4.5`);
 
     // Check BFCache pageshow(persisted=true)
@@ -627,14 +833,28 @@ async function main() {
     assert.strictEqual(await csPage.evaluate(() => document.getElementById('suggestions-toggle').dataset.enabled), 'false');
     await csContext.close();
 
-    // 3. Narrow 340px English layout check (no clipping of 0 wallpapers or Add Wallpaper)
+    // 3. Narrow 340px English layout check (no clipping of 5 centered nav tabs, 0 wallpapers, or Clock pane)
     const narrowContext = await setupContext(browser, { viewport: { width: 340, height: 700 }, locale: 'en-US' });
     const narrowPage = await narrowContext.newPage();
     await narrowPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
-    await narrowPage.click('#settings-btn');
-    await narrowPage.waitForSelector('#settings-panel.is-open');
+    await openSettings(narrowPage);
+    await narrowPage.waitForTimeout(180);
+    const narrowNavCheck = await narrowPage.evaluate(() => {
+      const nav = document.getElementById('settings-nav');
+      const items = Array.from(nav.querySelectorAll('.settings-nav-item'));
+      return {
+        navCount: items.length,
+        navOverflowX: nav.scrollWidth > nav.clientWidth + 1,
+        anyClipped: items.some((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > window.innerWidth),
+      };
+    });
+    assert.strictEqual(narrowNavCheck.navCount, 5);
+    assert.strictEqual(narrowNavCheck.navOverflowX, false, '340px EN #settings-nav must not overflow horizontally');
+    assert.strictEqual(narrowNavCheck.anyClipped, false, '340px EN nav tabs must not clip');
+    await maybeScreenshot(narrowPage, 'aero-mobile-340.png');
+
     await narrowPage.click('#mode-toggle [data-mode="wallpaper"]');
-    await narrowPage.click('#wallpaper-open-btn');
+    await narrowPage.click('#settings-tab-wallpaper');
     await narrowPage.waitForSelector('#wallpaper-library-panel:not([hidden])');
     const narrowClip = await narrowPage.evaluate(() => {
       const count = document.getElementById('wallpaper-library-count');
@@ -655,19 +875,18 @@ async function main() {
     assert.strictEqual(narrowClip.addClipped, false, `340px EN add button clipped: "${narrowClip.addText}"`);
     assert.strictEqual(narrowClip.tabOverflow, false, '340px EN wallpaper 3 tabs must not clip or overflow');
 
-    // Narrow 340px EN check for Clock subview + flip 12h + seconds + English date subtitle
-    await narrowPage.click('#settings-back');
-    await narrowPage.click('#clock-open-btn');
-    await narrowPage.waitForSelector('#clock-settings-view:not([hidden])');
+    // Narrow 340px EN check for Clock pane + flip 12h + seconds + English date subtitle
+    await narrowPage.click('#settings-tab-clock');
+    await narrowPage.waitForSelector('#settings-pane-clock:not([hidden])');
     await narrowPage.click('#clock-style-options [data-clock-style="flip"]');
     await narrowPage.click('#clock-format-options [data-clock-format="12h"]');
     await narrowPage.click('#clock-seconds-toggle');
     await narrowPage.click('#clock-subtitle-mode-options [data-subtitle-mode="date"]');
     const narrowPanelOverflow = await narrowPage.evaluate(() => {
-      const view = document.getElementById('clock-settings-view');
-      return view.scrollWidth > view.clientWidth + 1;
+      const pane = document.getElementById('settings-pane-clock');
+      return pane.scrollWidth > pane.clientWidth + 1;
     });
-    assert.strictEqual(narrowPanelOverflow, false, '340px EN #clock-settings-view must not overflow horizontally');
+    assert.strictEqual(narrowPanelOverflow, false, '340px EN #settings-pane-clock must not overflow horizontally');
     await narrowPage.click('#settings-close');
     await narrowPage.waitForTimeout(320);
     const narrowClockFit = await narrowPage.evaluate(() => {
@@ -801,10 +1020,9 @@ async function main() {
     await bingPage.reload({ waitUntil: 'networkidle' });
     assert.strictEqual(bingState.requests.length, 0, 'Bing disabled by default must make zero network requests');
 
-    await bingPage.click('#settings-btn');
-    await bingPage.waitForSelector('#settings-panel.is-open');
+    await openSettings(bingPage);
     await bingPage.click('#mode-toggle [data-mode="wallpaper"]');
-    await bingPage.click('#wallpaper-open-btn');
+    await bingPage.click('#settings-tab-wallpaper');
     await bingPage.click('#wallpaper-bing-tab');
     await bingPage.click('#bing-enable-btn');
 
@@ -852,29 +1070,31 @@ async function main() {
     assert.strictEqual(afterDupSave.count, 1, 'Saving same Bing wallpaper twice must deduplicate');
     assert.strictEqual(afterDupSave.duplicate, true);
 
-    // Check attribution & settings button non-overlap across 1280x800, 1280x480, and 340x700
+    // Check attribution stays in bounds and does not overlap search across 1280x800, 1280x480, and 340x700
     await bingPage.click('#settings-close');
     await bingPage.waitForTimeout(320);
     for (const vp of [{ width: 1280, height: 800 }, { width: 1280, height: 480 }, { width: 340, height: 700 }]) {
       await bingPage.setViewportSize(vp);
       const layout = await bingPage.evaluate(() => {
         const attrRect = document.getElementById('wallpaper-attribution').getBoundingClientRect();
-        const btnRect = document.getElementById('settings-btn').getBoundingClientRect();
-        const overlaps = !(
-          attrRect.right <= btnRect.left - 2
-          || attrRect.left >= btnRect.right + 2
-          || attrRect.bottom <= btnRect.top - 2
-          || attrRect.top >= btnRect.bottom + 2
+        const searchRect = document.querySelector('.search-section').getBoundingClientRect();
+        const overlapsSearch = !(
+          attrRect.right <= searchRect.left - 2
+          || attrRect.left >= searchRect.right + 2
+          || attrRect.bottom <= searchRect.top - 2
+          || attrRect.top >= searchRect.bottom + 2
         );
         return {
+          hasLegacySettingsBtn: document.getElementById('settings-btn') !== null,
           overflowX: document.documentElement.scrollWidth > window.innerWidth,
           inBounds: attrRect.left >= 0 && attrRect.right <= window.innerWidth && attrRect.bottom <= window.innerHeight,
-          overlaps,
+          overlapsSearch,
         };
       });
+      assert.strictEqual(layout.hasLegacySettingsBtn, false);
       assert.strictEqual(layout.overflowX, false, `${vp.width}x${vp.height} Bing page overflow`);
       assert.strictEqual(layout.inBounds, true, `${vp.width}x${vp.height} attribution clipped outside viewport`);
-      assert.strictEqual(layout.overlaps, false, `${vp.width}x${vp.height} attribution overlaps #settings-btn`);
+      assert.strictEqual(layout.overlapsSearch, false, `${vp.width}x${vp.height} attribution overlaps .search-section`);
     }
 
     // Offline reload must still display cached Bing wallpaper & attribution without errors
@@ -938,10 +1158,9 @@ async function main() {
     await csBingPage.goto(`${baseUrl}/chrome-store/newtab.html`, { waitUntil: 'networkidle' });
     assert.strictEqual(csBingState.requests.length, 0, 'Chrome Store Bing disabled must make zero requests');
 
-    await csBingPage.click('#settings-btn');
-    await csBingPage.waitForSelector('#settings-panel.is-open');
+    await openSettings(csBingPage);
     await csBingPage.click('#mode-toggle [data-mode="wallpaper"]');
-    await csBingPage.click('#wallpaper-open-btn');
+    await csBingPage.click('#settings-tab-wallpaper');
     await csBingPage.click('#wallpaper-bing-tab');
     await csBingPage.click('#bing-enable-btn');
 

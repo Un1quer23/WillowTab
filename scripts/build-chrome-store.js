@@ -19,6 +19,7 @@ const sharedFiles = [
   'js/modules/clock-renderers.js',
   'js/modules/clock-settings.js',
   'js/modules/modal.js',
+  'js/modules/onboarding.js',
   'js/modules/search.js',
   'js/modules/settings-panel.js',
   'js/modules/theme-picker.js',
@@ -48,11 +49,11 @@ const sharedOverrideBlocks = [
   {
     file: 'newtab.html',
     start: '<head>',
-    end: '      <section class="setting-group" id="suggestions-group">',
+    end: '          <section class="setting-group setting-card" id="suggestions-group">',
   },
   {
     file: 'newtab.html',
-    start: '      <div class="about-entry">',
+    start: '          <!-- End of suggestions group -->',
     end: '</html>',
   },
   {

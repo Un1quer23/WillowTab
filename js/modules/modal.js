@@ -44,7 +44,7 @@ export function trapFocus(event, container) {
 export function setPageInert(inert) {
   [
     document.querySelector('.container'),
-    document.querySelector('.actions-section'),
+    document.querySelector('.wallpaper-attribution'),
   ].filter(Boolean).forEach((region) => {
     region.inert = inert;
   });

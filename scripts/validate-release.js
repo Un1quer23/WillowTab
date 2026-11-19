@@ -244,6 +244,7 @@ function assertVariantSemantics(manifests) {
     'modules/clock-renderers.js',
     'modules/clock-settings.js',
     'modules/modal.js',
+    'modules/onboarding.js',
     'modules/search.js',
     'modules/settings-panel.js',
     'modules/theme-picker.js',
