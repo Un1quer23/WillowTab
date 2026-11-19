@@ -60,6 +60,9 @@
   }
 
   document.addEventListener('visibilitychange', refreshAndSchedule);
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) refreshAndSchedule();
+  });
   window.addEventListener('pagehide', () => clearTimeout(updateTimer));
   preferences.subscribe((field) => {
     if (field === 'showGreeting' || field === null) refreshAndSchedule();

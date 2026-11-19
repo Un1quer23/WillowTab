@@ -254,6 +254,12 @@ function assertMinuteClock() {
   const clearsBeforePageHide = cleared.length;
   listeners['window:pagehide']();
   assert.strictEqual(cleared.length, clearsBeforePageHide + 1);
+
+  const scheduledBeforePageShow = scheduled.length;
+  listeners['window:pageshow']({ persisted: false });
+  assert.strictEqual(scheduled.length, scheduledBeforePageShow);
+  listeners['window:pageshow']({ persisted: true });
+  assert.strictEqual(scheduled.length, scheduledBeforePageShow + 1);
 }
 
 assertPolicyBoundaries();

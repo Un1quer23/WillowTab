@@ -2355,9 +2355,6 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshFromStorage();
   });
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) refreshFromStorage();
-  });
 
   PRESET_COLORS.forEach((c) => {
     const btn = document.createElement('button');
@@ -2450,7 +2447,10 @@
     }
   });
   const engineToggle = document.getElementById('engine-toggle');
-  if (engineToggle) engineIconObserver.observe(engineToggle, { childList: true, subtree: true });
+  const observeEngineIcon = () => {
+    if (engineToggle) engineIconObserver.observe(engineToggle, { childList: true, subtree: true });
+  };
+  observeEngineIcon();
 
   window.addEventListener('resize', () => {
     clearTimeout(resizeSyncTimer);
@@ -2469,6 +2469,14 @@
     clearTimeout(wallpaperRotationTimer);
     clearTimeout(resizeSyncTimer);
     engineIconObserver.disconnect();
+  });
+
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    observeEngineIcon();
+    refreshFromStorage();
+    rotateWallpaperIfDue();
+    scheduleWallpaperRotation();
   });
 
   settingsReady.finally(() => {

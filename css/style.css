@@ -320,7 +320,7 @@ html:not([data-startup-background]) body.has-wallpaper .search-input-wrapper::af
   box-shadow: var(--input-shadow-focus);
 }
 
-:is(html[data-startup-background="wallpaper"], body.has-wallpaper) .search-input-wrapper :is(.search-input, .suggestions-dropdown) {
+:is(html[data-startup-background="wallpaper"], body.has-wallpaper) .search-input-wrapper .search-input {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
@@ -374,7 +374,7 @@ body.has-wallpaper .search-submit:hover .search-control-visual {
 }
 
 html[data-startup-background="wallpaper"] .actions-section .action-btn,
-body.has-wallpaper .action-btn {
+body.has-wallpaper .actions-section .action-btn {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   background: var(--wallpaper-button-bg);
@@ -382,13 +382,13 @@ body.has-wallpaper .action-btn {
   color: var(--wallpaper-text-color);
 }
 
-html[data-startup-background="wallpaper"] .actions-section .action-btn:hover,
-body.has-wallpaper .action-btn:hover {
+html[data-startup-background="wallpaper"] .actions-section .action-btn:not(:disabled):hover,
+body.has-wallpaper .actions-section .action-btn:not(:disabled):hover {
   background: var(--wallpaper-button-hover-bg);
   border-color: var(--wallpaper-action-border);
 }
 
-body.has-wallpaper .action-btn.icon-only {
+body.has-wallpaper .actions-section .action-btn.icon-only {
   background: var(--wallpaper-button-bg);
   border-color: transparent;
 }
@@ -412,8 +412,8 @@ body.has-wallpaper .wallpaper-confirm-dialog .action-btn {
   box-shadow: none;
 }
 
-body.has-wallpaper .settings-panel .action-btn:hover,
-body.has-wallpaper .wallpaper-confirm-dialog .action-btn:hover {
+body.has-wallpaper .settings-panel .action-btn:not(:disabled):not(.danger):hover,
+body.has-wallpaper .wallpaper-confirm-dialog .action-btn:not(:disabled):not(.danger):hover {
   background: var(--accent-subtle);
   color: var(--text-primary);
   border-color: var(--accent);
@@ -439,44 +439,80 @@ body.has-wallpaper .about-panel .action-btn.icon-only:hover {
   color: var(--accent);
 }
 
+body.has-wallpaper .suggestions-dropdown {
+  --suggestion-surface: rgba(245, 240, 222, 0.94);
+  --suggestion-text: #272016;
+  --suggestion-highlight: rgba(72, 50, 27, 0.12);
+  --suggestion-divider: rgba(39, 32, 22, 0.12);
+  background: var(--suggestion-surface);
+  background-clip: padding-box;
+  border-color: transparent;
+  border-top: 1px solid var(--suggestion-divider);
+  box-shadow: none;
+  color: var(--suggestion-text);
+}
+
+body.has-wallpaper[data-wallpaper-surface="dark"] .suggestions-dropdown {
+  --suggestion-surface: rgba(28, 25, 21, 0.94);
+  --suggestion-text: #f3eddf;
+  --suggestion-highlight: rgba(255, 255, 255, 0.12);
+  --suggestion-divider: rgba(243, 237, 223, 0.14);
+}
+
 body.has-wallpaper .suggest-item {
-  color: var(--wallpaper-text-color);
+  color: var(--suggestion-text);
 }
 
 body.has-wallpaper .suggest-item:hover,
 body.has-wallpaper .suggest-item.active {
-  background: var(--wallpaper-button-bg);
+  background: var(--suggestion-highlight);
 }
 
 body.has-wallpaper .suggest-icon {
-  color: var(--wallpaper-text-color);
-  opacity: 0.7;
+  color: var(--suggestion-text);
+  opacity: 0.78;
 }
 
 body.has-wallpaper .engine-dropdown {
+  --menu-surface: rgba(245, 240, 222, 0.94);
+  --menu-text: #272016;
+  --menu-hover-bg: rgba(72, 50, 27, 0.12);
+  --menu-selected-bg: rgba(166, 102, 49, 0.18);
+  --menu-selected-text: #68401f;
+  --menu-separator: rgba(39, 32, 22, 0.14);
   backdrop-filter: blur(var(--wallpaper-surface-blur));
   -webkit-backdrop-filter: blur(var(--wallpaper-surface-blur));
-  background: var(--wallpaper-input-bg);
+  background: var(--menu-surface);
   border-color: var(--wallpaper-surface-border);
-  color: var(--wallpaper-text-color);
+  color: var(--menu-text);
+}
+
+body.has-wallpaper[data-wallpaper-surface="dark"] .engine-dropdown {
+  --menu-surface: rgba(28, 25, 21, 0.94);
+  --menu-text: #f3eddf;
+  --menu-hover-bg: rgba(255, 255, 255, 0.12);
+  --menu-selected-bg: rgba(243, 237, 223, 0.18);
+  --menu-selected-text: #f6efe2;
+  --menu-separator: rgba(243, 237, 223, 0.16);
 }
 
 body.has-wallpaper .engine-dropdown-separator {
-  border-top-color: var(--wallpaper-surface-border);
+  border-top-color: var(--menu-separator);
 }
 
 body.has-wallpaper .engine-dropdown-item {
-  color: var(--wallpaper-text-color);
+  color: var(--menu-text);
 }
 
 body.has-wallpaper .engine-dropdown-item:hover,
 body.has-wallpaper .engine-dropdown-item:focus-visible {
-  background: var(--wallpaper-button-bg);
+  background: var(--menu-hover-bg);
+  color: var(--menu-text);
 }
 
 body.has-wallpaper .engine-dropdown-item.active {
-  background: var(--wallpaper-menu-selected-bg);
-  color: var(--wallpaper-menu-selected-text);
+  background: var(--menu-selected-bg);
+  color: var(--menu-selected-text);
 }
 
 body.has-wallpaper .time-display {
@@ -886,14 +922,14 @@ html[data-settings-btn-position="dropdown"] .actions-section {
   color: var(--search-control-color);
 }
 
-.action-btn:hover {
+.action-btn:not(:disabled):hover {
   color: var(--text-primary);
   border-color: var(--accent);
   background: var(--accent-subtle);
   box-shadow: var(--shadow-md);
 }
 
-.action-btn:active {
+.action-btn:not(:disabled):active {
   transform: scale(0.97);
   box-shadow: var(--shadow-sm);
 }
@@ -915,13 +951,13 @@ html[data-settings-btn-position="dropdown"] .actions-section {
   min-height: 44px;
 }
 
-.action-btn.icon-only:hover {
+.action-btn.icon-only:not(:disabled):hover {
   background: var(--bg-secondary);
   transform: none;
   box-shadow: none;
 }
 
-.action-btn.icon-only:active {
+.action-btn.icon-only:not(:disabled):active {
   transform: scale(0.97);
 }
 
@@ -1013,9 +1049,9 @@ body.has-custom-bg .panel-overlay {
   color: var(--panel-control-secondary);
 }
 
-.settings-panel .action-btn:not(.icon-only):hover,
-.about-panel .action-btn:not(.icon-only):hover,
-.wallpaper-confirm-dialog .action-btn:not(.icon-only):hover,
+.settings-panel .action-btn:not(.icon-only):not(:disabled):not(.danger):hover,
+.about-panel .action-btn:not(.icon-only):not(:disabled):not(.danger):hover,
+.wallpaper-confirm-dialog .action-btn:not(.icon-only):not(:disabled):not(.danger):hover,
 .settings-panel .settings-nav-btn:hover,
 .settings-panel .font-option:hover,
 .settings-panel .about-trigger:hover,
@@ -1408,7 +1444,7 @@ html[lang="zh-CN"] .settings-panel-header h2 {
   border-radius: 0 calc(var(--radius-ui) - 1px) calc(var(--radius-ui) - 1px) 0;
 }
 
-.mode-option:hover {
+.mode-option:not(:disabled):hover {
   background: var(--segment-hover-bg);
 }
 
@@ -1473,12 +1509,12 @@ html[lang="zh-CN"] .settings-panel-header h2 {
   border-radius: 0 calc(var(--radius-ui) - 1px) calc(var(--radius-ui) - 1px) 0;
 }
 
-.theme-option:hover {
+.theme-option:not(:disabled):hover {
   background: var(--segment-hover-bg);
 }
 
-.settings-panel .mode-option:not(.active):hover,
-.settings-panel .theme-option:not(.active):hover {
+.settings-panel .mode-option:not(.active):not(:disabled):hover,
+.settings-panel .theme-option:not(.active):not(:disabled):hover {
   color: var(--panel-control-hover-text);
 }
 
@@ -1634,7 +1670,8 @@ html[lang="zh-CN"] .settings-panel-header h2 {
   white-space: nowrap;
 }
 
-.settings-panel .action-btn.wallpaper-toolbar-action:hover {
+body.has-wallpaper .settings-panel .action-btn.wallpaper-toolbar-action:not(:disabled):hover,
+.settings-panel .action-btn.wallpaper-toolbar-action:not(:disabled):hover {
   color: var(--panel-accent-text);
   box-shadow: none;
 }
@@ -2365,7 +2402,7 @@ input:not(.search-input):not(.custom-color-hex):not(.tab-title-input):focus-visi
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .action-btn:not(.icon-only):hover,
+  .action-btn:not(.icon-only):not(:disabled):hover,
   .settings-nav-btn:hover,
   .about-trigger:hover {
     transform: translateY(-1px);
