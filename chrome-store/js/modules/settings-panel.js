@@ -8,6 +8,7 @@ import {
   syncRadioOptions,
   trapFocus,
 } from './modal.js';
+import { initClockSettings } from './clock-settings.js';
 import { getPaletteLabelKey, initThemePicker, migrateLegacyPalette } from './theme-picker.js';
 import { clearToast, showToast } from './toast.js';
 import { initWallpaperGallery } from './wallpaper-gallery.js';
@@ -19,7 +20,7 @@ const FONT_STACKS = {
   mono: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', 'Courier New', 'Microsoft YaHei', monospace",
 };
 
-export function initSettingsPanel(searchApi) {
+export function initSettingsPanel(searchApi, clockApi) {
   const preferences = window.__willowPreferences;
   const wallpaperAssets = window.__wallpaperAssets;
   const themeApi = window.__theme;
@@ -37,7 +38,13 @@ export function initSettingsPanel(searchApi) {
     shadowStrength: 25,
     settingsBtnPosition: 'footer',
     tabTitle: '',
-    showGreeting: true,
+    clockStyle: themeApi?.defaultClockStyle || 'mono',
+    clockFormat: '24h',
+    showSeconds: false,
+    clockSubtitleMode: 'greeting',
+    clockSubtitleText: '',
+    searchMottoMode: 'default',
+    searchMottoText: '',
     wallpaperReadability: true,
     wallpaperSurfaceMode: 'light',
     wallpaperRotation: 'off',
@@ -54,9 +61,11 @@ export function initSettingsPanel(searchApi) {
   const panelTitle = document.getElementById('settings-panel-title');
   const mainSettingsView = document.getElementById('settings-main-view');
   const wallpaperSettingsView = document.getElementById('wallpaper-settings-view');
+  const clockSettingsView = document.getElementById('clock-settings-view');
   const modeToggle = document.getElementById('mode-toggle');
   const wallpaperSection = document.getElementById('wallpaper-section');
   const wallpaperOpenBtn = document.getElementById('wallpaper-open-btn');
+  const clockOpenBtn = document.getElementById('clock-open-btn');
   const overlaySlider = document.getElementById('overlay-slider');
   const overlayValue = document.getElementById('overlay-value');
   const shadowSlider = document.getElementById('shadow-slider');
@@ -65,7 +74,6 @@ export function initSettingsPanel(searchApi) {
   const radiusOptions = document.getElementById('radius-options');
   const btnPosOptions = document.getElementById('settings-btn-position-options');
   const tabTitleInput = document.getElementById('tab-title-input');
-  const greetingToggle = document.getElementById('greeting-toggle');
   const suggestionsToggle = document.getElementById('suggestions-toggle');
   const aboutBtn = document.getElementById('about-btn');
   const aboutPanel = document.getElementById('about-panel');
@@ -88,6 +96,7 @@ export function initSettingsPanel(searchApi) {
   let paletteMigrationNotice = '';
 
   function writeImmediatePreference(field) {
+    pendingSettings.delete(field);
     try {
       preferences.write(field, settings[field]);
     } catch (error) {
@@ -119,6 +128,7 @@ export function initSettingsPanel(searchApi) {
 
   function loadSettings() {
     const savedPreferences = preferences.read();
+    const hasExplicitSubtitleMode = Object.hasOwn(savedPreferences, 'clockSubtitleMode');
     Object.keys(settings).forEach((key) => { delete settings[key]; });
     Object.assign(settings, DEFAULTS, savedPreferences, wallpaperAssets.readStartupLibrary());
     if (!Object.hasOwn(savedPreferences, 'lightPalette')) {
@@ -128,6 +138,26 @@ export function initSettingsPanel(searchApi) {
     if (themeApi?.darkPalettes && !themeApi.darkPalettes.includes(settings.darkPalette)) {
       settings.darkPalette = themeApi.defaultDarkPalette;
     }
+    if (!hasExplicitSubtitleMode) {
+      if (savedPreferences.showGreeting === false) {
+        settings.clockSubtitleMode = 'none';
+        writeImmediatePreference('clockSubtitleMode');
+      } else {
+        settings.clockSubtitleMode = 'greeting';
+      }
+    } else if (!['none', 'greeting', 'date', 'custom'].includes(settings.clockSubtitleMode)) {
+      settings.clockSubtitleMode = 'greeting';
+    }
+    if (!themeApi?.clockStyles?.includes(settings.clockStyle)) {
+      settings.clockStyle = themeApi?.defaultClockStyle || 'mono';
+    }
+    settings.clockFormat = settings.clockFormat === '12h' ? '12h' : '24h';
+    settings.showSeconds = settings.showSeconds === true;
+    settings.clockSubtitleText = String(settings.clockSubtitleText ?? '').trim().slice(0, 80);
+    if (!['default', 'custom', 'none'].includes(settings.searchMottoMode)) {
+      settings.searchMottoMode = 'default';
+    }
+    settings.searchMottoText = String(settings.searchMottoText ?? '').trim().slice(0, 60);
     paletteMigrationNotice = migrateLegacyPalette(settings, writeImmediatePreference);
     themeApi?.syncPalette(settings);
   }
@@ -244,10 +274,28 @@ export function initSettingsPanel(searchApi) {
     wallpaperOpenBtn,
   });
 
+  function notifyClockPresentationChange() {
+    clockApi?.refreshAndSchedule();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => wallpaperView.updateWallpaperPresentation());
+    } else {
+      wallpaperView.updateWallpaperPresentation();
+    }
+  }
+
+  const clockSettings = initClockSettings({
+    settings,
+    saveSetting,
+    writeImmediatePreference,
+    onClockChange: notifyClockPresentationChange,
+    t,
+  });
+
   function syncUI() {
     themePicker.syncThemePickerUI();
     gallery.renderWallpaperGallery();
     gallery.syncWallpaperControls();
+    clockSettings.syncClockSettingsUI();
 
     shadowSlider.value = settings.shadowStrength;
     shadowSlider.setAttribute('aria-valuetext', String(settings.shadowStrength));
@@ -265,7 +313,6 @@ export function initSettingsPanel(searchApi) {
     }
 
     if (document.activeElement !== tabTitleInput) tabTitleInput.value = settings.tabTitle || '';
-    greetingToggle.checked = settings.showGreeting !== false;
     syncUISuggestions();
   }
 
@@ -288,7 +335,16 @@ export function initSettingsPanel(searchApi) {
     shadowStrength: () => wallpaperView.applyShadowStrength(),
     settingsBtnPosition: applySettingsBtnPosition,
     tabTitle: applyTabTitle,
-    showGreeting: () => wallpaperView.updateWallpaperPresentation(),
+    clockStyle() {
+      themeApi?.setClockStyle?.(settings.clockStyle);
+      notifyClockPresentationChange();
+    },
+    clockFormat: notifyClockPresentationChange,
+    showSeconds: notifyClockPresentationChange,
+    clockSubtitleMode: notifyClockPresentationChange,
+    clockSubtitleText: notifyClockPresentationChange,
+    searchMottoMode() {},
+    searchMottoText() {},
     wallpaperReadability: () => wallpaperView.updateWallpaperPresentation(),
     wallpaperSurfaceMode: () => wallpaperView.updateWallpaperPresentation(),
   };
@@ -310,25 +366,49 @@ export function initSettingsPanel(searchApi) {
   }
 
   function setSettingsView(view) {
-    settingsPanelView = view === 'wallpaper' ? 'wallpaper' : 'main';
+    const nextView = view === 'wallpaper' || view === 'clock' ? view : 'main';
+    settingsPanelView = nextView;
     panel.scrollTop = 0;
-    const isWallpaperView = settingsPanelView === 'wallpaper';
+    const isWallpaperView = nextView === 'wallpaper';
+    const isClockView = nextView === 'clock';
+    const isMainView = nextView === 'main';
     if (!isWallpaperView) {
       gallery.setWallpaperSelectionMode(false);
       gallery.closeWallpaperAddMenu(false);
     }
-    if (mainSettingsView) mainSettingsView.hidden = isWallpaperView;
+    if (mainSettingsView) mainSettingsView.hidden = !isMainView;
     if (wallpaperSettingsView) wallpaperSettingsView.hidden = !isWallpaperView;
-    if (backBtn) backBtn.hidden = !isWallpaperView;
+    if (clockSettingsView) clockSettingsView.hidden = !isClockView;
+    if (backBtn) backBtn.hidden = isMainView;
     if (panelTitle) {
-      panelTitle.textContent = isWallpaperView ? t('settings.wallpaperSettings') : t('settings.title');
+      if (isWallpaperView) {
+        panelTitle.textContent = t('settings.wallpaperSettings');
+      } else if (isClockView) {
+        panelTitle.textContent = t('settings.clockSettings');
+      } else {
+        panelTitle.textContent = t('settings.title');
+      }
     }
     if (isWallpaperView) {
       gallery.setWallpaperSubView('library');
       syncUI();
+    } else if (isClockView) {
+      clockSettings.syncClockSettingsUI();
     }
-    const activeView = isWallpaperView ? wallpaperSettingsView : mainSettingsView;
+    const activeView = isWallpaperView
+      ? wallpaperSettingsView
+      : (isClockView ? clockSettingsView : mainSettingsView);
     if (activeView) activeView.scrollTop = 0;
+  }
+
+  function returnToMainSettingsView() {
+    const previousView = settingsPanelView;
+    setSettingsView('main');
+    if (previousView === 'clock' && clockOpenBtn) {
+      clockOpenBtn.focus();
+    } else if (previousView === 'wallpaper' && wallpaperOpenBtn && !wallpaperSection.hidden) {
+      wallpaperOpenBtn.focus();
+    }
   }
 
   function openPanel(returnFocus = document.activeElement) {
@@ -342,6 +422,7 @@ export function initSettingsPanel(searchApi) {
   }
 
   function closePanel() {
+    if (pendingSettings.size > 0) flushSettings();
     gallery.setWallpaperSelectionMode(false);
     gallery.closeWallpaperAddMenu(false);
     const timeout = prefersReducedMotion() ? 170 : 270;
@@ -403,11 +484,15 @@ export function initSettingsPanel(searchApi) {
     });
   }
 
-  if (backBtn) {
-    backBtn.addEventListener('click', () => {
-      setSettingsView('main');
-      if (wallpaperOpenBtn && !wallpaperSection.hidden) wallpaperOpenBtn.focus();
+  if (clockOpenBtn) {
+    clockOpenBtn.addEventListener('click', () => {
+      setSettingsView('clock');
+      if (backBtn) backBtn.focus();
     });
+  }
+
+  if (backBtn) {
+    backBtn.addEventListener('click', returnToMainSettingsView);
   }
 
   shadowSlider.addEventListener('input', () => {
@@ -433,16 +518,6 @@ export function initSettingsPanel(searchApi) {
   });
   tabTitleInput.addEventListener('blur', () => {
     tabTitleInput.value = settings.tabTitle || '';
-  });
-
-  greetingToggle.addEventListener('change', () => {
-    try {
-      preferences.write('showGreeting', greetingToggle.checked);
-    } catch (error) {
-      greetingToggle.checked = settings.showGreeting !== false;
-      console.error('Preference update failed', error);
-      showToast(t('error.settingsSaveFailed'));
-    }
   });
 
   if (suggestionsToggle && searchApi) {
@@ -503,9 +578,8 @@ export function initSettingsPanel(searchApi) {
       if (gallery.handleEscape()) return;
       if (!aboutPanel.hasAttribute('hidden')) {
         closeAbout();
-      } else if (!panel.hasAttribute('hidden') && settingsPanelView === 'wallpaper') {
-        setSettingsView('main');
-        if (wallpaperOpenBtn && !wallpaperSection.hidden) wallpaperOpenBtn.focus();
+      } else if (!panel.hasAttribute('hidden') && settingsPanelView !== 'main') {
+        returnToMainSettingsView();
       } else if (!panel.hasAttribute('hidden')) {
         closePanel();
       }

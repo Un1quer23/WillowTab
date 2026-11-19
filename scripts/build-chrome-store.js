@@ -16,6 +16,8 @@ const sharedFiles = [
   'js/color.js',
   'js/main.js',
   'js/modules/clock.js',
+  'js/modules/clock-renderers.js',
+  'js/modules/clock-settings.js',
   'js/modules/modal.js',
   'js/modules/search.js',
   'js/modules/settings-panel.js',

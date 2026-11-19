@@ -86,6 +86,7 @@ for (const preset of color.LIGHT_PRESETS) {
 
   assert(contrastHex(tokens['canvas-large-text'], tokens['bg-primary']) >= 6.0, `Light ${preset.id} clock vs bg-primary < 6.0`);
   assert(contrastHex(tokens['canvas-large-text'], tokens['bg-tertiary']) >= 6.0, `Light ${preset.id} clock vs bg-tertiary < 6.0`);
+  assert(contrastHex(tokens['canvas-large-text'], tokens['input-bg']) >= 9.0, `Light ${preset.id} flip card contrast < 9.0`);
   assert(contrastHex(tokens['canvas-text-primary'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} textPrimary < 4.5`);
   assert(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} textSecondary < 4.5`);
   assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 7.0, `Light ${preset.id} searchText < 7.0`);
@@ -108,6 +109,7 @@ for (const preset of color.DARK_PRESETS) {
 
   assert(contrastHex(tokens['canvas-large-text'], tokens['bg-primary']) >= 6.0, `Dark ${preset.id} clock vs bg-primary < 6.0`);
   assert(contrastHex(tokens['canvas-large-text'], tokens['bg-tertiary']) >= 6.0, `Dark ${preset.id} clock vs bg-tertiary < 6.0`);
+  assert(contrastHex(tokens['canvas-large-text'], tokens['input-bg']) >= 9.0, `Dark ${preset.id} flip card contrast < 9.0`);
   assert(contrastHex(tokens['canvas-text-primary'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} textPrimary < 4.5`);
   assert(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} textSecondary < 4.5`);
   assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 7.0, `Dark ${preset.id} searchText < 7.0`);
@@ -396,4 +398,53 @@ for (const [name, timeCase] of Object.entries(wallpaperTimeCases)) {
   }
 }
 
-console.log('Validated 6 Light + 4 Dark palettes, panel/toast/focus tokens, and wallpaper color solvers.');
+function parseRgbaColor(value) {
+  const match = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)/i.exec(value || '');
+  assert(match, `Expected rgba()/rgb() color, got ${value}`);
+  return {
+    r: Number(match[1]),
+    g: Number(match[2]),
+    b: Number(match[3]),
+    a: match[4] == null ? 1 : Number(match[4]),
+  };
+}
+
+function compositeOver(fg, bg) {
+  return {
+    r: fg.r * fg.a + bg.r * (1 - fg.a),
+    g: fg.g * fg.a + bg.g * (1 - fg.a),
+    b: fg.b * fg.a + bg.b * (1 - fg.a),
+  };
+}
+
+const lightWallpaperFlipBlock = extractBlock(
+  /html\[data-startup-background="wallpaper"\]\s+body,\s*body\.has-wallpaper\s*\{([\s\S]*?)\r?\n\s*\}/,
+  'Light wallpaper flip tokens',
+);
+const darkWallpaperFlipBlock = extractBlock(
+  /body\.has-wallpaper\[data-wallpaper-surface="dark"\]\s*\{([\s\S]*?)\r?\n\s*\}/,
+  'Dark wallpaper flip tokens',
+);
+const startupDarkFlipBlock = extractBlock(
+  /html\[data-startup-wallpaper-surface="dark"\]\s*\{([\s\S]*?)\r?\n\s*\}/,
+  'Startup dark wallpaper flip tokens',
+);
+
+const lightFlipTokens = parseTokens(lightWallpaperFlipBlock);
+const darkFlipTokens = parseTokens(darkWallpaperFlipBlock);
+const startupDarkFlipTokens = parseTokens(startupDarkFlipBlock);
+assert.strictEqual(startupDarkFlipTokens['clock-flip-bg'], darkFlipTokens['clock-flip-bg']);
+assert.strictEqual(startupDarkFlipTokens['clock-flip-text'], darkFlipTokens['clock-flip-text']);
+
+const lightFlipWorstRatio = color.contrast(
+  color.parseHex(lightFlipTokens['clock-flip-text']),
+  compositeOver(parseRgbaColor(lightFlipTokens['clock-flip-bg']), { r: 0, g: 0, b: 0 }),
+);
+const darkFlipWorstRatio = color.contrast(
+  color.parseHex(darkFlipTokens['clock-flip-text']),
+  compositeOver(parseRgbaColor(darkFlipTokens['clock-flip-bg']), { r: 255, g: 255, b: 255 }),
+);
+assert(lightFlipWorstRatio >= 10.0, `Light wallpaper flip card worst-case contrast ${lightFlipWorstRatio.toFixed(2)} < 10.0`);
+assert(darkFlipWorstRatio >= 10.0, `Dark wallpaper flip card worst-case contrast ${darkFlipWorstRatio.toFixed(2)} < 10.0`);
+
+console.log('Validated 6 Light + 4 Dark palettes, panel/toast/focus tokens, flip clock contrast, and wallpaper color solvers.');

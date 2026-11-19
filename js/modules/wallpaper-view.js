@@ -489,7 +489,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
   async function syncWallpaperTimeStyle(token, applyToken) {
     const analyzer = window.__willowWallpaperColor;
-    const time = document.querySelector('.time-display');
+    const time = document.getElementById('clock-stage') || document.querySelector('.time-display');
     if (!analyzer || !time) return;
 
     const root = document.documentElement;

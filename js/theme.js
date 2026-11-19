@@ -3,6 +3,8 @@
   const DEFAULT_LIGHT_PALETTE = 'sage';
   const DEFAULT_DARK_PALETTE = 'warm-charcoal';
   const DEFAULT_RADIUS = '28px';
+  const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip'];
+  const DEFAULT_CLOCK_STYLE = 'mono';
   const LIGHT_PALETTE_IDS = ['sage', 'warm-oat', 'mist-pine', 'mist-blue', 'soft-lavender', 'soft-clay'];
   const DARK_PALETTE_IDS = ['warm-charcoal', 'deep-pine', 'night-slate', 'dusk-plum'];
   const LEGACY_HEX_TO_PALETTE = {
@@ -71,6 +73,10 @@
     html.dataset.settingsBtnPosition = position === 'dropdown' ? 'dropdown' : 'footer';
   }
 
+  function setClockStyle(style) {
+    html.dataset.clockStyle = CLOCK_STYLES.includes(style) ? style : DEFAULT_CLOCK_STYLE;
+  }
+
   function isLightWallpaperSurface(brightness, effective) {
     return brightness >= 0.62 || effective >= 0.5;
   }
@@ -81,6 +87,7 @@
     const settings = { ...prefs, ...library };
 
     syncPalette(prefs);
+    setClockStyle(settings.clockStyle);
     setSettingsButtonPosition(settings.settingsBtnPosition);
     html.style.setProperty('--radius-ui', settings.radius === undefined ? DEFAULT_RADIUS : settings.radius);
     html.dataset.startupBackground = 'theme';
@@ -130,6 +137,9 @@
     lightPalettes: LIGHT_PALETTE_IDS,
     darkPalettes: DARK_PALETTE_IDS,
     defaultRadius: DEFAULT_RADIUS,
+    clockStyles: CLOCK_STYLES,
+    defaultClockStyle: DEFAULT_CLOCK_STYLE,
+    setClockStyle,
     setSettingsButtonPosition,
     isLightWallpaperSurface,
     finishStartupBackground,
@@ -156,6 +166,9 @@
   window.__willowPreferences?.subscribe((field) => {
     if (!field || field === 'lightPalette' || field === 'darkPalette' || field === 'bgColor') {
       syncPalette();
+    }
+    if (!field || field === 'clockStyle') {
+      setClockStyle(window.__willowPreferences?.readEntry('clockStyle')?.value);
     }
   });
 })();

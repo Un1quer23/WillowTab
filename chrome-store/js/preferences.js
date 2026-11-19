@@ -4,6 +4,8 @@
   const FIELDS = [
     'bgColor', 'lightPalette', 'darkPalette', 'font', 'radius', 'overlayStrength',
     'shadowStrength', 'settingsBtnPosition', 'tabTitle', 'showGreeting',
+    'clockStyle', 'clockFormat', 'showSeconds', 'clockSubtitleMode', 'clockSubtitleText',
+    'searchMottoMode', 'searchMottoText',
     'wallpaperReadability', 'wallpaperSurfaceMode', 'enableSuggestions',
   ];
   const listeners = new Set();

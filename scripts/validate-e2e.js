@@ -224,6 +224,145 @@ async function main() {
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.colorScheme), 'dark');
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'dusk-plum');
 
+    // Phase 2: Clock styles (6), 12h + seconds live tick, Escape restore, reload persistence
+    await page.click('#settings-btn');
+    await page.waitForSelector('#settings-panel.is-open');
+    await page.click('#clock-open-btn');
+    await page.waitForSelector('#clock-settings-view:not([hidden])');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('settings-panel-title').textContent), '时钟与文案');
+
+    for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
+      await page.click(`#clock-style-options .clock-style-card[data-clock-style="${style}"]`);
+      const state = await page.evaluate((s) => ({
+        sectionStyle: document.getElementById('clock-section').dataset.clockStyle,
+        docStyle: document.documentElement.dataset.clockStyle,
+        checked: document.querySelector(`#clock-style-options [data-clock-style="${s}"]`).getAttribute('aria-checked'),
+        hasTime: !!document.querySelector('#clock-stage #time'),
+        analogCount: document.querySelectorAll('#clock-stage .clock-analog-svg').length,
+        flipCount: document.querySelectorAll('#clock-stage .clock-flip-card').length,
+      }), style);
+      assert.strictEqual(state.sectionStyle, style);
+      assert.strictEqual(state.docStyle, style);
+      assert.strictEqual(state.checked, 'true');
+      assert.strictEqual(state.hasTime, true, `${style} must preserve #time`);
+      assert.strictEqual(state.analogCount, style === 'analog' ? 1 : 0);
+      assert.strictEqual(state.flipCount, style === 'flip' ? 4 : 0);
+    }
+
+    await page.click('#clock-format-options [data-clock-format="12h"]');
+    await page.click('#clock-seconds-toggle');
+    const flip12hBefore = await page.evaluate(() => ({
+      cards: document.querySelectorAll('#clock-stage .clock-flip-card').length,
+      dateTime: document.getElementById('time').dateTime,
+      text: document.getElementById('time').textContent,
+    }));
+    assert.strictEqual(flip12hBefore.cards, 6);
+    assert.match(flip12hBefore.dateTime, /^\d{2}:\d{2}:\d{2}$/);
+    assert(/\b(AM|PM)\b/.test(flip12hBefore.text), `12h clock text must contain AM/PM, got "${flip12hBefore.text}"`);
+    await page.waitForTimeout(1150);
+    const flip12hAfter = await page.evaluate(() => document.getElementById('time').textContent);
+    assert.notStrictEqual(flip12hAfter, flip12hBefore.text, 'Seconds clock must tick live');
+
+    await page.keyboard.press('Escape');
+    const backFromClock = await page.evaluate(() => ({
+      mainHidden: document.getElementById('settings-main-view').hidden,
+      clockHidden: document.getElementById('clock-settings-view').hidden,
+      activeId: document.activeElement?.id,
+    }));
+    assert.strictEqual(backFromClock.mainHidden, false);
+    assert.strictEqual(backFromClock.clockHidden, true);
+    assert.strictEqual(backFromClock.activeId, 'clock-open-btn');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(320);
+
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.clockStyle), 'flip');
+    assert.strictEqual(await page.locator('#clock-stage .clock-flip-card').count(), 6);
+    assert(/\b(AM|PM)\b/.test(await page.evaluate(() => document.getElementById('time').textContent)));
+
+    // Phase 2: 4 subtitle modes, custom subtitle/motto persistence, typing hides motto, legacy migration
+    await page.click('#settings-btn');
+    await page.waitForSelector('#settings-panel.is-open');
+    await page.click('#clock-open-btn');
+    await page.waitForSelector('#clock-settings-view:not([hidden])');
+
+    await page.click('#clock-subtitle-mode-options [data-subtitle-mode="none"]');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), true);
+
+    await page.click('#clock-subtitle-mode-options [data-subtitle-mode="greeting"]');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), false);
+
+    await page.click('#clock-subtitle-mode-options [data-subtitle-mode="date"]');
+    const dateCheck = await page.evaluate(() => {
+      const now = new Date();
+      const expected = `${new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' }).format(now)} ${new Intl.DateTimeFormat('zh-CN', { weekday: 'long' }).format(now)}`;
+      return {
+        hidden: document.getElementById('greeting').hidden,
+        actual: document.getElementById('greeting').textContent,
+        expected,
+      };
+    });
+    assert.strictEqual(dateCheck.hidden, false);
+    assert.strictEqual(dateCheck.actual, dateCheck.expected);
+
+    await page.click('#clock-subtitle-mode-options [data-subtitle-mode="custom"]');
+    await page.fill('#clock-subtitle-input', '   Deep Work   ');
+    await page.locator('#clock-subtitle-input').dispatchEvent('blur');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').textContent), 'Deep Work');
+    await page.fill('#clock-subtitle-input', '   ');
+    await page.locator('#clock-subtitle-input').dispatchEvent('blur');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), true);
+    await page.fill('#clock-subtitle-input', 'Focus Mode');
+    await page.locator('#clock-subtitle-input').dispatchEvent('blur');
+
+    await page.click('#search-motto-mode-options [data-motto-mode="custom"]');
+    await page.fill('#search-motto-input', 'Stay curious.');
+    await page.locator('#search-motto-input').dispatchEvent('blur');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').textContent), 'Stay curious.');
+    await page.click('#settings-close');
+    await page.waitForTimeout(320);
+
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').textContent), 'Focus Mode');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').textContent), 'Stay curious.');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').hidden), false);
+
+    await page.fill('#search-input', 'abc');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').hidden), true);
+    await page.fill('#search-input', '');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').hidden), false);
+
+    await page.click('#settings-btn');
+    await page.waitForSelector('#settings-panel.is-open');
+    await page.click('#clock-open-btn');
+    await page.click('#search-motto-mode-options [data-motto-mode="none"]');
+    await page.click('#settings-close');
+    await page.waitForTimeout(320);
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').hidden), true);
+
+    // Legacy showGreeting=false migration without clockSubtitleMode
+    await page.evaluate(() => {
+      localStorage.removeItem('newtab-setting:clockSubtitleMode');
+      localStorage.setItem('newtab-setting:showGreeting', JSON.stringify({ value: false, version: 'legacy-1' }));
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), true);
+    assert.strictEqual(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('newtab-setting:clockSubtitleMode')).value),
+      'none',
+    );
+
+    // Restore defaults for clean baseline checks below
+    await page.evaluate(() => {
+      window.__willowPreferences.write('clockStyle', 'mono');
+      window.__willowPreferences.write('clockFormat', '24h');
+      window.__willowPreferences.write('showSeconds', false);
+      window.__willowPreferences.write('clockSubtitleMode', 'greeting');
+      window.__willowPreferences.write('searchMottoMode', 'default');
+    });
+    assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').textContent), 'Think Different.');
+
     // Rapid open-close-open Settings panel must finish open
     await page.click('#settings-btn');
     await page.waitForSelector('#settings-panel.is-open');
@@ -398,10 +537,33 @@ async function main() {
 
     await page.click('#wallpaper-manage-done-btn');
 
-    // Check aria-valuetext on overlay slider & zero-shadow wallpaper search focus fallback
+    // Check aria-valuetext on overlay slider & flip card contrast across light/dark wallpaper surfaces
     await page.click('#wallpaper-preferences-tab');
     const overlayVal = await page.evaluate(() => document.getElementById('overlay-slider').getAttribute('aria-valuetext'));
     assert.strictEqual(overlayVal, '25%');
+
+    await page.evaluate(() => window.__willowPreferences.write('clockStyle', 'flip'));
+    await page.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
+    await page.waitForTimeout(250);
+    const lightWallFlip = await page.evaluate(() => {
+      const card = document.querySelector('#clock-stage .clock-flip-card');
+      return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
+    });
+    assert.strictEqual(lightWallFlip.bg, 'rgba(248, 245, 238, 0.94)');
+    assert.strictEqual(lightWallFlip.fg, 'rgb(39, 38, 28)');
+
+    await page.click('#wallpaper-surface-mode-options [data-surface-mode="dark"]');
+    await page.waitForTimeout(250);
+    const darkWallFlip = await page.evaluate(() => {
+      const card = document.querySelector('#clock-stage .clock-flip-card');
+      return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
+    });
+    assert.strictEqual(darkWallFlip.bg, 'rgba(28, 25, 21, 0.94)');
+    assert.strictEqual(darkWallFlip.fg, 'rgb(243, 237, 223)');
+
+    await page.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
+    await page.evaluate(() => window.__willowPreferences.write('clockStyle', 'mono'));
+    await page.waitForTimeout(200);
 
     await page.click('#settings-back');
     // Returning to main settings view when 1 wallpaper exists must NOT set aria-describedby on wallpaper radio
@@ -487,6 +649,40 @@ async function main() {
     });
     assert.strictEqual(narrowClip.countClipped, false, `340px EN count clipped: "${narrowClip.countText}"`);
     assert.strictEqual(narrowClip.addClipped, false, `340px EN add button clipped: "${narrowClip.addText}"`);
+
+    // Narrow 340px EN check for Clock subview + flip 12h + seconds + English date subtitle
+    await narrowPage.click('#settings-back');
+    await narrowPage.click('#clock-open-btn');
+    await narrowPage.waitForSelector('#clock-settings-view:not([hidden])');
+    await narrowPage.click('#clock-style-options [data-clock-style="flip"]');
+    await narrowPage.click('#clock-format-options [data-clock-format="12h"]');
+    await narrowPage.click('#clock-seconds-toggle');
+    await narrowPage.click('#clock-subtitle-mode-options [data-subtitle-mode="date"]');
+    const narrowPanelOverflow = await narrowPage.evaluate(() => {
+      const view = document.getElementById('clock-settings-view');
+      return view.scrollWidth > view.clientWidth + 1;
+    });
+    assert.strictEqual(narrowPanelOverflow, false, '340px EN #clock-settings-view must not overflow horizontally');
+    await narrowPage.click('#settings-close');
+    await narrowPage.waitForTimeout(320);
+    const narrowClockFit = await narrowPage.evaluate(() => {
+      const now = new Date();
+      const expectedDate = new Intl.DateTimeFormat('en', {
+        month: 'long',
+        day: 'numeric',
+        weekday: 'long',
+      }).format(now);
+      const flipRect = document.querySelector('#clock-stage .clock-flip').getBoundingClientRect();
+      return {
+        scrollOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        greetingText: document.getElementById('greeting').textContent,
+        expectedDate,
+        flipFits: flipRect.left >= 0 && flipRect.right <= window.innerWidth,
+      };
+    });
+    assert.strictEqual(narrowClockFit.scrollOverflow, false, '340px EN flip+seconds must not overflow horizontally');
+    assert.strictEqual(narrowClockFit.greetingText, narrowClockFit.expectedDate);
+    assert.strictEqual(narrowClockFit.flipFits, true, '340px EN flip+seconds must fit inside viewport');
     await narrowContext.close();
 
     // 4. Privacy policy dark mode check
@@ -501,8 +697,36 @@ async function main() {
     assert(contrastRatio(parseRgb(privacyColors.fg), parseRgb(privacyColors.bg)) >= 7.0, 'Privacy policy dark text contrast < 7.0');
     await privacyContext.close();
 
+    // 5. Short viewport 1280x480 check for stacked, analog, and flip (with seconds)
+    const shortContext = await setupContext(browser, { viewport: { width: 1280, height: 480 }, locale: 'zh-CN' });
+    const shortPage = await shortContext.newPage();
+    shortPage.on('pageerror', (err) => errors.push(`short pageerror: ${err.message}`));
+    shortPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`short console.error: ${msg.text()}`);
+    });
+    await shortPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    for (const style of ['stacked', 'analog', 'flip']) {
+      await shortPage.evaluate((nextStyle) => {
+        window.__willowPreferences.write('clockStyle', nextStyle);
+        window.__willowPreferences.write('showSeconds', true);
+      }, style);
+      const fit = await shortPage.evaluate(() => {
+        const searchBox = document.getElementById('search-input').getBoundingClientRect();
+        const clockBox = document.getElementById('clock-stage').getBoundingClientRect();
+        return {
+          overflowX: document.documentElement.scrollWidth > window.innerWidth,
+          clockVisible: clockBox.width > 0 && clockBox.height > 0 && clockBox.top >= 0,
+          searchFits: searchBox.bottom <= window.innerHeight,
+        };
+      });
+      assert.strictEqual(fit.overflowX, false, `1280x480 ${style} horizontal overflow`);
+      assert.strictEqual(fit.clockVisible, true, `1280x480 ${style} clock not visible`);
+      assert.strictEqual(fit.searchFits, true, `1280x480 ${style} pushed search box past 480px`);
+    }
+    await shortContext.close();
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, narrow EN, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, narrow EN, short 480p, and dark privacy-policy.');
   } finally {
     await browser.close().catch(() => {});
     server.close();

@@ -359,8 +359,33 @@ export function initSearch({ openSettings } = {}) {
     }
   }
 
+  function readMottoConfig() {
+    let mode = 'default';
+    let text = '';
+    try {
+      const modeEntry = preferences.readEntry('searchMottoMode').value;
+      if (modeEntry === 'default' || modeEntry === 'custom' || modeEntry === 'none') {
+        mode = modeEntry;
+      }
+      text = String(preferences.readEntry('searchMottoText').value ?? '').trim().slice(0, 60);
+    } catch (_) {
+      mode = 'default';
+      text = '';
+    }
+    return { mode, text };
+  }
+
   function syncMottoVisibility() {
-    if (motto) motto.hidden = input.value.length > 0;
+    if (!motto) return;
+    const { mode, text } = readMottoConfig();
+    let display = '';
+    if (mode === 'custom') {
+      display = text;
+    } else if (mode === 'default') {
+      display = t('search.motto');
+    }
+    motto.textContent = display;
+    motto.hidden = !display || input.value.length > 0;
   }
 
   function onInput(event) {
@@ -521,6 +546,9 @@ export function initSearch({ openSettings } = {}) {
 
   preferences.subscribe((field) => {
     if (field === 'enableSuggestions' || field === null) refreshAvailability();
+    if (field === 'searchMottoMode' || field === 'searchMottoText' || field === null) {
+      syncMottoVisibility();
+    }
   });
 
   window.addEventListener('storage', (event) => {

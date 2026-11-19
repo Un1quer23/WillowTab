@@ -60,6 +60,18 @@ function assertRuntimeWiring() {
     assert.doesNotMatch(html.match(/<head>[\s\S]*?<\/head>/)[0], /js\/color\.js/, `${label} <head> must not block on color.js`);
     assert.match(html, /<script src="js\/i18n\.js"><\/script>\s*<script src="js\/color\.js"><\/script>\s*<script src="js\/wallpaper-policy\.js"><\/script>\s*<script src="js\/wallpaper-color\.js"><\/script>\s*<script type="module" src="js\/main\.js"><\/script>/);
     assert.match(html, /id="search-submit"[^>]*data-i18n-aria="search\.submit"[^>]*data-i18n-title="search\.submit"/);
+    assert.match(html, /id="clock-section"[^>]*data-clock-style="mono"/);
+    assert.match(html, /id="clock-stage"/);
+    assert.match(html, /id="clock-open-btn"/);
+    assert.match(html, /id="clock-settings-view"/);
+    assert.match(html, /id="clock-seconds-toggle"/);
+    assert.match(html, /id="clock-subtitle-mode-options"/);
+    assert.match(html, /id="search-motto-mode-options"/);
+    for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
+      assert.match(html, new RegExp(`data-clock-style="${style}"`), `${label} missing clock style ${style}`);
+    }
+    assert.doesNotMatch(html, /id="greeting-toggle"/, `${label} legacy #greeting-toggle must be removed`);
+    assert.doesNotMatch(html, /id="search-motto"[^>]*data-i18n=/, `${label} #search-motto must not use data-i18n overwrite`);
     assert.match(html, /id="color-presets"[^>]*role="radiogroup"/);
     assert.doesNotMatch(html, /type="color"|custom-color-hue|custom-color-hex|custom-color-error/);
 
@@ -103,6 +115,8 @@ function assertRuntimeWiring() {
     const settingsPanel = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'settings-panel.js'), 'utf8');
     assert.match(settingsPanel, /wallpaperAssets\.initialize\(/);
     assert.match(settingsPanel, /preferences\.write\(field, value\)/);
+    assert.match(settingsPanel, /savedPreferences\.showGreeting === false/);
+    assert.match(settingsPanel, /clock-open-btn/);
     assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML/);
   }
 }
@@ -218,34 +232,127 @@ function assertLegacyPaletteMigration() {
   });
 }
 
+function createMockElement(tagName, { id = '', className = '' } = {}) {
+  const classes = new Set(className ? className.split(/\s+/).filter(Boolean) : []);
+  const el = {
+    tagName: tagName.toUpperCase(),
+    id,
+    className,
+    dataset: {},
+    attributes: {},
+    children: [],
+    hidden: false,
+    dateTime: '',
+    offsetWidth: 0,
+    _text: '',
+    get textContent() {
+      if (this.children.length > 0) {
+        return this.children.filter((c) => !c.hidden).map((c) => c.textContent).join('');
+      }
+      return this._text;
+    },
+    set textContent(value) {
+      this.children = [];
+      this._text = String(value ?? '');
+    },
+    classList: {
+      add(...names) { names.forEach((n) => classes.add(n)); el.className = Array.from(classes).join(' '); },
+      remove(...names) { names.forEach((n) => classes.delete(n)); el.className = Array.from(classes).join(' '); },
+      contains(name) { return classes.has(name); },
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+      if (name === 'class') {
+        classes.clear();
+        String(value).split(/\s+/).filter(Boolean).forEach((n) => classes.add(n));
+        this.className = String(value);
+      }
+    },
+    getAttribute(name) { return this.attributes[name] ?? null; },
+    addEventListener() {},
+    prepend(node) { this.children.unshift(node); node.parentNode = this; },
+    appendChild(node) { this.append(node); return node; },
+    append(...nodes) {
+      nodes.forEach((node) => {
+        if (node.parentNode) node.remove();
+        this.children.push(node);
+        node.parentNode = this;
+      });
+    },
+    remove() {
+      if (!this.parentNode) return;
+      this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+      this.parentNode = null;
+    },
+    querySelector(selector) {
+      if (selector === '#time') {
+        if (this.id === 'time') return this;
+        for (const child of this.children) {
+          const found = child.querySelector(selector);
+          if (found) return found;
+        }
+      }
+      return null;
+    },
+  };
+  return el;
+}
+
+function countByClass(node, className) {
+  let count = String(node.className || '').split(/\s+/).includes(className) ? 1 : 0;
+  for (const child of node.children || []) {
+    count += countByClass(child, className);
+  }
+  return count;
+}
+
 function assertMinuteClock() {
-  const source = fs.readFileSync(path.join(root, 'js', 'modules', 'clock.js'), 'utf8')
-    .replace(/\bexport\s+function\s+initClock\b/, 'function initClock');
-  assert.doesNotMatch(source, /setInterval\s*\(/);
+  const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  const clockSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  assert.doesNotMatch(clockSource, /setInterval\s*\(/);
 
   const scheduled = [];
   const cleared = [];
   const listeners = {};
-  let now = new Date(2026, 0, 1, 8, 59).getTime();
-  let showGreeting;
+  let now = new Date(2026, 0, 1, 8, 59, 0).getTime();
+  const prefs = {};
+
+  const timeEl = createMockElement('time', { id: 'time', className: 'time-display' });
+  const stageEl = createMockElement('div', { id: 'clock-stage', className: 'clock-stage' });
+  stageEl.append(timeEl);
+  const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
+  sectionEl.append(stageEl);
+  const greetingEl = createMockElement('p', { id: 'greeting', className: 'greeting' });
+  greetingEl.hidden = true;
+
   const elements = {
-    time: { textContent: '', dateTime: '' },
-    greeting: { textContent: '', hidden: true },
+    'clock-section': sectionEl,
+    'clock-stage': stageEl,
+    time: timeEl,
+    greeting: greetingEl,
   };
+  const i18n = { lang: 'zh-CN', t(key) { return key; } };
   const sandbox = {
     Date: class extends Date {
-      constructor() { super(now); }
+      constructor(...args) { super(...(args.length ? args : [now])); }
       static now() { return now; }
     },
     document: {
       hidden: false,
-      getElementById(id) { return elements[id]; },
+      documentElement: { dataset: {}, lang: 'zh-CN' },
+      getElementById(id) { return elements[id] || null; },
+      createElement(tag) { return createMockElement(tag); },
+      createElementNS(_ns, tag) { return createMockElement(tag); },
       addEventListener(type, listener) { listeners[`document:${type}`] = listener; },
     },
     window: {
-      __i18n: { t(key) { return key; } },
+      matchMedia() { return { matches: false }; },
+      __i18n: i18n,
       __willowPreferences: {
-        readEntry() { return { value: showGreeting }; },
+        readEntry(key) { return { value: prefs[key] }; },
         subscribe(listener) { listeners.preferences = listener; },
       },
       addEventListener(type, listener) { listeners[`window:${type}`] = listener; },
@@ -256,11 +363,19 @@ function assertMinuteClock() {
     },
     clearTimeout(timer) { cleared.push(timer); },
   };
-  vm.runInNewContext(`${source}\ninitClock();`, sandbox, { filename: 'js/modules/clock.js' });
+  const clockApi = vm.runInNewContext(
+    `${renderersSource}\n${clockSource}\nconst __clockApi = initClock(); __clockApi;`,
+    sandbox,
+    { filename: 'js/modules/clock.js' },
+  );
+
+  // Minute alignment, greeting & visibility/BFCache lifecycle
   assert.strictEqual(scheduled.length, 1);
   assert(scheduled[0].delay > 0 && scheduled[0].delay <= 60025);
-  assert.strictEqual(elements.greeting.hidden, false);
-  assert.strictEqual(elements.greeting.textContent, 'greeting.早上好');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, 'greeting.早上好');
+  assert.strictEqual(timeEl.textContent, '08:59');
+  assert.strictEqual(timeEl.dateTime, '08:59');
   assert.strictEqual(typeof listeners['document:visibilitychange'], 'function');
   assert.strictEqual(typeof listeners['window:pagehide'], 'function');
 
@@ -272,20 +387,21 @@ function assertMinuteClock() {
   sandbox.document.hidden = false;
   listeners['document:visibilitychange']();
   assert.strictEqual(scheduled.length, 2);
-  assert.match(elements.time.textContent, /^\d{2}:\d{2}$/);
+  assert.match(timeEl.textContent, /^\d{2}:\d{2}$/);
 
-  showGreeting = false;
+  // Legacy showGreeting=false behaves as hidden subtitle without clockSubtitleMode
+  prefs.showGreeting = false;
   listeners.preferences('showGreeting');
-  assert.strictEqual(elements.greeting.hidden, true);
+  assert.strictEqual(greetingEl.hidden, true);
   now += 60000;
   scheduled.at(-1).callback();
-  assert.strictEqual(elements.time.textContent, '09:00');
-  assert.strictEqual(elements.greeting.hidden, true);
+  assert.strictEqual(timeEl.textContent, '09:00');
+  assert.strictEqual(greetingEl.hidden, true);
 
-  showGreeting = true;
+  prefs.showGreeting = true;
   listeners.preferences('showGreeting');
-  assert.strictEqual(elements.greeting.hidden, false);
-  assert.strictEqual(elements.greeting.textContent, 'greeting.上午好');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, 'greeting.上午好');
 
   const clearsBeforePageHide = cleared.length;
   listeners['window:pagehide']();
@@ -296,6 +412,81 @@ function assertMinuteClock() {
   assert.strictEqual(scheduled.length, scheduledBeforePageShow);
   listeners['window:pageshow']({ persisted: true });
   assert.strictEqual(scheduled.length, scheduledBeforePageShow + 1);
+
+  // 12h formatting & seconds scheduling
+  assert.deepStrictEqual(
+    JSON.parse(JSON.stringify(sandbox.formatClockParts(new Date(2026, 0, 1, 0, 5, 0), { clockFormat: '12h', showSeconds: false }))),
+    {
+      hours24: 0,
+      minutes: 5,
+      seconds: 0,
+      hoursStr: '12',
+      minutesStr: '05',
+      secondsStr: '00',
+      period: 'AM',
+      text: '12:05',
+      dateTime: '00:05',
+    },
+  );
+  assert.strictEqual(
+    sandbox.formatClockParts(new Date(2026, 0, 1, 12, 30, 0), { clockFormat: '12h', showSeconds: false }).period,
+    'PM',
+  );
+  const afternoon12h = sandbox.formatClockParts(new Date(2026, 0, 1, 15, 8, 9), { clockFormat: '12h', showSeconds: true });
+  assert.strictEqual(afternoon12h.text, '03:08:09');
+  assert.strictEqual(afternoon12h.period, 'PM');
+  assert.strictEqual(afternoon12h.dateTime, '15:08:09');
+
+  prefs.showSeconds = true;
+  listeners.preferences('showSeconds');
+  assert(scheduled.at(-1).delay > 0 && scheduled.at(-1).delay <= 1015, 'showSeconds=true must schedule 1s ticks');
+  assert.strictEqual(timeEl.dateTime, '09:00:00');
+  prefs.showSeconds = false;
+  listeners.preferences('showSeconds');
+  assert(scheduled.at(-1).delay > 1015 && scheduled.at(-1).delay <= 60025, 'showSeconds=false must restore minute alignment');
+
+  // resolveClockSubtitleMode & all 4 subtitle modes (zh-CN + en)
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({}), 'greeting');
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: false }), 'none');
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: false, clockSubtitleMode: 'date' }), 'date');
+
+  prefs.clockSubtitleMode = 'none';
+  listeners.preferences('clockSubtitleMode');
+  assert.strictEqual(greetingEl.hidden, true);
+
+  prefs.clockSubtitleMode = 'date';
+  listeners.preferences('clockSubtitleMode');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, '1月1日 星期四');
+
+  i18n.lang = 'en';
+  clockApi.refreshAndSchedule();
+  assert.strictEqual(greetingEl.textContent, 'Thursday, January 1');
+
+  prefs.clockSubtitleMode = 'custom';
+  prefs.clockSubtitleText = '  Deep Focus  ';
+  listeners.preferences('clockSubtitleMode');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, 'Deep Focus');
+
+  prefs.clockSubtitleText = '   ';
+  listeners.preferences('clockSubtitleText');
+  assert.strictEqual(greetingEl.hidden, true);
+
+  // All 6 render styles preserve #time and render expected structure
+  prefs.clockFormat = '12h';
+  for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
+    prefs.showSeconds = false;
+    prefs.clockStyle = style;
+    listeners.preferences('clockStyle');
+    assert.strictEqual(sectionEl.dataset.clockStyle, style);
+    assert.strictEqual(sandbox.document.documentElement.dataset.clockStyle, style);
+    assert(stageEl.querySelector('#time') === timeEl, `${style} must preserve #time inside #clock-stage`);
+  }
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 4);
+  prefs.showSeconds = true;
+  listeners.preferences('showSeconds');
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 6);
 }
 
 assertPolicyBoundaries();

@@ -4,10 +4,10 @@ import { initSettingsPanel } from './modules/settings-panel.js';
 
 let settingsPanel = null;
 
-initClock();
+const clockApi = initClock();
 const searchApi = initSearch({
   openSettings(returnFocus) {
     settingsPanel?.open(returnFocus);
   },
 });
-settingsPanel = initSettingsPanel(searchApi);
+settingsPanel = initSettingsPanel(searchApi, clockApi);
