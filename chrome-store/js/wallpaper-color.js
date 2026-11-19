@@ -64,12 +64,19 @@
     });
   }
 
+  let supportsFilterCache = null;
+
   function canvasSupportsFilter() {
+    if (supportsFilterCache !== null) return supportsFilterCache;
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
-    if (!context || !('filter' in context)) return false;
+    if (!context || !('filter' in context)) {
+      supportsFilterCache = false;
+      return false;
+    }
     context.filter = 'blur(1px)';
-    return context.filter === 'blur(1px)';
+    supportsFilterCache = context.filter === 'blur(1px)';
+    return supportsFilterCache;
   }
 
   function boxBlurAxis(source, width, height, radius, horizontal) {
@@ -266,10 +273,13 @@
   }
 
   async function analyzeControlSurface(context) {
-    if (typeof document === 'undefined' || !context?.wallpaperUrl) return null;
+    if (typeof document === 'undefined' || (!context?.wallpaperUrl && !context?.image)) return null;
     const key = cacheKey(context);
     if (analysisCache.has(key)) return analysisCache.get(key);
-    const image = await loadImage(context.wallpaperUrl);
+    const image = context.image?.complete && context.image.naturalWidth > 0 && context.image.naturalHeight > 0
+      ? context.image
+      : await loadImage(context.wallpaperUrl);
+    if (!image || !image.naturalWidth || !image.naturalHeight) return null;
     const dpr = clamp(context.viewport?.dpr || window.devicePixelRatio || 1, 1, 4);
     const viewport = {
       width: context.viewport?.width || window.innerWidth,
@@ -358,7 +368,7 @@
         dpr,
         halo,
         usedBlurFallback,
-        hoverLowChannelAdjustment: 2,
+        hoverLowChannelAdjustment: 1,
       },
     };
     api.lastAnalysis = analysis;
@@ -383,7 +393,7 @@
   }
 
   async function analyzeTextSurface(context) {
-    if (typeof document === 'undefined' || !context?.wallpaperUrl || !context?.element) return null;
+    if (typeof document === 'undefined' || (!context?.wallpaperUrl && !context?.image) || !context?.element) return null;
     const rect = context.element.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const dpr = clamp(context.viewport?.dpr || window.devicePixelRatio || 1, 1, 4);
@@ -396,7 +406,10 @@
     const key = textCacheKey(normalizedContext, rect);
     if (analysisCache.has(key)) return analysisCache.get(key);
 
-    const image = await loadImage(context.wallpaperUrl);
+    const image = context.image?.complete && context.image.naturalWidth > 0 && context.image.naturalHeight > 0
+      ? context.image
+      : await loadImage(context.wallpaperUrl);
+    if (!image || !image.naturalWidth || !image.naturalHeight) return null;
     const scale = Math.max(viewport.width / image.naturalWidth, viewport.height / image.naturalHeight);
     const drawnWidth = image.naturalWidth * scale;
     const drawnHeight = image.naturalHeight * scale;

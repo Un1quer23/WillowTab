@@ -41,24 +41,33 @@ function assertPolicyBoundaries() {
 }
 
 function assertRuntimeWiring() {
-  const expectedPresetColors = [
-    '#BFBB98', '#E7E1D3', '#C9D5CF', '#C8D4E3', '#D7CEDC', '#DDBFB2',
-  ];
-  let genericPresetBlock = '';
+  assert.deepStrictEqual(
+    color.LIGHT_PRESETS.map((preset) => preset.id),
+    ['sage', 'warm-oat', 'mist-pine', 'mist-blue', 'soft-lavender', 'soft-clay'],
+    'Light preset order changed unexpectedly',
+  );
+  assert.deepStrictEqual(
+    color.DARK_PRESETS.map((preset) => preset.id),
+    ['warm-charcoal', 'deep-pine', 'night-slate', 'dusk-plum'],
+    'Dark preset order changed unexpectedly',
+  );
+
   for (const prefix of ['', 'chrome-store/']) {
+    const label = prefix || 'generic';
     const html = fs.readFileSync(path.join(root, prefix, 'newtab.html'), 'utf8');
     assert.match(html, /id="toast-region"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
-    assert.match(html, /<script src="js\/wallpaper-policy\.js"><\/script>/);
-    assert.match(html, /<script src="js\/color\.js"><\/script>\s*<script src="js\/preferences\.js"><\/script>\s*<script src="js\/assets\.js"><\/script>\s*<script src="js\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
+    assert.match(html, /<head>[\s\S]*?<script src="js\/preferences\.js"><\/script>\s*<script src="js\/assets\.js"><\/script>\s*<script src="js\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
+    assert.doesNotMatch(html.match(/<head>[\s\S]*?<\/head>/)[0], /js\/color\.js/, `${label} <head> must not block on color.js`);
+    assert.match(html, /<script src="js\/i18n\.js"><\/script>\s*<script src="js\/color\.js"><\/script>\s*<script src="js\/wallpaper-policy\.js"><\/script>\s*<script src="js\/wallpaper-color\.js"><\/script>\s*<script type="module" src="js\/main\.js"><\/script>/);
     assert.match(html, /id="search-submit"[^>]*data-i18n-aria="search\.submit"[^>]*data-i18n-title="search\.submit"/);
-    assert.doesNotMatch(html, /type="color"/);
-    assert.match(html, /id="custom-color-hue"[^>]*min="0"[^>]*max="359"/);
-    assert.match(html, /id="custom-color-chroma"[^>]*min="0"[^>]*max="140"/);
-    assert.match(html, /id="custom-color-lightness"[^>]*min="320"[^>]*max="1000"/);
-    assert.match(html, /id="custom-color-error"[^>]*role="status"[^>]*aria-live="polite"/);
-    assert.match(html, /id="custom-color-hex"[^>]*placeholder="#BFBB98"/);
+    assert.match(html, /id="color-presets"[^>]*role="radiogroup"/);
+    assert.doesNotMatch(html, /type="color"|custom-color-hue|custom-color-hex|custom-color-error/);
 
-    const search = fs.readFileSync(path.join(root, prefix, 'js', 'search.js'), 'utf8');
+    for (const removed of ['js/clock.js', 'js/search.js', 'js/settings.js']) {
+      assert.strictEqual(fs.existsSync(path.join(root, prefix, removed)), false, `${label}/${removed} should be removed`);
+    }
+
+    const search = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'search.js'), 'utf8');
     assert.match(search, /requestId === suggestionRequestId/);
     assert.match(search, /ENGINES\[activeIndex\]\.id === engineId/);
     assert.match(search, /if \(!isCurrentRequest\(\)\) return;/);
@@ -68,42 +77,33 @@ function assertRuntimeWiring() {
     assert.match(search, /onRemoved\?\.addListener\(refreshAvailability\)/);
     assert.match(search, /addEventListener\('compositionend'/);
     assert.match(search, /document\.documentElement\.dataset\.settingsBtnPosition === 'dropdown'/);
+    assert.match(search, /addEventListener\('storage'/);
+    assert.match(search, /suggestionsEl\.addEventListener\('mousedown', \(event\) => \{\s*event\.preventDefault\(\);/);
+    assert.match(search, /search\.toggleEngineCurrent/);
 
     const theme = fs.readFileSync(path.join(root, prefix, 'js', 'theme.js'), 'utf8');
-    assert.match(theme, /const DEFAULT_BACKGROUND_COLOR = '#BFBB98'/);
-    assert.match(theme, /wallpaperAssets\.readStartupLibrary\(\)/);
+    assert.match(theme, /const DEFAULT_LIGHT_PALETTE = 'sage'/);
+    assert.match(theme, /const DEFAULT_DARK_PALETTE = 'warm-charcoal'/);
+    assert.match(theme, /wallpaperAssets\?\.readStartupLibrary\(\)/);
     assert.match(theme, /setSettingsButtonPosition\(settings\.settingsBtnPosition\)/);
-    assert.match(theme, /applySolidPalette\(color\)/);
-    const settings = fs.readFileSync(path.join(root, prefix, 'js', 'settings.js'), 'utf8');
-    assert.match(settings, /const DEFAULTS = \{[\s\S]*?bgColor: window\.__theme\.defaultBackgroundColor/);
-    const presetStart = settings.indexOf('  const PRESET_COLORS = [');
-    const presetEnd = settings.indexOf('  let settings = { ...DEFAULTS };', presetStart);
-    assert(presetStart >= 0 && presetEnd > presetStart, `${prefix || 'generic'} preset block was not found`);
-    const presetBlock = settings.slice(presetStart, presetEnd);
-    assert.doesNotMatch(presetBlock, /#F5F5DC/i, 'Beige must not remain in the preset list');
-    assert.deepStrictEqual(
-      [...presetBlock.matchAll(/value:\s*'(#[0-9A-F]{6})'/g)].map((match) => match[1]),
-      expectedPresetColors,
-      `${prefix || 'generic'} preset color order changed unexpectedly`,
-    );
-    if (!prefix) genericPresetBlock = presetBlock;
-    else assert.strictEqual(presetBlock, genericPresetBlock, 'Chrome preset colors drifted from the generic build');
-    assert.match(settings, /wallpaperAssets\.initialize\(/);
-    assert.doesNotMatch(settings, /reconcileWallpaperStorage|serializeSettings/);
-    assert.match(settings, /sourcePath: wallpaperPolicy\.getImportPath/);
-    assert.match(settings, /wallpaperAssets\.getThumbnail\(/);
-    assert.match(settings, /preferences\.write\(field, value\)/);
-    assert.match(settings, /activeColorPalette = window\.__theme\.applySolidPalette\(bgColor\)/);
-    assert.match(theme, /--search-control-hover-surface/);
-    assert.match(theme, /--search-control-focus-ring/);
-    assert.match(theme, /colors\.searchSelectedText/);
-    assert.match(settings, /function normalizeLoadedCustomColor\(\)/);
-    assert.match(settings, /constrainSolidBackground\(settings\.bgColor\)/);
-    assert.match(settings, /if \(normalizeLoadedCustomColor\(\)\) saveSetting\('bgColor'\);/);
-    assert.match(settings, /showToast\(t\(customColorMigrationNotice\)\)/);
-    assert.match(settings, /setCustomColorValidation\(inspection\.violations\)/);
-    assert.match(settings, /\[customColorHue, customColorChroma, customColorLightness\]/);
-    assert.doesNotMatch(settings, /useSuggestedColor|customColorPicker/);
+    assert.match(theme, /syncPalette\(/);
+    assert.match(theme, /addEventListener\('storage'/);
+    assert.doesNotMatch(theme, /applySolidPalette/);
+
+    const wallpaperView = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-view.js'), 'utf8');
+    assert.match(wallpaperView, /isSafeImageDataUrl/);
+    assert.match(wallpaperView, /url\("\$\{rawData\}"\)/);
+    assert.match(wallpaperView, /image:\s*activeWallpaperImage/);
+
+    const gallery = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-gallery.js'), 'utf8');
+    assert.match(gallery, /wallpaperAssets\.getCachedThumbnail\(/);
+    assert.match(gallery, /focusWhenAvailable\(/);
+    assert.match(gallery, /sourcePath: wallpaperPolicy\.getImportPath/);
+
+    const settingsPanel = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'settings-panel.js'), 'utf8');
+    assert.match(settingsPanel, /wallpaperAssets\.initialize\(/);
+    assert.match(settingsPanel, /preferences\.write\(field, value\)/);
+    assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML/);
   }
 }
 
@@ -116,6 +116,7 @@ function assertPrivacyDisclosure() {
 
     assert.match(privacy, /datetime="2026-08-11"/, `${label} privacy date is stale`);
     assert.match(privacy, /privacy\.section4\.li3/, `${label} privacy policy omits the search permission`);
+    assert.match(privacy, /prefers-color-scheme:\s*dark/, `${label} privacy policy lacks dark mode styling`);
     assert.match(privacy, /搜索联想开关/, `${label} privacy policy omits the local suggestions setting`);
     assert.match(privacy, /IP 地址和浏览器请求头/, `${label} privacy policy omits routine network information`);
     assert.doesNotMatch(privacy, /不收集、不存储、不传输|不存在服务器端数据泄露的风险/);
@@ -133,58 +134,93 @@ function assertPrivacyDisclosure() {
   assert.strictEqual(chromeManifest.permissions?.includes('search'), true);
 }
 
-function runCustomColorMigration(settingsSource, bgColor) {
-  const start = settingsSource.indexOf('  function normalizeLoadedCustomColor() {');
-  const end = settingsSource.indexOf('  function loadSettings() {', start);
-  assert(start >= 0 && end > start, 'Custom-color migration function was not found');
-  const functionSource = settingsSource.slice(start, end);
+function runLegacyMigration(settingsInput) {
+  const source = fs.readFileSync(path.join(root, 'js', 'modules', 'theme-picker.js'), 'utf8')
+    .replace(/^import .*?;\r?\n/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const savedFields = [];
   const sandbox = {
-    DEFAULTS: { bgColor: '#BFBB98' },
-    settings: { bgColor },
-    window: { __willowColor: color },
-    customColorMigrationNotice: '',
-    migrationChanged: null,
+    settings: { ...settingsInput },
+    window: {
+      __willowColor: color,
+      __theme: {
+        defaultLightPalette: 'sage',
+        lightPalettes: color.LIGHT_PRESETS.map((preset) => preset.id),
+      },
+    },
+    document: { documentElement: { getAttribute() { return 'light'; } } },
+    saveField(field) { savedFields.push(field); },
+    notice: null,
   };
   vm.runInNewContext(
-    `${functionSource}\nmigrationChanged = normalizeLoadedCustomColor();`,
+    `${source}\nnotice = migrateLegacyPalette(settings, saveField);`,
     sandbox,
-    { filename: 'custom-color-migration.js' },
+    { filename: 'legacy-palette-migration.js' },
   );
-  return {
-    changed: sandbox.migrationChanged,
-    bgColor: sandbox.settings.bgColor,
-    notice: sandbox.customColorMigrationNotice,
-  };
+  return JSON.parse(JSON.stringify({
+    lightPalette: sandbox.settings.lightPalette,
+    savedFields,
+    notice: sandbox.notice,
+  }));
 }
 
-function assertCustomColorMigration() {
-  const source = fs.readFileSync(path.join(root, 'js', 'settings.js'), 'utf8');
-  assert.deepStrictEqual(runCustomColorMigration(source, '#5577AA'), {
-    changed: false,
-    bgColor: '#5577AA',
+function assertLegacyPaletteMigration() {
+  assert.deepStrictEqual(color.findNearestLightPalette('#BFBB98'), { id: 'sage', exact: true });
+  assert.deepStrictEqual(color.findNearestLightPalette('#E7E1D3'), { id: 'warm-oat', exact: true });
+  assert.deepStrictEqual(color.findNearestLightPalette('#5577AA'), { id: 'mist-blue', exact: false });
+  assert.deepStrictEqual(color.findNearestLightPalette('#F5F5DC'), { id: 'warm-oat', exact: false });
+  const blackMatch = color.findNearestLightPalette('#000000');
+  assert(color.LIGHT_PRESETS.some((preset) => preset.id === blackMatch.id) && blackMatch.exact === false);
+  for (const invalid of ['not-a-color', 42, null]) {
+    assert.strictEqual(color.findNearestLightPalette(invalid), null);
+  }
+
+  // Already migrated settings should stay untouched.
+  assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'mist-pine', bgColor: '#5577AA' }), {
+    lightPalette: 'mist-pine',
+    savedFields: [],
     notice: '',
   });
-  assert.deepStrictEqual(runCustomColorMigration(source, '#000000'), {
-    changed: true,
-    bgColor: '#333333',
-    notice: 'notice.customColorAdjusted',
+
+  // Exact legacy preset HEX migrates silently.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#E7E1D3' }), {
+    lightPalette: 'warm-oat',
+    savedFields: ['lightPalette'],
+    notice: '',
   });
+
+  // Custom HEX migrates to nearest OKLCH light palette with one-time notice.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#5577AA' }), {
+    lightPalette: 'mist-blue',
+    savedFields: ['lightPalette'],
+    notice: { key: 'notice.paletteMigrated', paletteId: 'mist-blue' },
+  });
+
+  // Invalid legacy value resets to default sage palette.
   for (const invalid of ['not-a-color', 42, null]) {
-    assert.deepStrictEqual(runCustomColorMigration(source, invalid), {
-      changed: true,
-      bgColor: '#BFBB98',
-      notice: 'notice.customColorReset',
+    assert.deepStrictEqual(runLegacyMigration({ bgColor: invalid }), {
+      lightPalette: 'sage',
+      savedFields: ['lightPalette'],
+      notice: 'notice.paletteReset',
     });
   }
-  assert.deepStrictEqual(runCustomColorMigration(source, ''), {
-    changed: true,
-    bgColor: '#BFBB98',
+
+  // Empty/unset legacy value silently defaults to sage.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '' }), {
+    lightPalette: 'sage',
+    savedFields: ['lightPalette'],
+    notice: '',
+  });
+  assert.deepStrictEqual(runLegacyMigration({}), {
+    lightPalette: 'sage',
+    savedFields: [],
     notice: '',
   });
 }
 
 function assertMinuteClock() {
-  const source = fs.readFileSync(path.join(root, 'js', 'clock.js'), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'js', 'modules', 'clock.js'), 'utf8')
+    .replace(/\bexport\s+function\s+initClock\b/, 'function initClock');
   assert.doesNotMatch(source, /setInterval\s*\(/);
 
   const scheduled = [];
@@ -220,7 +256,7 @@ function assertMinuteClock() {
     },
     clearTimeout(timer) { cleared.push(timer); },
   };
-  vm.runInNewContext(source, sandbox, { filename: 'js/clock.js' });
+  vm.runInNewContext(`${source}\ninitClock();`, sandbox, { filename: 'js/modules/clock.js' });
   assert.strictEqual(scheduled.length, 1);
   assert(scheduled[0].delay > 0 && scheduled[0].delay <= 60025);
   assert.strictEqual(elements.greeting.hidden, false);
@@ -265,6 +301,6 @@ function assertMinuteClock() {
 assertPolicyBoundaries();
 assertRuntimeWiring();
 assertPrivacyDisclosure();
-assertCustomColorMigration();
+assertLegacyPaletteMigration();
 assertMinuteClock();
 console.log('Runtime validation passed.');

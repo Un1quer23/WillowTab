@@ -17,8 +17,11 @@ const files = [
   'css/style.css',
   'icons/icon128.png', 'icons/icon16.png', 'icons/icon48.png',
   'icons/ntp16.png', 'icons/ntp48.png', 'icons/ntp128.png',
-  'js/assets.js', 'js/clock.js', 'js/color.js', 'js/i18n.js', 'js/preferences.js', 'js/search.js', 'js/settings.js', 'js/theme.js',
-  'js/wallpaper-color.js', 'js/wallpaper-policy.js',
+  'js/assets.js', 'js/color.js', 'js/i18n.js', 'js/main.js',
+  'js/modules/clock.js', 'js/modules/modal.js', 'js/modules/search.js',
+  'js/modules/settings-panel.js', 'js/modules/theme-picker.js',
+  'js/modules/toast.js', 'js/modules/wallpaper-gallery.js', 'js/modules/wallpaper-view.js',
+  'js/preferences.js', 'js/theme.js', 'js/wallpaper-color.js', 'js/wallpaper-policy.js',
   '_locales/en/messages.json', '_locales/zh_CN/messages.json',
   'LICENSE', 'manifest.json', 'newtab.html', 'privacy-policy.html', 'README.md',
 ];

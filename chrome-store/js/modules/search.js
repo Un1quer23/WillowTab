@@ -1,6 +1,8 @@
-(() => {
+export function initSearch({ openSettings } = {}) {
   const preferences = window.__willowPreferences;
   const { isChromeStore } = preferences;
+  const t = (key, vars) => (window.__i18n ? window.__i18n.t(key, vars) : key);
+
   const ENGINES = [
     {
       id: 'google',
@@ -15,7 +17,7 @@
     },
     {
       id: 'baidu',
-      get name() { return (window.__i18n && window.__i18n.t('engine.baidu')) || '百度'; },
+      get name() { return t('engine.baidu') === 'engine.baidu' ? '百度' : t('engine.baidu'); },
       url: 'https://www.baidu.com/s?wd=',
       suggestUrl: 'https://www.baidu.com/sugrec?prod=pc&wd=',
       iconClass: 'engine-icon-baidu',
@@ -51,14 +53,16 @@
     },
   ];
 
-  if (isChromeStore) ENGINES.unshift({
+  if (isChromeStore) {
+    ENGINES.unshift({
       id: 'default',
-      get name() { return (window.__i18n && window.__i18n.t('engine.default')) || '浏览器默认'; },
+      get name() { return t('engine.default') === 'engine.default' ? '浏览器默认' : t('engine.default'); },
       url: '',
       suggestUrl: '',
       iconClass: 'engine-icon-default',
       logo: '<svg viewBox="1 1 22 22" fill="none"><g transform="translate(3.05 3.05) scale(0.746)" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></g></svg>',
     });
+  }
 
   const STORAGE_KEY = 'search-engine';
   const permissionApi = isChromeStore ? globalThis.chrome?.permissions : null;
@@ -79,6 +83,7 @@
   let abortController = null;
   let suggestionRequestId = 0;
   let debounceTimer = null;
+  let dropdownFocusTimer = null;
   let composing = false;
   let displayedSuggestions = null;
   let suggestionsEnabled = false;
@@ -86,11 +91,18 @@
   let permissionRequestPending = false;
   let closingSuggestions = false;
 
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved) {
-    const idx = ENGINES.findIndex((e) => e.id === saved);
-    if (idx !== -1) activeIndex = idx;
+  function readSavedEngineIndex() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const idx = ENGINES.findIndex((e) => e.id === saved);
+        if (idx !== -1) return idx;
+      }
+    } catch (_) {}
+    return 0;
   }
+
+  activeIndex = readSavedEngineIndex();
 
   function renderEngineDropdown() {
     const items = ENGINES.map((engine, i) => `
@@ -101,11 +113,12 @@
       </li>
     `).join('');
 
+    const settingsLabel = t('search.settings') === 'search.settings' ? '设置' : t('search.settings');
     const suffix = document.documentElement.dataset.settingsBtnPosition === 'dropdown' ? `
       <li class="engine-dropdown-separator" role="separator"></li>
       <li role="none">
         <button type="button" class="engine-dropdown-item engine-dropdown-settings" data-action="settings" role="menuitem" tabindex="-1">
-          <span class="engine-dropdown-name">${(window.__i18n && window.__i18n.t('search.settings')) || '设置'}</span>
+          <span class="engine-dropdown-name">${settingsLabel}</span>
         </button>
       </li>
     ` : '';
@@ -129,17 +142,22 @@
 
   function openEngineDropdown(source = 'pointer', focusIndex = activeIndex) {
     cancelSuggestions();
+    clearTimeout(dropdownFocusTimer);
+    dropdownFocusTimer = null;
     selectedMenuIndex = focusIndex;
     renderEngineDropdown();
     engineDropdown.dataset.openSource = source;
     engineDropdown.classList.add('visible');
     toggle.setAttribute('aria-expanded', 'true');
-    setTimeout(() => {
+    dropdownFocusTimer = setTimeout(() => {
+      dropdownFocusTimer = null;
       if (engineDropdown.classList.contains('visible')) focusEngineMenuItem(selectedMenuIndex);
     }, source === 'keyboard' ? 0 : 50);
   }
 
   function closeEngineDropdown() {
+    clearTimeout(dropdownFocusTimer);
+    dropdownFocusTimer = null;
     engineDropdown.classList.remove('visible');
     toggle.setAttribute('aria-expanded', 'false');
     getEngineMenuItems().forEach((item) => { item.tabIndex = -1; });
@@ -147,6 +165,10 @@
 
   function updateToggleIcon() {
     const engine = ENGINES[activeIndex];
+    if (!engine) return;
+    const label = t('search.toggleEngineCurrent', { name: engine.name });
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('title', label);
     if (!engine.logo) return;
     toggle.innerHTML = `<span class="search-control-visual" aria-hidden="true">${engine.logo}</span>`;
     const svg = toggle.querySelector('svg');
@@ -158,7 +180,9 @@
   function selectEngine(index) {
     cancelSuggestions();
     activeIndex = index;
-    localStorage.setItem(STORAGE_KEY, ENGINES[index].id);
+    try {
+      localStorage.setItem(STORAGE_KEY, ENGINES[index].id);
+    } catch (_) {}
     updateToggleIcon();
     closeEngineDropdown();
     input.focus();
@@ -199,6 +223,12 @@
     window.location.href = ENGINES[activeIndex].url + encodeURIComponent(q);
   }
 
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
   function renderSuggestions(suggestions, query, engine) {
     selectedSuggestIndex = -1;
     if (!suggestions || suggestions.length === 0) {
@@ -207,7 +237,7 @@
     }
     suggestionsEl.innerHTML = suggestions.map((text, i) => `
       <li id="suggestion-${i}" class="suggest-item ${i === selectedSuggestIndex ? 'active' : ''}" data-index="${i}" role="option" aria-selected="${i === selectedSuggestIndex}">
-        <svg class="suggest-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <svg class="suggest-icon" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
         </svg>
         <span class="suggest-text">${escapeHtml(text)}</span>
@@ -215,12 +245,6 @@
     `).join('');
     displayedSuggestions = { query, engineId: engine.id };
     showSuggestions();
-  }
-
-  function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
   }
 
   function suggestionOrigin(engine) {
@@ -371,7 +395,8 @@
     if (settingsItem) {
       closeEngineDropdown();
       toggle.focus();
-      if (window.__settingsPanel) window.__settingsPanel.open(toggle);
+      if (typeof openSettings === 'function') openSettings(toggle);
+      else window.__settingsPanel?.open(toggle);
       return;
     }
     const item = e.target.closest('.engine-dropdown-item');
@@ -408,7 +433,7 @@
   });
 
   suggestionsEl.addEventListener('mousedown', (event) => {
-    if (event.target.closest('.suggest-item')) event.preventDefault();
+    event.preventDefault();
   });
 
   suggestionsEl.addEventListener('click', (e) => {
@@ -439,10 +464,32 @@
     onInput();
   });
   window.addEventListener('blur', cancelSuggestions);
-  window.addEventListener('pagehide', cancelSuggestions);
+  window.addEventListener('pagehide', () => {
+    clearTimeout(dropdownFocusTimer);
+    dropdownFocusTimer = null;
+    cancelSuggestions();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) cancelSuggestions();
   });
+
+  function updateSuggestHighlight(items) {
+    items.forEach((item, i) => {
+      const selected = i === selectedSuggestIndex;
+      item.classList.toggle('active', selected);
+      item.setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
+    if (selectedSuggestIndex >= 0 && items[selectedSuggestIndex]) {
+      const selected = items[selectedSuggestIndex];
+      input.setAttribute('aria-activedescendant', selected.id);
+      const item = selected.getBoundingClientRect();
+      const viewport = suggestionsEl.getBoundingClientRect();
+      if (item.top < viewport.top) suggestionsEl.scrollTop += item.top - viewport.top;
+      else if (item.bottom > viewport.bottom) suggestionsEl.scrollTop += item.bottom - viewport.bottom;
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
+  }
 
   input.addEventListener('keydown', (event) => {
     if (composing || event.isComposing || event.keyCode === 229) return;
@@ -467,24 +514,6 @@
     }
   });
 
-  function updateSuggestHighlight(items) {
-    items.forEach((item, i) => {
-      const selected = i === selectedSuggestIndex;
-      item.classList.toggle('active', selected);
-      item.setAttribute('aria-selected', selected ? 'true' : 'false');
-    });
-    if (selectedSuggestIndex >= 0 && items[selectedSuggestIndex]) {
-      const selected = items[selectedSuggestIndex];
-      input.setAttribute('aria-activedescendant', selected.id);
-      const item = selected.getBoundingClientRect();
-      const viewport = suggestionsEl.getBoundingClientRect();
-      if (item.top < viewport.top) suggestionsEl.scrollTop += item.top - viewport.top;
-      else if (item.bottom > viewport.bottom) suggestionsEl.scrollTop += item.bottom - viewport.bottom;
-    } else {
-      input.removeAttribute('aria-activedescendant');
-    }
-  }
-
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!composing) doSearch(input.value);
@@ -493,16 +522,35 @@
   preferences.subscribe((field) => {
     if (field === 'enableSuggestions' || field === null) refreshAvailability();
   });
+
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea !== localStorage) return;
+    if (event.key === STORAGE_KEY || event.key === null) {
+      const nextIndex = readSavedEngineIndex();
+      if (nextIndex !== activeIndex) {
+        activeIndex = nextIndex;
+        updateToggleIcon();
+        renderEngineDropdown();
+        refreshAvailability();
+      }
+    }
+  });
+
   permissionApi?.onAdded?.addListener(refreshAvailability);
   permissionApi?.onRemoved?.addListener(refreshAvailability);
-  window.__willowSearch = {
+
+  const api = {
     get suggestionsEnabled() { return suggestionsEnabled; },
     toggleSuggestions,
     subscribe(listener) { availabilityListeners.add(listener); },
+    renderEngineDropdown,
   };
+  window.__willowSearch = api;
+
   new ResizeObserver(syncSuggestionHeight).observe(suggestionsEl, { box: 'border-box' });
   renderEngineDropdown();
   updateToggleIcon();
   syncMottoVisibility();
   refreshAvailability();
-})();
+  return api;
+}

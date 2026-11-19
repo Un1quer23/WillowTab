@@ -1,7 +1,10 @@
-(() => {
+export function initClock() {
   const timeEl = document.getElementById('time');
   const greetingEl = document.getElementById('greeting');
   const preferences = window.__willowPreferences;
+  if (!timeEl || !greetingEl || !preferences) return null;
+
+  let updateTimer = null;
 
   function pad(n) {
     return String(n).padStart(2, '0');
@@ -27,15 +30,17 @@
     if (!greetingEl.hidden) greetingEl.textContent = getGreeting(h);
   }
 
-  let updateTimer = null;
-
   function millisecondsUntilNextMinute(now = Date.now()) {
     return 60000 - (now % 60000) + 25;
   }
 
-  function scheduleUpdate() {
+  function clearScheduledUpdate() {
     clearTimeout(updateTimer);
     updateTimer = null;
+  }
+
+  function scheduleUpdate() {
+    clearScheduledUpdate();
     if (document.hidden) return;
     updateTimer = setTimeout(() => {
       update();
@@ -51,8 +56,7 @@
     }
 
     if (document.hidden) {
-      clearTimeout(updateTimer);
-      updateTimer = null;
+      clearScheduledUpdate();
       return;
     }
     update();
@@ -63,9 +67,11 @@
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) refreshAndSchedule();
   });
-  window.addEventListener('pagehide', () => clearTimeout(updateTimer));
+  window.addEventListener('pagehide', clearScheduledUpdate);
   preferences.subscribe((field) => {
     if (field === 'showGreeting' || field === null) refreshAndSchedule();
   });
+
   refreshAndSchedule();
-})();
+  return { refreshAndSchedule };
+}

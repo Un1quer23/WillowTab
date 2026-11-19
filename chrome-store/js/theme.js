@@ -1,10 +1,21 @@
 (() => {
   const STORAGE_KEY = 'theme';
-  const DEFAULT_BACKGROUND_COLOR = '#BFBB98';
+  const DEFAULT_LIGHT_PALETTE = 'sage';
+  const DEFAULT_DARK_PALETTE = 'warm-charcoal';
   const DEFAULT_RADIUS = '28px';
+  const LIGHT_PALETTE_IDS = ['sage', 'warm-oat', 'mist-pine', 'mist-blue', 'soft-lavender', 'soft-clay'];
+  const DARK_PALETTE_IDS = ['warm-charcoal', 'deep-pine', 'night-slate', 'dusk-plum'];
+  const LEGACY_HEX_TO_PALETTE = {
+    '#bfbb98': 'sage',
+    '#e7e1d3': 'warm-oat',
+    '#c9d5cf': 'mist-pine',
+    '#c8d4e3': 'mist-blue',
+    '#d7cedc': 'soft-lavender',
+    '#ddbfb2': 'soft-clay',
+  };
+
   const html = document.documentElement;
   const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-  let solidPalette = null;
 
   function getTheme() {
     try {
@@ -28,63 +39,36 @@
     html.setAttribute('data-color-scheme', resolveColorScheme(theme));
   }
 
+  function resolvePalette(colorScheme, prefs) {
+    if (colorScheme === 'dark') {
+      return DARK_PALETTE_IDS.includes(prefs?.darkPalette) ? prefs.darkPalette : DEFAULT_DARK_PALETTE;
+    }
+    if (LIGHT_PALETTE_IDS.includes(prefs?.lightPalette)) return prefs.lightPalette;
+    if (typeof prefs?.bgColor === 'string') {
+      const mapped = LEGACY_HEX_TO_PALETTE[prefs.bgColor.trim().toLowerCase()];
+      if (mapped) return mapped;
+    }
+    return DEFAULT_LIGHT_PALETTE;
+  }
+
+  function syncPalette(prefs = window.__willowPreferences?.read()) {
+    const scheme = html.getAttribute('data-color-scheme') || resolveColorScheme(getTheme());
+    const palette = resolvePalette(scheme, prefs);
+    html.setAttribute('data-palette', palette);
+    return palette;
+  }
+
   function applyTheme(theme) {
     const normalizedTheme = theme === 'light' || theme === 'dark' ? theme : 'auto';
+    try {
+      localStorage.setItem(STORAGE_KEY, normalizedTheme);
+    } catch (_) {}
     syncThemeAttributes(normalizedTheme);
-    localStorage.setItem(STORAGE_KEY, normalizedTheme);
+    syncPalette();
   }
 
   function setSettingsButtonPosition(position) {
     html.dataset.settingsBtnPosition = position === 'dropdown' ? 'dropdown' : 'footer';
-  }
-
-  function applySolidPalette(background) {
-    const color = window.__willowColor;
-    if (!color) return null;
-    if (solidPalette?.background !== background.toLowerCase()) {
-      solidPalette = color.createSolidPalette(background);
-    }
-    if (!solidPalette) return null;
-
-    const { colors, surfaces, diagnostics, mode } = solidPalette;
-    const brandAccent = color.parseHex(colors.brandAccent);
-    const searchAccent = color.parseHex(colors.searchAccent);
-    const searchAccentSurface = `rgba(${searchAccent.r}, ${searchAccent.g}, ${searchAccent.b}, ${diagnostics.searchAccent.overlayAlpha})`;
-    const style = html.style;
-    style.setProperty('--bg-secondary', surfaces.secondary);
-    style.setProperty('--bg-tertiary', surfaces.tertiary);
-    style.setProperty('--text-primary', colors.canvasPrimary);
-    style.setProperty('--text-secondary', colors.canvasSecondary);
-    style.setProperty('--text-tertiary', colors.canvasControl);
-    style.setProperty('--placeholder-text', colors.searchPlaceholder);
-    style.setProperty('--input-bg', surfaces.input);
-    style.setProperty('--accent', colors.brandAccent);
-    style.setProperty('--accent-hover', colors.brandAccent);
-    style.setProperty('--accent-text', colors.accentText);
-    style.setProperty('--accent-subtle', `rgba(${brandAccent.r}, ${brandAccent.g}, ${brandAccent.b}, 0.08)`);
-    style.setProperty('--border-focus', colors.brandAccent);
-    style.setProperty('--focus-ring-color', colors.brandAccent);
-    style.setProperty('--canvas-text-primary', colors.canvasPrimary);
-    style.setProperty('--canvas-text-secondary', colors.canvasSecondary);
-    style.setProperty('--canvas-large-text', colors.canvasLarge);
-    style.setProperty('--canvas-control-color', colors.canvasControl);
-    style.setProperty('--search-surface', surfaces.input);
-    style.setProperty('--search-text-color', colors.searchText);
-    style.setProperty('--search-placeholder-color', colors.searchPlaceholder);
-    style.setProperty('--search-control-color', colors.searchControl);
-    style.setProperty('--search-control-hover-color', colors.searchAccent);
-    style.setProperty('--search-control-hover-surface', searchAccentSurface);
-    style.setProperty('--search-control-focus-color', colors.searchAccent);
-    style.setProperty('--search-control-focus-ring', colors.searchAccent);
-    style.setProperty('--search-focus-stroke', colors.searchAccent);
-    style.setProperty('--search-selected-surface', searchAccentSurface);
-    style.setProperty('--search-selected-text', colors.searchSelectedText);
-    style.setProperty('--engine-menu-hover-surface', searchAccentSurface);
-    style.setProperty('--engine-menu-hover-text', colors.searchAccent);
-    style.setProperty('--border', mode === 'dark-text'
-      ? `color-mix(in srgb, ${background} 75%, black)`
-      : 'rgba(255, 255, 255, 0.24)');
-    return solidPalette;
   }
 
   function isLightWallpaperSurface(brightness, effective) {
@@ -92,15 +76,16 @@
   }
 
   function prepareStartupBackground() {
-    const settings = {
-      ...window.__willowPreferences.read(),
-      ...window.__wallpaperAssets.readStartupLibrary(),
-    };
+    const prefs = window.__willowPreferences?.read() || {};
+    const library = window.__wallpaperAssets?.readStartupLibrary() || {};
+    const settings = { ...prefs, ...library };
 
+    syncPalette(prefs);
     setSettingsButtonPosition(settings.settingsBtnPosition);
     html.style.setProperty('--radius-ui', settings.radius === undefined ? DEFAULT_RADIUS : settings.radius);
     html.dataset.startupBackground = 'theme';
     html.style.backgroundColor = 'var(--startup-background-color, var(--bg-primary))';
+
     const wallpapers = Array.isArray(settings.wallpapers) ? settings.wallpapers : [];
     const active = settings.bgMode === 'wallpaper' && settings.activeWallpaperId
       ? (wallpapers.find((item) => item?.id === settings.activeWallpaperId) || wallpapers[0])
@@ -111,21 +96,16 @@
       html.style.setProperty('--startup-background-color', 'var(--wallpaper-background-color, #1a1a1a)');
       const preview = window.__wallpaperAssets?.getStartupPreview(active?.id);
       if (preview) html.style.setProperty('--startup-wallpaper', `url("${preview}")`);
-      const overlayStrength = Number(settings.overlayStrength ?? 25);
-      if (Number.isFinite(overlayStrength)) {
-        html.style.setProperty('--startup-overlay-strength', overlayStrength / 100);
-      }
+      const rawOverlay = Number(settings.overlayStrength ?? 25);
+      const overlayStrength = Number.isFinite(rawOverlay) ? Math.min(100, Math.max(0, rawOverlay)) : 25;
+      html.style.setProperty('--startup-overlay-strength', overlayStrength / 100);
       const brightness = active?.brightness;
-      const lightSurface = isLightWallpaperSurface(brightness, brightness * (1 - overlayStrength / 100));
+      const effective = Number.isFinite(brightness) ? brightness * (1 - overlayStrength / 100) : 0;
+      const lightSurface = Number.isFinite(brightness) && isLightWallpaperSurface(brightness, effective);
       const useDarkSurface = settings.wallpaperSurfaceMode === 'dark'
         || (settings.wallpaperSurfaceMode === 'auto' && settings.wallpaperReadability !== false && !lightSurface);
       if (useDarkSurface) html.dataset.startupWallpaperSurface = 'dark';
       html.style.setProperty('--startup-wallpaper-text-color', lightSurface && !useDarkSurface ? '#272016' : '#f3eddf');
-    } else if (html.dataset.colorScheme === 'light' && (!settings.bgMode || settings.bgMode === 'color')) {
-      const color = window.__willowColor?.constrainSolidBackground(settings.bgColor) || DEFAULT_BACKGROUND_COLOR;
-      html.dataset.startupBackground = 'color';
-      html.style.setProperty('--startup-background-color', color);
-      applySolidPalette(color);
     }
   }
 
@@ -143,10 +123,14 @@
   window.__theme = {
     get: getTheme,
     set: applyTheme,
-    defaultBackgroundColor: DEFAULT_BACKGROUND_COLOR,
+    resolveColorScheme,
+    syncPalette,
+    defaultLightPalette: DEFAULT_LIGHT_PALETTE,
+    defaultDarkPalette: DEFAULT_DARK_PALETTE,
+    lightPalettes: LIGHT_PALETTE_IDS,
+    darkPalettes: DARK_PALETTE_IDS,
     defaultRadius: DEFAULT_RADIUS,
     setSettingsButtonPosition,
-    applySolidPalette,
     isLightWallpaperSurface,
     finishStartupBackground,
   };
@@ -157,6 +141,21 @@
   mediaQuery.addEventListener('change', () => {
     if (getTheme() === 'auto') {
       html.setAttribute('data-color-scheme', resolveColorScheme('auto'));
+      syncPalette();
+    }
+  });
+
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea !== localStorage) return;
+    if (event.key === STORAGE_KEY || event.key === null) {
+      syncThemeAttributes(getTheme());
+      syncPalette();
+    }
+  });
+
+  window.__willowPreferences?.subscribe((field) => {
+    if (!field || field === 'lightPalette' || field === 'darkPalette' || field === 'bgColor') {
+      syncPalette();
     }
   });
 })();

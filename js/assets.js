@@ -8,6 +8,7 @@
   const STARTUP_LIBRARY_KEY = 'wallpaper-startup-library';
   const STARTUP_PREVIEW_KEY = 'wallpaper-startup-preview';
   const PREVIEW_SIZE = 192;
+  const THUMBNAIL_CACHE_LIMIT = 120;
   const ROTATION_INTERVALS = {
     off: 0,
     '30m': 30 * 60 * 1000,
@@ -20,6 +21,29 @@
   const libraryUpdates = typeof BroadcastChannel === 'function' ? new BroadcastChannel(DB_NAME) : null;
   const libraryListeners = new Set();
   const pendingThumbnails = new Map();
+  const thumbnailCache = new Map();
+
+  function isSafeImageDataUrl(value) {
+    return typeof value === 'string'
+      && /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml);base64,[a-z0-9+/=\s]+$/i.test(value.trim());
+  }
+
+  function getCachedThumbnail(id) {
+    if (!id || !thumbnailCache.has(id)) return '';
+    const data = thumbnailCache.get(id);
+    thumbnailCache.delete(id);
+    thumbnailCache.set(id, data);
+    return data;
+  }
+
+  function setCachedThumbnail(id, data) {
+    if (!id || !isSafeImageDataUrl(data)) return;
+    if (thumbnailCache.has(id)) thumbnailCache.delete(id);
+    thumbnailCache.set(id, data);
+    while (thumbnailCache.size > THUMBNAIL_CACHE_LIMIT) {
+      thumbnailCache.delete(thumbnailCache.keys().next().value);
+    }
+  }
 
   function notifyLibrary() {
     libraryListeners.forEach((listener) => listener());
@@ -48,7 +72,7 @@
 
   function getStartupPreview(id) {
     const preview = readCache(STARTUP_PREVIEW_KEY);
-    return id && preview?.id === id && /^data:image\/(?:webp|png);base64,[a-z0-9+/]+={0,2}$/i.test(preview.data)
+    return id && preview?.id === id && isSafeImageDataUrl(preview.data)
       ? preview.data
       : '';
   }
@@ -313,7 +337,10 @@
         }
         return { changed: true, added: saved.id };
       });
-      if (!result.missing) return result;
+      if (!result.missing) {
+        if (result.added && thumbnail) setCachedThumbnail(result.added, thumbnail);
+        return result;
+      }
       for (const item of result.missing) {
         const saved = await get(item.id);
         hashes.set(item.id, await imageHash(saved?.data).catch(() => null));
@@ -321,9 +348,9 @@
     }
   }
 
-  function removeWallpapers(ids) {
+  async function removeWallpapers(ids) {
     const requested = new Set(ids);
-    return changeLibrary([WALLPAPERS, THUMBNAILS], async (state, tx) => {
+    const result = await changeLibrary([WALLPAPERS, THUMBNAILS], async (state, tx) => {
       const removed = state.wallpapers.filter(({ id }) => requested.has(id));
       if (!removed.length) return { changed: false, deletedCount: 0 };
       const activeIndex = state.wallpapers.findIndex(({ id }) => id === state.activeWallpaperId);
@@ -340,6 +367,10 @@
       if (!state.wallpapers.length) state.lastWallpaperRotationAt = Date.now();
       return { changed: true, deletedCount: removed.length };
     });
+    if (result.changed) {
+      requested.forEach((id) => thumbnailCache.delete(id));
+    }
+    return result;
   }
 
   function setMode(mode) {
@@ -427,8 +458,18 @@
   }
 
   function getThumbnail(id) {
+    const cached = getCachedThumbnail(id);
+    if (cached) return Promise.resolve(cached);
     if (!pendingThumbnails.has(id)) {
-      pendingThumbnails.set(id, loadThumbnail(id).finally(() => pendingThumbnails.delete(id)));
+      pendingThumbnails.set(
+        id,
+        loadThumbnail(id)
+          .then((data) => {
+            if (data) setCachedThumbnail(id, data);
+            return data;
+          })
+          .finally(() => pendingThumbnails.delete(id)),
+      );
     }
     return pendingThumbnails.get(id);
   }
@@ -439,6 +480,8 @@
     subscribe(listener) {
       libraryListeners.add(listener);
     },
+    isSafeImageDataUrl,
+    getCachedThumbnail,
     readStartupLibrary,
     getStartupPreview,
     saveStartupPreview,

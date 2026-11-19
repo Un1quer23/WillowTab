@@ -234,7 +234,24 @@ function assertVariantSemantics(manifests) {
       fail(`${target.name} has an incorrect runtime variant`);
     }
   }
-  for (const file of ['assets.js', 'preferences.js', 'search.js', 'settings.js', 'theme.js', 'wallpaper-color.js', 'wallpaper-policy.js']) {
+  const sharedJsFiles = [
+    'assets.js',
+    'color.js',
+    'main.js',
+    'modules/clock.js',
+    'modules/modal.js',
+    'modules/search.js',
+    'modules/settings-panel.js',
+    'modules/theme-picker.js',
+    'modules/toast.js',
+    'modules/wallpaper-gallery.js',
+    'modules/wallpaper-view.js',
+    'preferences.js',
+    'theme.js',
+    'wallpaper-color.js',
+    'wallpaper-policy.js',
+  ];
+  for (const file of sharedJsFiles) {
     const genericFile = fs.readFileSync(path.join(generic.target.cwd, 'js', file));
     const chromeFile = fs.readFileSync(path.join(chrome.target.cwd, 'js', file));
     if (!genericFile.equals(chromeFile)) fail(`generic and Chrome Store ${file} differ`);

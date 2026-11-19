@@ -3,9 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>WillowTab 隐私政策</title>
 <style>
-  body { font-family: system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif; max-width: 720px; margin: 48px auto; padding: 0 24px; line-height: 1.8; color: #333; }
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif; max-width: 720px; margin: 48px auto; padding: 0 24px; line-height: 1.8; color: #333; background: #fff; }
   h1 { font-size: 26px; border-bottom: 2px solid #1a73e8; padding-bottom: 10px; }
   h2 { font-size: 18px; margin-top: 36px; }
   h3 { font-size: 15px; margin-top: 20px; color: #555; }
@@ -14,6 +16,14 @@
   a { color: #1a73e8; }
   .update-date { color: #666; font-size: 14px; }
   .update-date time { white-space: nowrap; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #141311; color: #d8d3c8; }
+    h1 { border-bottom-color: #e49c5a; }
+    h2 { color: #e8e3d9; }
+    h3 { color: #b8b3a8; }
+    a { color: #e49c5a; }
+    .update-date { color: #9b978e; }
+  }
 </style>
 </head>
 <body>
