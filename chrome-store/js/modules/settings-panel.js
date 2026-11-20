@@ -33,8 +33,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     bgMode: 'color',
     lightPalette: themeApi?.defaultLightPalette || 'sky-aero',
     darkPalette: themeApi?.defaultDarkPalette || 'midnight-aero',
-    themeAtmosphere: themeApi?.defaultThemeAtmosphere || 'glow',
-    glassStyle: themeApi?.defaultGlassStyle || 'balanced',
+    searchGlassStyle: themeApi?.defaultSearchGlassStyle || 'crystal',
     wallpapers: [],
     activeWallpaperId: '',
     font: 'system',
@@ -139,14 +138,10 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     } else if (themeApi?.darkPalettes && !themeApi.darkPalettes.includes(settings.darkPalette)) {
       settings.darkPalette = themeApi.defaultDarkPalette;
     }
-    if (themeApi?.themeAtmospheres && !themeApi.themeAtmospheres.includes(settings.themeAtmosphere)) {
-      settings.themeAtmosphere = themeApi.defaultThemeAtmosphere;
+    if (themeApi?.searchGlassStyles && !themeApi.searchGlassStyles.includes(settings.searchGlassStyle)) {
+      settings.searchGlassStyle = themeApi.defaultSearchGlassStyle;
     }
-    if (themeApi?.glassStyles && !themeApi.glassStyles.includes(settings.glassStyle)) {
-      settings.glassStyle = themeApi.defaultGlassStyle;
-    }
-    themeApi?.setThemeAtmosphere?.(settings.themeAtmosphere);
-    themeApi?.setGlassStyle?.(settings.glassStyle);
+    themeApi?.setSearchGlassStyle?.(settings.searchGlassStyle);
     if (!hasExplicitSubtitleMode) {
       if (savedPreferences.showGreeting === false) {
         settings.clockSubtitleMode = 'none';
@@ -361,11 +356,8 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
         wallpaperView.applyBackground();
       }
     },
-    themeAtmosphere() {
-      themeApi?.setThemeAtmosphere?.(settings.themeAtmosphere);
-    },
-    glassStyle() {
-      themeApi?.setGlassStyle?.(settings.glassStyle);
+    searchGlassStyle() {
+      themeApi?.setSearchGlassStyle?.(settings.searchGlassStyle);
     },
     font: applyFont,
     radius: applyRadius,
@@ -472,8 +464,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
 
   function applyAll() {
     gallery.reconcileState();
-    themeApi?.setThemeAtmosphere?.(settings.themeAtmosphere);
-    themeApi?.setGlassStyle?.(settings.glassStyle);
+    themeApi?.setSearchGlassStyle?.(settings.searchGlassStyle);
     wallpaperView.applyBackground();
     applyFont();
     applyRadius();

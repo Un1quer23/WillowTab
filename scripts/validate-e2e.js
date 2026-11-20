@@ -154,16 +154,17 @@ function compositeOver(fg, bg) {
   };
 }
 
-function contrastRatio(fg, bg) {
-  const lum = ({ r, g, b }) => {
-    const ch = (v) => {
-      const s = v / 255;
-      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    };
-    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+function relativeLuminance({ r, g, b }) {
+  const ch = (v) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   };
-  const l1 = lum(fg);
-  const l2 = lum(bg);
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+}
+
+function contrastRatio(fg, bg) {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
@@ -338,20 +339,41 @@ async function main() {
 
     await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
 
-    // Default Aero palette, atmosphere, glass & unified settings entry (no footer #settings-btn)
+    // Default Aero palette, search glass style, icon symmetry & unified settings entry (no footer #settings-btn)
     const defaultsState = await page.evaluate(() => ({
       scheme: document.documentElement.dataset.colorScheme,
       palette: document.documentElement.dataset.palette,
-      atmosphere: document.documentElement.dataset.themeAtmosphere,
-      glassStyle: document.documentElement.dataset.glassStyle,
+      searchGlass: document.documentElement.dataset.searchGlass,
+      hasAtmosphere: document.getElementById('theme-atmosphere-options') !== null,
+      hasLegacyGlass: document.getElementById('glass-style-options') !== null,
       hasLegacyBtn: document.getElementById('settings-btn') !== null,
       fontUiIsolated: getComputedStyle(document.getElementById('engine-dropdown')).fontFamily !== '',
     }));
     assert.strictEqual(defaultsState.scheme, 'light');
     assert.strictEqual(defaultsState.palette, 'sky-aero');
-    assert.strictEqual(defaultsState.atmosphere, 'glow');
-    assert.strictEqual(defaultsState.glassStyle, 'balanced');
+    assert.strictEqual(defaultsState.searchGlass, 'crystal');
+    assert.strictEqual(defaultsState.hasAtmosphere, false, '#theme-atmosphere-options must be removed');
+    assert.strictEqual(defaultsState.hasLegacyGlass, false, '#glass-style-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyBtn, false, 'Legacy bottom #settings-btn must be removed');
+
+    const iconGeometry = await page.evaluate(() => {
+      const engineSvg = document.querySelector('#engine-toggle svg').getBoundingClientRect();
+      const submitSvg = document.querySelector('#search-submit svg').getBoundingClientRect();
+      return {
+        engineW: engineSvg.width,
+        engineH: engineSvg.height,
+        submitW: submitSvg.width,
+        submitH: submitSvg.height,
+      };
+    });
+    for (const dim of [iconGeometry.engineW, iconGeometry.engineH, iconGeometry.submitW, iconGeometry.submitH]) {
+      assert(Math.abs(dim - 20) <= 0.5, `Expected 20px symmetric search SVG icon, got ${JSON.stringify(iconGeometry)}`);
+    }
+    assert(
+      Math.abs(iconGeometry.engineW - iconGeometry.submitW) <= 0.5
+      && Math.abs(iconGeometry.engineH - iconGeometry.submitH) <= 0.5,
+      `Engine and submit icons must share identical dimensions, got ${JSON.stringify(iconGeometry)}`,
+    );
 
     // Alt + , shortcut opens centered settings from focused search input and Escape restores focus
     await page.keyboard.press('Alt+,');
@@ -360,7 +382,7 @@ async function main() {
     await page.waitForTimeout(260);
     assert.strictEqual(await page.evaluate(() => document.activeElement?.id), 'search-input');
 
-    // Open settings via #engine-toggle -> #engine-dropdown and test all 6 light + 4 dark Aero palettes, atmosphere & glass
+    // Open settings via #engine-toggle -> #engine-dropdown and test all 6 light + 4 dark palettes & search glass styles
     await openSettings(page);
 
     const lightSwatches = await page.locator('#color-presets .color-swatch').evaluateAll((els) => els.map((el) => el.dataset.palette));
@@ -371,16 +393,22 @@ async function main() {
     }
 
     await page.click('#color-presets .color-swatch[data-palette="sky-aero"]');
-    for (const atm of ['aurora', 'glow', 'minimal']) {
-      await page.click(`#theme-atmosphere-options [data-atmosphere="${atm}"]`);
-      assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.themeAtmosphere), atm);
+    const baselinePanelStyle = await page.evaluate(() => {
+      const panel = document.getElementById('settings-panel');
+      const cs = getComputedStyle(panel);
+      return { backgroundColor: cs.backgroundColor, borderTopColor: cs.borderTopColor };
+    });
+    for (const style of ['crystal', 'classic', 'minimal']) {
+      await page.click(`#search-glass-options [data-search-glass="${style}"]`);
+      assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.searchGlass), style);
+      const panelAfter = await page.evaluate(() => {
+        const panel = document.getElementById('settings-panel');
+        const cs = getComputedStyle(panel);
+        return { backgroundColor: cs.backgroundColor, borderTopColor: cs.borderTopColor };
+      });
+      assert.deepStrictEqual(panelAfter, baselinePanelStyle, `Settings panel style must stay invariant across searchGlassStyle=${style}`);
     }
-    for (const glass of ['classic', 'balanced', 'light']) {
-      await page.click(`#glass-style-options [data-glass-style="${glass}"]`);
-      assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.glassStyle), glass);
-    }
-    await page.click('#theme-atmosphere-options [data-atmosphere="aurora"]');
-    await page.click('#glass-style-options [data-glass-style="classic"]');
+    await page.click('#search-glass-options [data-search-glass="crystal"]');
     await page.waitForTimeout(160);
     await maybeScreenshot(page, 'aero-light-settings.png');
     await page.click('#settings-close');
@@ -401,16 +429,14 @@ async function main() {
     await maybeScreenshot(page, 'aero-dark-settings.png');
 
     await page.click('#color-presets .color-swatch[data-palette="twilight-iris"]');
-    await page.click('#theme-atmosphere-options [data-atmosphere="minimal"]');
-    await page.click('#glass-style-options [data-glass-style="light"]');
+    await page.click('#search-glass-options [data-search-glass="classic"]');
 
     // Flush debounced save and reload to check persistence
     await page.waitForTimeout(250);
     await page.reload({ waitUntil: 'networkidle' });
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.colorScheme), 'dark');
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'twilight-iris');
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.themeAtmosphere), 'minimal');
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.glassStyle), 'light');
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.searchGlass), 'classic');
 
     // Phase 2: Clock styles (6), 12h + seconds live tick, Escape restore, reload persistence
     await openSettings(page);
@@ -595,7 +621,7 @@ async function main() {
     const engineNode = axTree.nodes.find((node) => node.role?.value === 'button' && node.name?.value?.includes('Google'));
     assert(engineNode, 'CDP AXTree must expose current engine name on #engine-toggle');
 
-    // Legacy migration test (#5577AA -> morning-pearl with Toast; reload -> no Toast; #E7E1D3 -> silent morning-pearl; sage -> silent meadow-breeze)
+    // Legacy migration test (#5577AA -> sky-aero with Toast; reload -> no Toast; #E7E1D3 -> silent morning-pearl; sage -> silent meadow-breeze)
     await page.evaluate(() => {
       localStorage.setItem('theme', 'light');
       localStorage.removeItem('newtab-setting:lightPalette');
@@ -603,7 +629,7 @@ async function main() {
     });
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(100);
-    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'morning-pearl');
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'sky-aero');
     assert.strictEqual(
       await page.evaluate(() => document.getElementById('toast-region').classList.contains('visible')),
       true,
@@ -742,8 +768,8 @@ async function main() {
       const card = document.querySelector('#clock-stage .clock-flip-card');
       return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
     });
-    assert.strictEqual(lightWallFlip.bg, 'rgba(242, 250, 255, 0.94)');
-    assert.strictEqual(lightWallFlip.fg, 'rgb(15, 34, 52)');
+    assert.strictEqual(lightWallFlip.bg, 'rgba(244, 249, 255, 0.72)');
+    assert.strictEqual(lightWallFlip.fg, 'rgb(19, 35, 54)');
 
     await page.click('#wallpaper-surface-mode-options [data-surface-mode="dark"]');
     await page.waitForTimeout(250);
@@ -751,8 +777,8 @@ async function main() {
       const card = document.querySelector('#clock-stage .clock-flip-card');
       return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
     });
-    assert.strictEqual(darkWallFlip.bg, 'rgba(14, 28, 44, 0.94)');
-    assert.strictEqual(darkWallFlip.fg, 'rgb(242, 248, 255)');
+    assert.strictEqual(darkWallFlip.bg, 'rgba(16, 28, 44, 0.68)');
+    assert.strictEqual(darkWallFlip.fg, 'rgb(244, 248, 252)');
 
     await page.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
     await page.evaluate(() => window.__willowPreferences.write('clockStyle', 'mono'));
@@ -1279,8 +1305,112 @@ async function main() {
     assert.strictEqual(upgradedInfo.wallpaperSource, 'local');
     await upgradeContext.close();
 
+    // 9. Blue-sky wallpaper hover/focus polarity lock & 3 search glass styles comparison
+    const skyContext = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });
+    const skyPage = await skyContext.newPage();
+    skyPage.on('pageerror', (err) => errors.push(`blue-sky pageerror: ${err.message}`));
+    skyPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`blue-sky console.error: ${msg.text()}`);
+    });
+    await skyPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+
+    const blueSkyPng = encodePng(960, 600, (x, y, w, h) => {
+      const t = y / h;
+      const baseR = Math.round(42 + 44 * t);
+      const baseG = Math.round(92 + 52 * t);
+      const baseB = Math.round(162 + 48 * t);
+      const inOuterMargin = x < w * 0.24 || x > w * 0.76 || y < h * 0.22;
+      const onBar = inOuterMargin && Math.abs(((x * 0.62 + y * 0.78) % 180) - 90) < 6;
+      return onBar ? [216, 224, 232, 255] : [baseR, baseG, baseB, 255];
+    });
+
+    await openSettings(skyPage);
+    await skyPage.click('#mode-toggle [data-mode="wallpaper"]');
+    await skyPage.click('#settings-tab-wallpaper');
+    await skyPage.setInputFiles('#wallpaper-photo-input', {
+      name: 'blue-sky.png',
+      mimeType: 'image/png',
+      buffer: blueSkyPng,
+    });
+    await skyPage.waitForSelector('.wallpaper-thumb[data-id]');
+    await skyPage.locator('.wallpaper-thumb[data-id]').first().locator('.wallpaper-thumb-main').click();
+    await skyPage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
+
+    await skyPage.click('#wallpaper-preferences-tab');
+    await skyPage.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
+    await skyPage.locator('#overlay-slider').fill('15');
+    await skyPage.locator('#overlay-slider').dispatchEvent('input');
+    await skyPage.locator('#overlay-slider').dispatchEvent('change');
+    await skyPage.evaluate(() => window.__willowPreferences.write('clockStyle', 'flip'));
+    await skyPage.click('#settings-close');
+    await skyPage.waitForTimeout(260);
+
+    await skyPage.waitForFunction(
+      () => Boolean(document.documentElement.style.getPropertyValue('--wallpaper-engine-color').trim()),
+    );
+    await skyPage.waitForTimeout(160);
+
+    const assertBrightControl = async (selector, label) => {
+      const state = await skyPage.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        return {
+          color: getComputedStyle(el).color,
+          focusVisible: el.matches(':focus-visible'),
+        };
+      }, selector);
+      const rgb = parseRgb(state.color);
+      assert(rgb, `Unable to parse ${label} color: ${state.color}`);
+      const lum = relativeLuminance(rgb);
+      assert(lum > 0.65, `${label} must remain bright on blue-sky wallpaper, got ${state.color} (L=${lum.toFixed(3)})`);
+      return state;
+    };
+
+    await assertBrightControl('#engine-toggle', 'blue-sky normal #engine-toggle');
+    await assertBrightControl('#search-submit', 'blue-sky normal #search-submit');
+
+    await skyPage.locator('#engine-toggle').hover();
+    await skyPage.waitForTimeout(160);
+    await assertBrightControl('#engine-toggle', 'blue-sky hover #engine-toggle');
+
+    await skyPage.locator('#search-submit').hover();
+    await skyPage.waitForTimeout(160);
+    await assertBrightControl('#search-submit', 'blue-sky hover #search-submit');
+    await skyPage.mouse.move(10, 10);
+
+    await skyPage.click('#search-input');
+    await skyPage.keyboard.press('Shift+Tab');
+    await skyPage.waitForTimeout(120);
+    const engineFocus = await assertBrightControl('#engine-toggle', 'blue-sky focus-visible #engine-toggle');
+    assert.strictEqual(engineFocus.focusVisible, true, '#engine-toggle must match :focus-visible after Shift+Tab');
+    await skyPage.locator('#engine-toggle').hover();
+    await skyPage.waitForTimeout(140);
+    await assertBrightControl('#engine-toggle', 'blue-sky focus-visible+hover #engine-toggle');
+    await skyPage.mouse.move(10, 10);
+
+    await skyPage.click('#search-input');
+    await skyPage.keyboard.press('Tab');
+    await skyPage.waitForTimeout(120);
+    const submitFocus = await assertBrightControl('#search-submit', 'blue-sky focus-visible #search-submit');
+    assert.strictEqual(submitFocus.focusVisible, true, '#search-submit must match :focus-visible after Tab');
+    await skyPage.locator('#search-submit').hover();
+    await skyPage.waitForTimeout(140);
+    await assertBrightControl('#search-submit', 'blue-sky focus-visible+hover #search-submit');
+    await skyPage.mouse.move(10, 10);
+    await skyPage.evaluate(() => document.activeElement?.blur?.());
+
+    for (const style of ['crystal', 'classic', 'minimal']) {
+      await skyPage.evaluate((value) => window.__willowPreferences.write('searchGlassStyle', value), style);
+      await skyPage.waitForFunction(
+        (expected) => document.documentElement.dataset.searchGlass === expected,
+        style,
+      );
+      await skyPage.waitForTimeout(240);
+      await maybeScreenshot(skyPage, `vista-search-${style}.png`);
+    }
+    await skyContext.close();
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, narrow EN, short 480p, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, narrow EN, short 480p, and dark privacy-policy.');
   } finally {
     await browser.close().catch(() => {});
     server.close();

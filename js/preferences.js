@@ -2,7 +2,7 @@
   const LEGACY_KEY = 'newtab-settings';
   const FIELD_PREFIX = 'newtab-setting:';
   const FIELDS = [
-    'bgColor', 'lightPalette', 'darkPalette', 'themeAtmosphere', 'glassStyle',
+    'bgColor', 'lightPalette', 'darkPalette', 'searchGlassStyle',
     'font', 'radius', 'overlayStrength', 'shadowStrength', 'tabTitle', 'showGreeting',
     'clockStyle', 'clockFormat', 'showSeconds', 'clockSubtitleMode', 'clockSubtitleText',
     'searchMottoMode', 'searchMottoText',

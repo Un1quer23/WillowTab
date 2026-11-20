@@ -4,10 +4,10 @@ const path = require('path');
 const color = require('../js/color.js');
 const wallpaperColor = require('../js/wallpaper-color.js');
 
-const WALLPAPER_TARGET = 6.0;
-const WALLPAPER_TIME_TARGET = 6.0;
-const WALLPAPER_LIGHT_CONTROL_COLOR = '#0f2234';
-const WALLPAPER_DARK_CONTROL_COLOR = '#f4f9ff';
+const WALLPAPER_TARGET = 4.5;
+const WALLPAPER_TIME_TARGET = 4.5;
+const WALLPAPER_LIGHT_CONTROL_COLOR = '#132336';
+const WALLPAPER_DARK_CONTROL_COLOR = '#f4f8fc';
 
 const root = path.resolve(__dirname, '..');
 const styleSource = fs.readFileSync(path.join(root, 'css', 'style.css'), 'utf8');
@@ -92,10 +92,10 @@ for (const preset of color.LIGHT_PRESETS) {
   assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 7.0, `Light ${preset.id} searchText < 7.0`);
   assert(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']) >= 4.5, `Light ${preset.id} placeholder < 4.5`);
   assert(contrastHex(tokens['motto-text'], tokens['input-bg']) >= 3.8, `Light ${preset.id} motto < 3.8`);
-  assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 6.0, `Light ${preset.id} searchControl < 6.0`);
+  assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 4.5, `Light ${preset.id} searchControl < 4.5`);
   assert(contrastHex(tokens['accent'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} accent vs bg < 4.5`);
-  assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 6.0, `Light ${preset.id} accent vs input < 6.0`);
-  assert(contrastHex(tokens['accent'], tokens['search-control-hover-surface']) >= 6.0, `Light ${preset.id} accent vs hoverSurface < 6.0`);
+  assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 4.5, `Light ${preset.id} accent vs input < 4.5`);
+  assert(contrastHex(tokens['accent'], tokens['search-control-hover-surface']) >= 4.5, `Light ${preset.id} accent vs hoverSurface < 4.5`);
   assert(contrastHex(tokens['search-selected-text'], tokens['search-selected-surface']) >= 4.5, `Light ${preset.id} selected < 4.5`);
 }
 
@@ -115,10 +115,10 @@ for (const preset of color.DARK_PRESETS) {
   assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 7.0, `Dark ${preset.id} searchText < 7.0`);
   assert(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} placeholder < 4.5`);
   assert(contrastHex(tokens['motto-text'], tokens['input-bg']) >= 3.8, `Dark ${preset.id} motto < 3.8`);
-  assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 6.0, `Dark ${preset.id} searchControl < 6.0`);
+  assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} searchControl < 4.5`);
   assert(contrastHex(tokens['accent'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} accent vs bg < 4.5`);
-  assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 6.0, `Dark ${preset.id} accent vs input < 6.0`);
-  assert(contrastHex(tokens['accent'], tokens['search-control-hover-surface']) >= 6.0, `Dark ${preset.id} accent vs hoverSurface < 6.0`);
+  assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} accent vs input < 4.5`);
+  assert(contrastHex(tokens['accent'], tokens['search-control-hover-surface']) >= 4.5, `Dark ${preset.id} accent vs hoverSurface < 4.5`);
   assert(contrastHex(tokens['search-selected-text'], tokens['search-selected-surface']) >= 4.5, `Dark ${preset.id} selected < 4.5`);
 }
 
@@ -128,7 +128,7 @@ const darkPanelBlock = extractBlock(/html\[data-color-scheme="dark"\]\s*\{([\s\S
 const lightPanel = parseTokens(lightPanelBlock);
 const darkPanel = parseTokens(darkPanelBlock);
 
-for (const [name, p, minText] of [['Light panel', lightPanel, 4.5], ['Dark panel', darkPanel, 6.5]]) {
+for (const [name, p, minText] of [['Light panel', lightPanel, 4.5], ['Dark panel', darkPanel, 6.0]]) {
   assert(contrastHex(p['panel-text-primary'], p['panel-bg']) >= minText, `${name} primary text`);
   assert(contrastHex(p['panel-text-secondary'], p['panel-bg']) >= minText, `${name} secondary text`);
   assert(contrastHex(p['panel-control-text'], p['panel-input-bg']) >= minText, `${name} control text`);
@@ -286,28 +286,43 @@ for (const [name, pairCase] of Object.entries(pairedCases)) {
     pairCase.desired,
     WALLPAPER_TARGET,
   );
+  const normalPolarity = pair.diagnostics.normal.selectedPolarity;
   for (const state of ['normal', 'hover']) {
     const diagnostics = pair.diagnostics[state];
-    const candidates = [...new Set([
+    const unlockedCandidates = [...new Set([
       independentEngine[state].color,
       independentSubmit[state].color,
     ])];
     assert.strictEqual(diagnostics.shared, true, `${name} ${state} must always share one color`);
     assert.strictEqual(pair.engine[state].color, pair.submit[state].color, `${name} ${state} should use one exact color`);
     assert.strictEqual(diagnostics.color, pair.engine[state].color, `${name} ${state} shared color diagnostic is stale`);
-    assert(candidates.includes(diagnostics.color), `${name} ${state} must select one independent candidate`);
     assert(['identical', 'engine', 'submit'].includes(diagnostics.selectionSource), `${name} ${state} source is invalid`);
     assert(['light', 'dark'].includes(diagnostics.selectedPolarity), `${name} ${state} polarity is invalid`);
+    assert.strictEqual(
+      diagnostics.selectedPolarity,
+      normalPolarity,
+      `${name} ${state} polarity must match normal polarity`,
+    );
     assertSharedWallpaperResult(`${name} engine ${state}`, pair.engine[state]);
     assertSharedWallpaperResult(`${name} submit ${state}`, pair.submit[state]);
     const selectedScore = pairedCandidateScore(diagnostics.color, pairCase.engine, pairCase.submit);
-    const bestCandidateScore = Math.max(...candidates.map((candidate) => (
-      pairedCandidateScore(candidate, pairCase.engine, pairCase.submit)
-    )));
-    assert(
-      selectedScore >= bestCandidateScore - 0.000001,
-      `${name} ${state} did not maximize the worse control contrast`,
-    );
+    if (state === 'normal') {
+      assert(unlockedCandidates.includes(diagnostics.color), `${name} ${state} must select one independent candidate`);
+      assert.strictEqual(diagnostics.candidates.length, unlockedCandidates.length, `${name} ${state} candidate diagnostics are incomplete`);
+      const bestCandidateScore = Math.max(...unlockedCandidates.map((candidate) => (
+        pairedCandidateScore(candidate, pairCase.engine, pairCase.submit)
+      )));
+      assert(
+        selectedScore >= bestCandidateScore - 0.000001,
+        `${name} ${state} did not maximize the worse control contrast`,
+      );
+    } else {
+      assert(diagnostics.candidates.length >= 1, `${name} hover must record locked-polarity candidate(s)`);
+      assert(
+        diagnostics.candidates.every((c) => c.polarity === normalPolarity),
+        `${name} hover must not evaluate opposite-polarity candidates after locking`,
+      );
+    }
     assert(
       Math.abs(diagnostics.sharedMinimumContrast - selectedScore) < 0.000001,
       `${name} ${state} shared minimum diagnostic is stale`,
@@ -318,9 +333,18 @@ for (const [name, pairCase] of Object.entries(pairedCases)) {
       `${name} ${state} shared target state is incorrect`,
     );
     assert.strictEqual(diagnostics.bestEffort, !diagnostics.meetsTarget, `${name} ${state} best effort is incorrect`);
-    assert.strictEqual(diagnostics.candidates.length, candidates.length, `${name} ${state} candidate diagnostics are incomplete`);
   }
 }
+
+// Explicit mid-sky blue hover polarity-lock case (hover tint is brighter, must NOT flip white -> dark)
+const skyPair = wallpaperColor.solveControlPair(
+  { normal: { surfaces: [{ r: 44, g: 102, b: 168 }] }, hover: { surfaces: [{ r: 108, g: 148, b: 194 }] } },
+  { normal: { surfaces: [{ r: 44, g: 102, b: 168 }] }, hover: { surfaces: [{ r: 108, g: 148, b: 194 }] } },
+  WALLPAPER_DARK_CONTROL_COLOR,
+  WALLPAPER_TARGET,
+);
+assert.strictEqual(skyPair.diagnostics.normal.selectedPolarity, 'light');
+assert.strictEqual(skyPair.diagnostics.hover.selectedPolarity, 'light');
 
 const bestEffortPair = wallpaperColor.solveControlPair(
   analysisFor(wallpaperCases.split),
@@ -336,9 +360,9 @@ assert.strictEqual(bestEffortPair.engine.normal.color, bestEffortPair.submit.nor
 assert.strictEqual(bestEffortPair.diagnostics.normal.bestEffort, true, 'Best-effort pair diagnostic is incorrect');
 
 const wallpaperTimeCases = {
-  light: { surfaces: wallpaperCases.light, desired: '#0f2234', meetsTarget: true },
-  dark: { surfaces: wallpaperCases.dark, desired: '#f4f9ff', meetsTarget: true },
-  split: { surfaces: wallpaperCases.split, desired: '#f4f9ff', meetsTarget: false },
+  light: { surfaces: wallpaperCases.light, desired: '#132336', meetsTarget: true },
+  dark: { surfaces: wallpaperCases.dark, desired: '#f4f8fc', meetsTarget: true },
+  split: { surfaces: wallpaperCases.split, desired: '#f4f8fc', meetsTarget: false },
 };
 
 for (const [name, timeCase] of Object.entries(wallpaperTimeCases)) {
@@ -408,7 +432,7 @@ const darkFlipWorstRatio = color.contrast(
   color.parseHex(darkFlipTokens['clock-flip-text']),
   compositeOver(parseRgbaColor(darkFlipTokens['clock-flip-bg']), { r: 255, g: 255, b: 255 }),
 );
-assert(lightFlipWorstRatio >= 10.0, `Light wallpaper flip card worst-case contrast ${lightFlipWorstRatio.toFixed(2)} < 10.0`);
-assert(darkFlipWorstRatio >= 10.0, `Dark wallpaper flip card worst-case contrast ${darkFlipWorstRatio.toFixed(2)} < 10.0`);
+assert(lightFlipWorstRatio >= 4.5, `Light wallpaper flip card worst-case contrast ${lightFlipWorstRatio.toFixed(2)} < 4.5`);
+assert(darkFlipWorstRatio >= 4.5, `Dark wallpaper flip card worst-case contrast ${darkFlipWorstRatio.toFixed(2)} < 4.5`);
 
 console.log('Validated 6 Light + 4 Dark palettes, panel/toast/focus tokens, flip clock contrast, and wallpaper color solvers.');

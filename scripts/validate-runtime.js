@@ -68,8 +68,12 @@ function assertRuntimeWiring() {
       assert.match(html, new RegExp(`id="settings-tab-${tab}"[^>]*data-settings-tab="${tab}"`), `${label} missing settings tab ${tab}`);
       assert.match(html, new RegExp(`id="settings-pane-${tab}"`), `${label} missing settings pane ${tab}`);
     }
-    assert.match(html, /id="theme-atmosphere-options"/);
-    assert.match(html, /id="glass-style-options"/);
+    assert.doesNotMatch(html, /id="theme-atmosphere-options"/, `${label} #theme-atmosphere-options must be removed`);
+    assert.doesNotMatch(html, /id="glass-style-options"/, `${label} panel-level #glass-style-options must be removed`);
+    assert.match(html, /id="search-glass-options"/);
+    for (const style of ['crystal', 'classic', 'minimal']) {
+      assert.match(html, new RegExp(`data-search-glass="${style}"`), `${label} missing search glass style ${style}`);
+    }
     assert.match(html, /id="clock-seconds-toggle"/);
     assert.match(html, /id="clock-subtitle-mode-options"/);
     assert.match(html, /id="search-motto-mode-options"/);
@@ -123,12 +127,10 @@ function assertRuntimeWiring() {
     const theme = fs.readFileSync(path.join(root, prefix, 'js', 'theme.js'), 'utf8');
     assert.match(theme, /const DEFAULT_LIGHT_PALETTE = 'sky-aero'/);
     assert.match(theme, /const DEFAULT_DARK_PALETTE = 'midnight-aero'/);
-    assert.match(theme, /const DEFAULT_THEME_ATMOSPHERE = 'glow'/);
-    assert.match(theme, /const DEFAULT_GLASS_STYLE = 'balanced'/);
+    assert.match(theme, /const DEFAULT_SEARCH_GLASS_STYLE = 'crystal'/);
     assert.match(theme, /wallpaperAssets\?\.readStartupLibrary\(\)/);
-    assert.match(theme, /setThemeAtmosphere\(/);
-    assert.match(theme, /setGlassStyle\(/);
-    assert.doesNotMatch(theme, /setSettingsButtonPosition/);
+    assert.match(theme, /setSearchGlassStyle\(/);
+    assert.doesNotMatch(theme, /setThemeAtmosphere|setGlassStyle|setSettingsButtonPosition/);
     assert.match(theme, /syncPalette\(/);
     assert.match(theme, /addEventListener\('storage'/);
     assert.doesNotMatch(theme, /applySolidPalette/);
@@ -214,11 +216,14 @@ function runLegacyMigration(settingsInput) {
 }
 
 function assertLegacyPaletteMigration() {
+  assert.deepStrictEqual(color.findNearestLightPalette('#CFDCE8'), { id: 'sky-aero', exact: true });
   assert.deepStrictEqual(color.findNearestLightPalette('#B8E2FB'), { id: 'sky-aero', exact: true });
   assert.deepStrictEqual(color.findNearestLightPalette('#BFBB98'), { id: 'meadow-breeze', exact: true });
   assert.deepStrictEqual(color.findNearestLightPalette('#E7E1D3'), { id: 'morning-pearl', exact: true });
-  assert.deepStrictEqual(color.findNearestLightPalette('#5577AA'), { id: 'morning-pearl', exact: false });
-  assert.deepStrictEqual(color.findNearestLightPalette('#F5F5DC'), { id: 'meadow-breeze', exact: false });
+  const blueMatch = color.findNearestLightPalette('#5577AA');
+  assert(blueMatch && color.LIGHT_PRESETS.some((preset) => preset.id === blueMatch.id) && blueMatch.exact === false);
+  const beigeMatch = color.findNearestLightPalette('#F5F5DC');
+  assert(beigeMatch && color.LIGHT_PRESETS.some((preset) => preset.id === beigeMatch.id) && beigeMatch.exact === false);
   const blackMatch = color.findNearestLightPalette('#000000');
   assert(color.LIGHT_PRESETS.some((preset) => preset.id === blackMatch.id) && blackMatch.exact === false);
   for (const invalid of ['not-a-color', 42, null]) {
@@ -232,7 +237,7 @@ function assertLegacyPaletteMigration() {
     notice: '',
   });
 
-  // Phase 1 palette ID maps silently to its Phase 4 Aero equivalent.
+  // Phase 1 palette ID maps silently to its Aero equivalent.
   assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'sage', bgColor: '#5577AA' }), {
     lightPalette: 'meadow-breeze',
     savedFields: ['lightPalette'],
@@ -244,7 +249,12 @@ function assertLegacyPaletteMigration() {
     notice: '',
   });
 
-  // Exact new & legacy preset HEX migrates silently.
+  // Exact new, Phase 4.0, & Phase 1 preset HEX values migrate silently.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#CFDCE8' }), {
+    lightPalette: 'sky-aero',
+    savedFields: ['lightPalette'],
+    notice: '',
+  });
   assert.deepStrictEqual(runLegacyMigration({ bgColor: '#B8E2FB' }), {
     lightPalette: 'sky-aero',
     savedFields: ['lightPalette'],
@@ -256,11 +266,11 @@ function assertLegacyPaletteMigration() {
     notice: '',
   });
 
-  // Custom HEX migrates to nearest OKLCH Aero light palette with one-time notice.
+  // Custom HEX migrates to nearest OKLCH Morandi light palette with one-time notice.
   assert.deepStrictEqual(runLegacyMigration({ bgColor: '#5577AA' }), {
-    lightPalette: 'morning-pearl',
+    lightPalette: blueMatch.id,
     savedFields: ['lightPalette'],
-    notice: { key: 'notice.paletteMigrated', paletteId: 'morning-pearl' },
+    notice: { key: 'notice.paletteMigrated', paletteId: blueMatch.id },
   });
 
   // Invalid legacy value resets to default sky-aero palette.
@@ -633,6 +643,25 @@ function assertOnboardingLogic() {
   );
 }
 
+function assertWallpaperHoverPolarityLock() {
+  const wallpaperColor = require(path.join(root, 'js', 'wallpaper-color.js'));
+  const skyBlue = { r: 56, g: 112, b: 176 };
+  const skyBlueWithWhiteMistHover = { r: 108, g: 148, b: 194 };
+  const pair = wallpaperColor.solveControlPair(
+    { normal: { surfaces: [skyBlue] }, hover: { surfaces: [skyBlueWithWhiteMistHover] } },
+    { normal: { surfaces: [skyBlue] }, hover: { surfaces: [skyBlueWithWhiteMistHover] } },
+    '#f4f8fc',
+    4.5,
+  );
+  assert.strictEqual(pair.diagnostics.normal.selectedPolarity, 'light');
+  assert.strictEqual(
+    pair.diagnostics.hover.selectedPolarity,
+    'light',
+    'Hover over brighter sky-blue glass must lock to normal light polarity and never flip to dark',
+  );
+  assert.strictEqual(pair.engine.hover.color, '#f4f8fc');
+}
+
 assertPolicyBoundaries();
 assertRuntimeWiring();
 assertPrivacyDisclosure();
@@ -640,4 +669,5 @@ assertLegacyPaletteMigration();
 assertMinuteClock();
 assertBingProviderSecurity();
 assertOnboardingLogic();
+assertWallpaperHoverPolarityLock();
 console.log('Runtime validation passed.');

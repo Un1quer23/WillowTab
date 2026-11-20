@@ -1,5 +1,5 @@
-const WALLPAPER_CONTROL_TARGET = 6.0;
-const WALLPAPER_TIME_TARGET = 6.0;
+const WALLPAPER_CONTROL_TARGET = 4.5;
+const WALLPAPER_TIME_TARGET = 4.5;
 
 export async function compressImage(dataUrl, maxEdge = 1920) {
   const wallpaperAssets = window.__wallpaperAssets;
@@ -287,7 +287,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const tone = Math.min(1, Math.max(0, surfaceBrightness)) * 255;
     const wallpaperSurface = { r: tone, g: tone, b: tone };
     const menuSurface = colorApi.mix(wallpaperSurface, menuSurfaceColor, menuSurfaceAlpha);
-    const selectedText = colorApi.parseHex(selectedTextColor) || colorApi.parseHex('#f4f9ff');
+    const selectedText = colorApi.parseHex(selectedTextColor) || colorApi.parseHex('#f4f8fc');
     const selectedSurface = colorApi.mix(menuSurface, selectedSurfaceColor, selectedSurfaceAlpha);
     const useDarkText = colorApi.relativeLuminance(selectedText) < colorApi.relativeLuminance(selectedSurface);
     const resolvedSelectedText = pickReadableColor(
@@ -359,7 +359,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     clearWallpaperAdaptiveVars();
     const effective = brightness * (1 - settings.overlayStrength / 100);
     const lightSurface = brightness >= 0.62 || effective >= 0.52;
-    root.style.setProperty('--wallpaper-time-color', lightSurface ? '#0f2234' : '#f4f9ff');
+    root.style.setProperty('--wallpaper-time-color', lightSurface ? '#132336' : '#f4f8fc');
     const surfaceMode = settings.wallpaperSurfaceMode || 'light';
     const surfaceBrightness = surfaceAnalysis ? surfaceAnalysis.brightness : brightness;
     const surfaceEffective = surfaceBrightness * (1 - settings.overlayStrength / 100);
@@ -372,21 +372,21 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     if (settings.wallpaperReadability) {
       if (lightSurface) {
         const brightnessReference = Math.max(effective, brightness * 0.82);
-        const protection = Math.min(0.48, Math.max(0.18, 0.12 + (brightnessReference - 0.58) * 0.7 + protectionBoost));
-        root.style.setProperty('--wallpaper-time-color', '#0f2234');
-        root.style.setProperty('--wallpaper-greeting-color', '#294761');
+        const protection = Math.min(0.46, Math.max(0.16, 0.1 + (brightnessReference - 0.58) * 0.65 + protectionBoost));
+        root.style.setProperty('--wallpaper-time-color', '#132336');
+        root.style.setProperty('--wallpaper-greeting-color', '#2c4866');
         root.style.setProperty('--wallpaper-protection-bg', `rgba(255,255,255,${protection.toFixed(3)})`);
       } else {
-        const protection = Math.min(0.42, (effective < 0.36 ? 0.16 : 0.24) + protectionBoost);
-        root.style.setProperty('--wallpaper-time-color', '#f4f9ff');
-        root.style.setProperty('--wallpaper-greeting-color', '#d9e9f8');
-        root.style.setProperty('--wallpaper-protection-bg', `rgba(8,18,30,${protection.toFixed(3)})`);
+        const protection = Math.min(0.4, (effective < 0.36 ? 0.14 : 0.22) + protectionBoost);
+        root.style.setProperty('--wallpaper-time-color', '#f4f8fc');
+        root.style.setProperty('--wallpaper-greeting-color', '#dcebf8');
+        root.style.setProperty('--wallpaper-protection-bg', `rgba(10,20,34,${protection.toFixed(3)})`);
       }
       if (useLightSurface) {
-        const inputAlpha = Math.min(0.32, 0.18 + surfaceBoost * 0.55);
-        const buttonAlpha = Math.min(0.3, 0.16 + surfaceBoost * 0.45);
-        const buttonHoverAlpha = Math.min(0.38, 0.26 + surfaceBoost * 0.45);
-        const textColor = adaptiveLightSurface ? '#0f2234' : '#f4f9ff';
+        const inputAlpha = Math.min(0.32, 0.18 + surfaceBoost * 0.52);
+        const buttonAlpha = Math.min(0.24, 0.14 + surfaceBoost * 0.32);
+        const buttonHoverAlpha = Math.min(0.28, 0.18 + surfaceBoost * 0.32);
+        const textColor = adaptiveLightSurface ? '#132336' : '#f4f8fc';
         const resolvedInputAlpha = applyWallpaperMottoColor(
           textColor,
           { r: 248, g: 252, b: 255 },
@@ -399,49 +399,49 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         root.style.setProperty('--wallpaper-button-hover-bg', `rgba(248,252,255,${buttonHoverAlpha.toFixed(3)})`);
         applyWallpaperMenuSelectionColors(
           surfaceEffective,
-          { r: 242, g: 250, b: 255 },
+          { r: 244, g: 249, b: 255 },
           resolvedInputAlpha,
-          { r: 214, g: 238, b: 255 },
+          { r: 203, g: 230, b: 252 },
           0.78,
-          '#0a5496',
+          '#0b467a',
         );
-        root.style.setProperty('--wallpaper-surface-border', 'rgba(255,255,255,0.42)');
+        root.style.setProperty('--wallpaper-surface-border', 'rgba(255,255,255,0.48)');
       } else {
         const veryDark = surfaceEffective < 0.36;
         const inputAlpha = veryDark
-          ? Math.min(0.48, 0.34 + surfaceBoost * 0.8)
-          : Math.min(0.5, 0.36 + surfaceBoost * 0.8);
+          ? Math.min(0.46, 0.32 + surfaceBoost * 0.72)
+          : Math.min(0.48, 0.34 + surfaceBoost * 0.72);
         const buttonAlpha = veryDark
-          ? Math.min(0.42, 0.28 + surfaceBoost * 0.75)
-          : Math.min(0.44, 0.32 + surfaceBoost * 0.65);
+          ? Math.min(0.36, 0.24 + surfaceBoost * 0.52)
+          : Math.min(0.38, 0.26 + surfaceBoost * 0.52);
         const buttonHoverAlpha = veryDark
-          ? Math.min(0.56, 0.42 + surfaceBoost * 0.75)
-          : Math.min(0.58, 0.46 + surfaceBoost * 0.65);
+          ? Math.min(0.42, 0.3 + surfaceBoost * 0.52)
+          : Math.min(0.44, 0.32 + surfaceBoost * 0.52);
         const resolvedInputAlpha = applyWallpaperMottoColor(
-          '#f4f9ff',
-          { r: 12, g: 24, b: 38 },
+          '#f4f8fc',
+          { r: 16, g: 28, b: 44 },
           inputAlpha,
           surfaceEffective,
         );
-        root.style.setProperty('--wallpaper-text-color', '#f4f9ff');
-        root.style.setProperty('--wallpaper-input-bg', `rgba(12,24,38,${resolvedInputAlpha.toFixed(3)})`);
-        root.style.setProperty('--wallpaper-button-bg', `rgba(12,24,38,${buttonAlpha.toFixed(3)})`);
-        root.style.setProperty('--wallpaper-button-hover-bg', `rgba(12,24,38,${buttonHoverAlpha.toFixed(3)})`);
+        root.style.setProperty('--wallpaper-text-color', '#f4f8fc');
+        root.style.setProperty('--wallpaper-input-bg', `rgba(16,28,44,${resolvedInputAlpha.toFixed(3)})`);
+        root.style.setProperty('--wallpaper-button-bg', `rgba(16,28,44,${buttonAlpha.toFixed(3)})`);
+        root.style.setProperty('--wallpaper-button-hover-bg', `rgba(16,28,44,${buttonHoverAlpha.toFixed(3)})`);
         applyWallpaperMenuSelectionColors(
           surfaceEffective,
-          { r: 12, g: 24, b: 38 },
+          { r: 16, g: 28, b: 44 },
           resolvedInputAlpha,
-          { r: 12, g: 24, b: 38 },
-          buttonHoverAlpha,
-          '#f4f9ff',
+          { r: 30, g: 66, b: 102 },
+          0.72,
+          '#eef7ff',
         );
-        root.style.setProperty('--wallpaper-surface-border', 'rgba(205,232,255,0.28)');
+        root.style.setProperty('--wallpaper-surface-border', 'rgba(215,236,255,0.3)');
       }
       return;
     }
 
     if (surfaceMode === 'light') {
-      const textColor = adaptiveLightSurface ? '#0f2234' : '#f4f9ff';
+      const textColor = adaptiveLightSurface ? '#132336' : '#f4f8fc';
       const inputAlpha = applyWallpaperMottoColor(
         textColor,
         { r: 248, g: 252, b: 255 },
@@ -451,86 +451,86 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       root.style.setProperty('--wallpaper-text-color', textColor);
       root.style.setProperty('--wallpaper-input-bg', `rgba(248,252,255,${inputAlpha.toFixed(3)})`);
       root.style.setProperty('--wallpaper-button-bg', 'rgba(248,252,255,0.16)');
-      root.style.setProperty('--wallpaper-button-hover-bg', 'rgba(248,252,255,0.28)');
+      root.style.setProperty('--wallpaper-button-hover-bg', 'rgba(248,252,255,0.24)');
       applyWallpaperMenuSelectionColors(
         surfaceEffective,
-        { r: 242, g: 250, b: 255 },
+        { r: 244, g: 249, b: 255 },
         inputAlpha,
-        { r: 214, g: 238, b: 255 },
+        { r: 203, g: 230, b: 252 },
         0.78,
-        '#0a5496',
+        '#0b467a',
       );
-      root.style.setProperty('--wallpaper-surface-border', 'rgba(255,255,255,0.42)');
+      root.style.setProperty('--wallpaper-surface-border', 'rgba(255,255,255,0.48)');
       return;
     }
     if (surfaceMode === 'dark') {
       const inputAlpha = applyWallpaperMottoColor(
-        '#f4f9ff',
-        { r: 12, g: 24, b: 38 },
-        0.38,
+        '#f4f8fc',
+        { r: 16, g: 28, b: 44 },
+        0.36,
         surfaceEffective,
       );
-      root.style.setProperty('--wallpaper-text-color', '#f4f9ff');
-      root.style.setProperty('--wallpaper-input-bg', `rgba(12,24,38,${inputAlpha.toFixed(3)})`);
-      root.style.setProperty('--wallpaper-button-bg', 'rgba(12,24,38,0.34)');
-      root.style.setProperty('--wallpaper-button-hover-bg', 'rgba(12,24,38,0.5)');
+      root.style.setProperty('--wallpaper-text-color', '#f4f8fc');
+      root.style.setProperty('--wallpaper-input-bg', `rgba(16,28,44,${inputAlpha.toFixed(3)})`);
+      root.style.setProperty('--wallpaper-button-bg', 'rgba(16,28,44,0.32)');
+      root.style.setProperty('--wallpaper-button-hover-bg', 'rgba(16,28,44,0.42)');
       applyWallpaperMenuSelectionColors(
         surfaceEffective,
-        { r: 12, g: 24, b: 38 },
+        { r: 16, g: 28, b: 44 },
         inputAlpha,
-        { r: 12, g: 24, b: 38 },
-        0.5,
-        '#f4f9ff',
+        { r: 30, g: 66, b: 102 },
+        0.72,
+        '#eef7ff',
       );
-      root.style.setProperty('--wallpaper-surface-border', 'rgba(205,232,255,0.28)');
+      root.style.setProperty('--wallpaper-surface-border', 'rgba(215,236,255,0.3)');
       return;
     }
 
     if (effective < 0.4) {
       const inputAlpha = applyWallpaperMottoColor(
-        '#eaf4ff',
+        '#eef6ff',
         { r: 248, g: 252, b: 255 },
         0.2,
         effective,
       );
-      root.style.setProperty('--wallpaper-text-color', '#eaf4ff');
+      root.style.setProperty('--wallpaper-text-color', '#eef6ff');
       root.style.setProperty('--wallpaper-input-bg', `rgba(248,252,255,${inputAlpha.toFixed(3)})`);
       applyWallpaperMenuSelectionColors(
         surfaceEffective,
-        { r: 242, g: 250, b: 255 },
+        { r: 244, g: 249, b: 255 },
         inputAlpha,
-        { r: 214, g: 238, b: 255 },
+        { r: 203, g: 230, b: 252 },
         0.78,
-        '#0a5496',
+        '#0b467a',
       );
     } else if (effective < 0.6) {
       const inputAlpha = applyWallpaperMottoColor(
-        '#f4f9ff',
+        '#f4f8fc',
         { r: 248, g: 252, b: 255 },
         0.2,
         effective,
       );
-      root.style.setProperty('--wallpaper-text-color', '#f4f9ff');
+      root.style.setProperty('--wallpaper-text-color', '#f4f8fc');
       root.style.setProperty('--wallpaper-input-bg', `rgba(248,252,255,${inputAlpha.toFixed(3)})`);
       applyWallpaperMenuSelectionColors(
         surfaceEffective,
-        { r: 242, g: 250, b: 255 },
+        { r: 244, g: 249, b: 255 },
         inputAlpha,
-        { r: 214, g: 238, b: 255 },
+        { r: 203, g: 230, b: 252 },
         0.78,
-        '#0a5496',
+        '#0b467a',
       );
     } else {
       root.style.removeProperty('--wallpaper-text-color');
       root.style.removeProperty('--wallpaper-input-bg');
-      applyWallpaperMottoColor('#0f2234', { r: 248, g: 252, b: 255 }, 0.18, effective);
+      applyWallpaperMottoColor('#132336', { r: 248, g: 252, b: 255 }, 0.18, effective);
       applyWallpaperMenuSelectionColors(
         surfaceEffective,
-        { r: 242, g: 250, b: 255 },
+        { r: 244, g: 249, b: 255 },
         0.18,
-        { r: 214, g: 238, b: 255 },
+        { r: 203, g: 230, b: 252 },
         0.78,
-        '#0a5496',
+        '#0b467a',
       );
     }
   }
@@ -563,7 +563,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         solverVersion: analyzer.solverVersion,
       });
       if (token !== wallpaperSurfaceAnalysisToken || applyToken !== wallpaperApplyToken || !analysis) return;
-      const desired = styles.getPropertyValue('--wallpaper-time-color').trim() || '#f4f9ff';
+      const desired = styles.getPropertyValue('--wallpaper-time-color').trim() || '#f4f8fc';
       const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET);
       if (!result) return;
       root.style.setProperty('--wallpaper-time-color', result.color);
@@ -604,8 +604,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         protectionColor: protection,
         protectionAlpha: protection.a,
         inputColor: styles.getPropertyValue('--wallpaper-input-bg'),
-        hoverColor: styles.getPropertyValue('--wallpaper-button-bg'),
-        blurRadius: parseFloat(styles.getPropertyValue('--wallpaper-surface-blur')) || 16,
+        hoverColor: styles.getPropertyValue('--wallpaper-button-hover-bg') || styles.getPropertyValue('--wallpaper-button-bg'),
+        blurRadius: parseFloat(styles.getPropertyValue('--wallpaper-surface-blur')) || 18,
         targetContrast: WALLPAPER_CONTROL_TARGET,
         solverVersion: analyzer.solverVersion,
         controls: {
@@ -614,7 +614,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         },
       });
       if (token !== wallpaperSurfaceAnalysisToken || applyToken !== wallpaperApplyToken || !analysis) return;
-      const desired = styles.getPropertyValue('--wallpaper-search-control-color').trim() || '#09589e';
+      const desired = styles.getPropertyValue('--wallpaper-text-color').trim()
+        || styles.getPropertyValue('--wallpaper-search-control-color').trim()
+        || '#f4f8fc';
       const pair = analyzer.solveControlPair(
         analysis.controls.engine,
         analysis.controls.submit,
@@ -697,14 +699,14 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       root.style.setProperty('--text-shadow-greeting', `0 1px 6px rgba(0,0,0,${(0.28 * scale).toFixed(3)})`);
     } else {
       root.style.setProperty('--input-shadow',
-        `0 1px 3px rgba(44,36,22,${(0.06 * scale).toFixed(3)}), 0 4px 16px rgba(44,36,22,${(0.04 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-sm', `0 1px 2px rgba(44,36,22,${(0.04 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-md', `0 4px 20px rgba(44,36,22,${(0.08 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-lg', `0 12px 40px rgba(44,36,22,${(0.12 * scale).toFixed(3)})`);
+        `0 2px 6px rgba(8,36,68,${(0.06 * scale).toFixed(3)}), 0 6px 20px rgba(8,36,68,${(0.05 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-sm', `0 1px 3px rgba(8,36,68,${(0.05 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-md', `0 6px 20px rgba(8,36,68,${(0.09 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-lg', `0 16px 44px rgba(8,36,68,${(0.14 * scale).toFixed(3)})`);
       root.style.setProperty('--input-shadow-focus',
-        `0 1px 3px rgba(44,36,22,${(0.08 * scale).toFixed(3)}), 0 6px 24px color-mix(in srgb, var(--search-focus-stroke) ${(10 * scale).toFixed(1)}%, transparent)`);
-      root.style.setProperty('--text-shadow-time', `0 2px 8px rgba(0,0,0,${(0.15 * scale).toFixed(3)})`);
-      root.style.setProperty('--text-shadow-greeting', `0 1px 4px rgba(0,0,0,${(0.1 * scale).toFixed(3)})`);
+        `0 2px 6px rgba(8,36,68,${(0.08 * scale).toFixed(3)}), 0 8px 26px color-mix(in srgb, var(--search-focus-stroke) ${(14 * scale).toFixed(1)}%, transparent)`);
+      root.style.setProperty('--text-shadow-time', `0 2px 10px rgba(8,36,68,${(0.14 * scale).toFixed(3)})`);
+      root.style.setProperty('--text-shadow-greeting', `0 1px 4px rgba(8,36,68,${(0.1 * scale).toFixed(3)})`);
     }
   }
 

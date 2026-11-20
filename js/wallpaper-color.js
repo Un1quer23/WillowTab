@@ -1,8 +1,8 @@
 (() => {
   const ANALYSIS_CACHE_LIMIT = 32;
-  const SOLVER_VERSION = 'paired-6-shared-aero-controls-no-scrim-time-6-aero-no-scrim-v10';
-  const CONTROL_DARK_ENDPOINT = '#0f2234';
-  const CONTROL_LIGHT_ENDPOINT = '#f4f9ff';
+  const SOLVER_VERSION = 'paired-4.5-polarity-locked-vista-aero-v11';
+  const CONTROL_DARK_ENDPOINT = '#132336';
+  const CONTROL_LIGHT_ENDPOINT = '#f4f8fc';
   const analysisCache = new Map();
 
   function colorApi() {
@@ -449,21 +449,33 @@
     return colorApi().minimumContrast(candidate, surfaces);
   }
 
-  function solveState(state, desiredColor, target) {
+  function solveState(state, desiredColor, target, preferredPolarity = null) {
     const api = colorApi();
-    const desired = api.parseHex(desiredColor) || api.parseHex('#09589e');
+    const desired = api.parseHex(desiredColor) || api.parseHex('#1b5d99');
     const darkEndpoint = api.parseHex(CONTROL_DARK_ENDPOINT);
     const lightEndpoint = api.parseHex(CONTROL_LIGHT_ENDPOINT);
     const surfaces = state.surfaces;
-    const endpoints = [darkEndpoint, lightEndpoint].map((endpoint) => ({
-      endpoint,
-      ratio: minimumContrast(endpoint, surfaces),
-    })).sort((a, b) => b.ratio - a.ratio);
-    const endpoint = endpoints[0].endpoint;
+    let endpoint;
+    if (preferredPolarity === 'light') {
+      endpoint = lightEndpoint;
+    } else if (preferredPolarity === 'dark') {
+      endpoint = darkEndpoint;
+    } else {
+      const endpoints = [darkEndpoint, lightEndpoint].map((candidate) => ({
+        endpoint: candidate,
+        ratio: minimumContrast(candidate, surfaces),
+      })).sort((a, b) => b.ratio - a.ratio);
+      endpoint = endpoints[0].endpoint;
+    }
     const readable = api.readableColor(surfaces, desired, endpoint, target);
-    const resolved = readable.ratio >= target
+    const endpointHex = api.toHex(endpoint);
+    const endpointRatio = minimumContrast(endpoint, surfaces);
+    let resolved = readable.ratio >= target
       ? { color: readable.hex, ratio: readable.ratio }
-      : { color: api.toHex(endpoint), ratio: endpoints[0].ratio };
+      : { color: endpointHex, ratio: endpointRatio };
+    if (preferredPolarity && controlPolarity(resolved.color) !== preferredPolarity) {
+      resolved = { color: endpointHex, ratio: endpointRatio };
+    }
     const meetsTarget = resolved.ratio >= target;
     return {
       color: resolved.color,
@@ -495,7 +507,7 @@
 
   function oklchDistance(first, second) {
     const api = colorApi();
-    const fallback = api.parseHex('#09589e');
+    const fallback = api.parseHex('#1b5d99');
     const resolve = (value) => (typeof value === 'string' ? api.parseHex(value) : value) || fallback;
     const a = api.rgbToOklch(resolve(first));
     const b = api.rgbToOklch(resolve(second));
@@ -527,9 +539,9 @@
     };
   }
 
-  function solvePairedState(engineState, submitState, desiredColor, target) {
-    const engineCandidate = solveState(engineState, desiredColor, target);
-    const submitCandidate = solveState(submitState, desiredColor, target);
+  function solvePairedState(engineState, submitState, desiredColor, target, preferredPolarity = null) {
+    const engineCandidate = solveState(engineState, desiredColor, target, preferredPolarity);
+    const submitCandidate = solveState(submitState, desiredColor, target, preferredPolarity);
     const candidates = engineCandidate.color === submitCandidate.color
       ? [{ source: 'identical', color: engineCandidate.color }]
       : [
@@ -599,6 +611,7 @@
       submitAnalysis.hover,
       desiredColor,
       target,
+      normal.diagnostics.selectedPolarity,
     );
     return {
       engine: { normal: normal.engine, hover: hover.engine },

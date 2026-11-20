@@ -69,8 +69,7 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, t }
   const wallpaperModeHint = document.getElementById('wallpaper-mode-hint');
   const themeSection = document.getElementById('theme-section');
   const themeOptions = document.getElementById('theme-options');
-  const atmosphereOptions = document.getElementById('theme-atmosphere-options');
-  const glassStyleOptions = document.getElementById('glass-style-options');
+  const searchGlassOptions = document.getElementById('search-glass-options');
 
   function renderPaletteSwatches(scheme) {
     if (!colorPresets) return;
@@ -135,11 +134,8 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, t }
     const currentTheme = window.__theme ? window.__theme.get() : 'auto';
     syncRadioOptions(themeOptions, '.theme-option', 'theme', currentTheme);
 
-    if (atmosphereOptions) {
-      syncRadioOptions(atmosphereOptions, '.theme-option', 'atmosphere', settings.themeAtmosphere);
-    }
-    if (glassStyleOptions) {
-      syncRadioOptions(glassStyleOptions, '.theme-option', 'glassStyle', settings.glassStyle);
+    if (searchGlassOptions) {
+      syncRadioOptions(searchGlassOptions, '.theme-option', 'searchGlass', settings.searchGlassStyle);
     }
   }
 
@@ -172,30 +168,17 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, t }
     enableRadioKeyboard(themeOptions, '.theme-option');
   }
 
-  if (atmosphereOptions) {
-    atmosphereOptions.addEventListener('click', (event) => {
+  if (searchGlassOptions) {
+    searchGlassOptions.addEventListener('click', (event) => {
       const opt = event.target.closest('.theme-option');
-      const next = opt?.dataset.atmosphere;
-      if (!opt || !window.__theme?.themeAtmospheres?.includes(next)) return;
-      settings.themeAtmosphere = next;
-      window.__theme.setThemeAtmosphere(next);
-      saveSetting('themeAtmosphere');
+      const next = opt?.dataset.searchGlass;
+      if (!opt || !window.__theme?.searchGlassStyles?.includes(next)) return;
+      settings.searchGlassStyle = next;
+      window.__theme.setSearchGlassStyle(next);
+      saveSetting('searchGlassStyle');
       onAppearanceChange();
     });
-    enableRadioKeyboard(atmosphereOptions, '.theme-option');
-  }
-
-  if (glassStyleOptions) {
-    glassStyleOptions.addEventListener('click', (event) => {
-      const opt = event.target.closest('.theme-option');
-      const next = opt?.dataset.glassStyle;
-      if (!opt || !window.__theme?.glassStyles?.includes(next)) return;
-      settings.glassStyle = next;
-      window.__theme.setGlassStyle(next);
-      saveSetting('glassStyle');
-      onAppearanceChange();
-    });
-    enableRadioKeyboard(glassStyleOptions, '.theme-option');
+    enableRadioKeyboard(searchGlassOptions, '.theme-option');
   }
 
   if (modeToggle) {

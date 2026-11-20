@@ -2,19 +2,19 @@
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 
   const LIGHT_PRESETS = Object.freeze([
-    Object.freeze({ id: 'sky-aero', swatch: '#B8E2FB', labelKey: 'color.skyAero' }),
-    Object.freeze({ id: 'aqua-mint', swatch: '#B0EBE6', labelKey: 'color.aquaMint' }),
-    Object.freeze({ id: 'meadow-breeze', swatch: '#C2EAB8', labelKey: 'color.meadowBreeze' }),
-    Object.freeze({ id: 'morning-pearl', swatch: '#D9E7F5', labelKey: 'color.morningPearl' }),
-    Object.freeze({ id: 'iris-mist', swatch: '#CFD6F7', labelKey: 'color.irisMist' }),
-    Object.freeze({ id: 'sunlit-peach', swatch: '#FBDAC4', labelKey: 'color.sunlitPeach' }),
+    Object.freeze({ id: 'sky-aero', swatch: '#CFDCE8', labelKey: 'color.skyAero' }),
+    Object.freeze({ id: 'aqua-mint', swatch: '#CBE0DE', labelKey: 'color.aquaMint' }),
+    Object.freeze({ id: 'meadow-breeze', swatch: '#D3E0D3', labelKey: 'color.meadowBreeze' }),
+    Object.freeze({ id: 'morning-pearl', swatch: '#DDE3EA', labelKey: 'color.morningPearl' }),
+    Object.freeze({ id: 'iris-mist', swatch: '#D8DAE9', labelKey: 'color.irisMist' }),
+    Object.freeze({ id: 'sunlit-peach', swatch: '#E8DCD3', labelKey: 'color.sunlitPeach' }),
   ]);
 
   const DARK_PRESETS = Object.freeze([
-    Object.freeze({ id: 'midnight-aero', swatch: '#0C1B2E', labelKey: 'color.midnightAero' }),
-    Object.freeze({ id: 'aurora-teal', swatch: '#081F24', labelKey: 'color.auroraTeal' }),
-    Object.freeze({ id: 'twilight-iris', swatch: '#14142B', labelKey: 'color.twilightIris' }),
-    Object.freeze({ id: 'obsidian-glass', swatch: '#12171F', labelKey: 'color.obsidianGlass' }),
+    Object.freeze({ id: 'midnight-aero', swatch: '#131E2C', labelKey: 'color.midnightAero' }),
+    Object.freeze({ id: 'aurora-teal', swatch: '#102226', labelKey: 'color.auroraTeal' }),
+    Object.freeze({ id: 'twilight-iris', swatch: '#191A2C', labelKey: 'color.twilightIris' }),
+    Object.freeze({ id: 'obsidian-glass', swatch: '#151920', labelKey: 'color.obsidianGlass' }),
   ]);
 
   const LEGACY_LIGHT_PALETTE_MAP = Object.freeze({
@@ -40,6 +40,12 @@
     '#c8d4e3': 'sky-aero',
     '#d7cedc': 'iris-mist',
     '#ddbfb2': 'sunlit-peach',
+    '#b8e2fb': 'sky-aero',
+    '#b0ebe6': 'aqua-mint',
+    '#c2eab8': 'meadow-breeze',
+    '#d9e7f5': 'morning-pearl',
+    '#cfd6f7': 'iris-mist',
+    '#fbdac4': 'sunlit-peach',
   });
 
   function parseHex(value) {
@@ -149,8 +155,25 @@
     const desiredColor = typeof desired === 'string' ? parseHex(desired) : desired;
     const endpointColor = typeof endpoint === 'string' ? parseHex(endpoint) : endpoint;
     const desiredOklch = rgbToOklch(desiredColor);
-    const endpointIsDark = relativeLuminance(endpointColor)
-      < Math.min(...surfaces.map((surface) => relativeLuminance(surface)));
+    const minSurfaceLum = Math.min(...surfaces.map((surface) => relativeLuminance(surface)));
+    const maxSurfaceLum = Math.max(...surfaces.map((surface) => relativeLuminance(surface)));
+    const endpointIsDark = relativeLuminance(endpointColor) < minSurfaceLum;
+    const desiredLum = relativeLuminance(desiredColor);
+    const desiredOnCorrectSide = endpointIsDark
+      ? desiredLum <= minSurfaceLum
+      : desiredLum >= maxSurfaceLum;
+    const desiredRatio = minimumContrast(desiredColor, surfaces);
+    if (desiredOnCorrectSide && desiredRatio >= target) {
+      return {
+        hex: toHex(desiredColor),
+        ratio: desiredRatio,
+        amount: 0,
+        previousHex: null,
+        previousRatio: 0,
+        target,
+      };
+    }
+
     const seen = new Set();
     let best = null;
     let undershoot = null;
@@ -169,13 +192,13 @@
         const candidate = parseHex(hex);
         const candidateLuminance = relativeLuminance(candidate);
         const onCorrectSide = endpointIsDark
-          ? candidateLuminance <= Math.min(...surfaces.map((surface) => relativeLuminance(surface)))
-          : candidateLuminance >= Math.max(...surfaces.map((surface) => relativeLuminance(surface)));
+          ? candidateLuminance <= minSurfaceLum
+          : candidateLuminance >= maxSurfaceLum;
         if (!onCorrectSide) continue;
         const ratio = minimumContrast(candidate, surfaces);
         if (ratio >= target) {
           const distance = Math.abs(lightness - desiredOklch.l) + Math.abs(1 - chromaScale) * 0.05;
-          if (!best || ratio < best.ratio || (ratio === best.ratio && distance < best.distance)) {
+          if (!best || distance < best.distance || (distance === best.distance && ratio > best.ratio)) {
             best = { hex, ratio, distance, lightness };
           }
         } else if (!undershoot || ratio > undershoot.ratio) {

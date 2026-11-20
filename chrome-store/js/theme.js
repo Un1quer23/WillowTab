@@ -5,10 +5,8 @@
   const DEFAULT_RADIUS = '28px';
   const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip'];
   const DEFAULT_CLOCK_STYLE = 'mono';
-  const THEME_ATMOSPHERES = ['aurora', 'glow', 'minimal'];
-  const DEFAULT_THEME_ATMOSPHERE = 'glow';
-  const GLASS_STYLES = ['classic', 'balanced', 'light'];
-  const DEFAULT_GLASS_STYLE = 'balanced';
+  const SEARCH_GLASS_STYLES = ['crystal', 'classic', 'minimal'];
+  const DEFAULT_SEARCH_GLASS_STYLE = 'crystal';
   const LIGHT_PALETTE_IDS = ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach'];
   const DARK_PALETTE_IDS = ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass'];
   const LEGACY_LIGHT_MAP = {
@@ -26,6 +24,12 @@
     'dusk-plum': 'twilight-iris',
   };
   const LEGACY_HEX_TO_PALETTE = {
+    '#cfdce8': 'sky-aero',
+    '#cbe0de': 'aqua-mint',
+    '#d3e0d3': 'meadow-breeze',
+    '#dde3ea': 'morning-pearl',
+    '#d8dae9': 'iris-mist',
+    '#e8dcd3': 'sunlit-peach',
     '#b8e2fb': 'sky-aero',
     '#b0ebe6': 'aqua-mint',
     '#c2eab8': 'meadow-breeze',
@@ -100,12 +104,8 @@
     html.dataset.clockStyle = CLOCK_STYLES.includes(style) ? style : DEFAULT_CLOCK_STYLE;
   }
 
-  function setThemeAtmosphere(mode) {
-    html.dataset.themeAtmosphere = THEME_ATMOSPHERES.includes(mode) ? mode : DEFAULT_THEME_ATMOSPHERE;
-  }
-
-  function setGlassStyle(style) {
-    html.dataset.glassStyle = GLASS_STYLES.includes(style) ? style : DEFAULT_GLASS_STYLE;
+  function setSearchGlassStyle(style) {
+    html.dataset.searchGlass = SEARCH_GLASS_STYLES.includes(style) ? style : DEFAULT_SEARCH_GLASS_STYLE;
   }
 
   function isLightWallpaperSurface(brightness, effective) {
@@ -119,8 +119,7 @@
 
     syncPalette(prefs);
     setClockStyle(settings.clockStyle);
-    setThemeAtmosphere(settings.themeAtmosphere);
-    setGlassStyle(settings.glassStyle);
+    setSearchGlassStyle(settings.searchGlassStyle);
     html.style.setProperty('--radius-ui', settings.radius === undefined ? DEFAULT_RADIUS : settings.radius);
     html.dataset.startupBackground = 'theme';
     html.style.backgroundColor = 'var(--startup-background-color, var(--bg-primary))';
@@ -133,7 +132,7 @@
     const legacyWallpaper = typeof settings.wallpaper === 'string' && settings.wallpaper;
     if (active || legacyWallpaper) {
       html.dataset.startupBackground = 'wallpaper';
-      html.style.setProperty('--startup-background-color', 'var(--wallpaper-background-color, #111c29)');
+      html.style.setProperty('--startup-background-color', 'var(--wallpaper-background-color, #131e2c)');
       const preview = window.__wallpaperAssets?.getStartupPreview(active?.id);
       if (preview) html.style.setProperty('--startup-wallpaper', `url("${preview}")`);
       const rawOverlay = Number(settings.overlayStrength ?? 25);
@@ -145,7 +144,7 @@
       const useDarkSurface = settings.wallpaperSurfaceMode === 'dark'
         || (settings.wallpaperSurfaceMode === 'auto' && settings.wallpaperReadability !== false && !lightSurface);
       if (useDarkSurface) html.dataset.startupWallpaperSurface = 'dark';
-      html.style.setProperty('--startup-wallpaper-text-color', lightSurface && !useDarkSurface ? '#0f2234' : '#f4f9ff');
+      html.style.setProperty('--startup-wallpaper-text-color', lightSurface && !useDarkSurface ? '#132336' : '#f4f8fc');
     }
   }
 
@@ -173,12 +172,9 @@
     clockStyles: CLOCK_STYLES,
     defaultClockStyle: DEFAULT_CLOCK_STYLE,
     setClockStyle,
-    themeAtmospheres: THEME_ATMOSPHERES,
-    defaultThemeAtmosphere: DEFAULT_THEME_ATMOSPHERE,
-    setThemeAtmosphere,
-    glassStyles: GLASS_STYLES,
-    defaultGlassStyle: DEFAULT_GLASS_STYLE,
-    setGlassStyle,
+    searchGlassStyles: SEARCH_GLASS_STYLES,
+    defaultSearchGlassStyle: DEFAULT_SEARCH_GLASS_STYLE,
+    setSearchGlassStyle,
     legacyLightPaletteMap: LEGACY_LIGHT_MAP,
     legacyDarkPaletteMap: LEGACY_DARK_MAP,
     isLightWallpaperSurface,
@@ -210,11 +206,8 @@
     if (!field || field === 'clockStyle') {
       setClockStyle(window.__willowPreferences?.readEntry('clockStyle')?.value);
     }
-    if (!field || field === 'themeAtmosphere') {
-      setThemeAtmosphere(window.__willowPreferences?.readEntry('themeAtmosphere')?.value);
-    }
-    if (!field || field === 'glassStyle') {
-      setGlassStyle(window.__willowPreferences?.readEntry('glassStyle')?.value);
+    if (!field || field === 'searchGlassStyle') {
+      setSearchGlassStyle(window.__willowPreferences?.readEntry('searchGlassStyle')?.value);
     }
   });
 })();
