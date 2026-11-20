@@ -249,9 +249,44 @@
     };
   }
 
+  function getStageRect(element) {
+    if (!element?.getBoundingClientRect) return null;
+    const rect = element.getBoundingClientRect();
+    const stage = element.closest?.('#newtab-stage');
+    if (!stage) return rect;
+    const stageRect = stage.getBoundingClientRect();
+    const baseWidth = stage.offsetWidth || stageRect.width;
+    const baseHeight = stage.offsetHeight || stageRect.height;
+    if (!stageRect.width || !stageRect.height || !baseWidth || !baseHeight) return rect;
+    const scaleX = baseWidth / stageRect.width;
+    const scaleY = baseHeight / stageRect.height;
+    if (
+      Math.abs(scaleX - 1) <= 1e-4
+      && Math.abs(scaleY - 1) <= 1e-4
+      && Math.abs(stageRect.left) <= 0.5
+      && Math.abs(stageRect.top) <= 0.5
+    ) {
+      return rect;
+    }
+    const left = (rect.left - stageRect.left) * scaleX;
+    const top = (rect.top - stageRect.top) * scaleY;
+    const width = rect.width * scaleX;
+    const height = rect.height * scaleY;
+    return {
+      x: left,
+      y: top,
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+    };
+  }
+
   function cacheKey(context) {
     const controls = Object.entries(context.controls || {}).map(([name, control]) => {
-      const visualRect = control.visual.getBoundingClientRect();
+      const visualRect = getStageRect(control.visual);
       return [name, visualRect.left, visualRect.top, visualRect.width, visualRect.height, control.svg?.outerHTML || ''];
     });
     return JSON.stringify([
@@ -297,8 +332,8 @@
     let usedBlurFallback = false;
 
     for (const [name, control] of Object.entries(context.controls || {})) {
-      const visualRect = control.visual.getBoundingClientRect();
-      const svgRect = control.svg?.getBoundingClientRect();
+      const visualRect = getStageRect(control.visual);
+      const svgRect = getStageRect(control.svg);
       if (!svgRect || !visualRect.width || !visualRect.height) continue;
       const expanded = {
         left: visualRect.left - halo,
@@ -394,8 +429,8 @@
 
   async function analyzeTextSurface(context) {
     if (typeof document === 'undefined' || (!context?.wallpaperUrl && !context?.image) || !context?.element) return null;
-    const rect = context.element.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
+    const rect = getStageRect(context.element);
+    if (!rect || !rect.width || !rect.height) return null;
     const dpr = clamp(context.viewport?.dpr || window.devicePixelRatio || 1, 1, 4);
     const viewport = {
       width: context.viewport?.width || window.innerWidth,

@@ -535,6 +535,15 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }
   }
 
+  function getStageViewport() {
+    const stage = document.getElementById('newtab-stage');
+    return {
+      width: stage?.offsetWidth || window.innerWidth || document.documentElement.clientWidth,
+      height: stage?.offsetHeight || window.innerHeight || document.documentElement.clientHeight,
+      dpr: window.devicePixelRatio || 1,
+    };
+  }
+
   async function syncWallpaperTimeStyle(token, applyToken) {
     const analyzer = window.__willowWallpaperColor;
     const time = document.getElementById('clock-stage') || document.querySelector('.time-display');
@@ -549,11 +558,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         image: activeWallpaperImage,
         wallpaperId: getActiveWallpaper()?.id || '',
         element: time,
-        viewport: {
-          width: window.innerWidth || document.documentElement.clientWidth,
-          height: window.innerHeight || document.documentElement.clientHeight,
-          dpr: window.devicePixelRatio || 1,
-        },
+        viewport: getStageViewport(),
         overlayAlpha: settings.overlayStrength / 100,
         backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
         readability: settings.wallpaperReadability,
@@ -593,11 +598,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         wallpaperUrl: activeWallpaperData,
         image: activeWallpaperImage,
         wallpaperId: getActiveWallpaper()?.id || '',
-        viewport: {
-          width: window.innerWidth || document.documentElement.clientWidth,
-          height: window.innerHeight || document.documentElement.clientHeight,
-          dpr: window.devicePixelRatio || 1,
-        },
+        viewport: getStageViewport(),
         overlayAlpha: settings.overlayStrength / 100,
         backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
         readability: settings.wallpaperReadability,

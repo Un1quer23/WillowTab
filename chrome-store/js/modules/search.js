@@ -574,6 +574,13 @@ export function initSearch({ openSettings } = {}) {
     toggleSuggestions,
     subscribe(listener) { availabilityListeners.add(listener); },
     renderEngineDropdown,
+    hasOpenPopup() {
+      return engineDropdown.classList.contains('visible') || !suggestionsEl.hidden;
+    },
+    closePopups() {
+      closeEngineDropdown();
+      cancelSuggestions();
+    },
   };
   window.__willowSearch = api;
 

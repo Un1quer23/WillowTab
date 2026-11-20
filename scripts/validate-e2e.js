@@ -367,7 +367,7 @@ async function main() {
       };
     });
     for (const dim of [iconGeometry.engineW, iconGeometry.engineH, iconGeometry.submitW, iconGeometry.submitH]) {
-      assert(Math.abs(dim - 20) <= 0.5, `Expected 20px symmetric search SVG icon, got ${JSON.stringify(iconGeometry)}`);
+      assert(Math.abs(dim - 22) <= 0.5, `Expected 22px symmetric search SVG icon, got ${JSON.stringify(iconGeometry)}`);
     }
     assert(
       Math.abs(iconGeometry.engineW - iconGeometry.submitW) <= 0.5
@@ -375,15 +375,44 @@ async function main() {
       `Engine and submit icons must share identical dimensions, got ${JSON.stringify(iconGeometry)}`,
     );
 
-    // Alt + , shortcut opens centered settings from focused search input and Escape restores focus
+    // Alt + , shortcut opens split settings from focused search input and Escape restores focus
     await page.keyboard.press('Alt+,');
     await page.waitForSelector('#settings-panel.is-open');
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(260);
+    await page.waitForTimeout(280);
     assert.strictEqual(await page.evaluate(() => document.activeElement?.id), 'search-input');
 
-    // Open settings via #engine-toggle -> #engine-dropdown and test all 6 light + 4 dark palettes & search glass styles
+    // Open settings via #engine-toggle -> #engine-dropdown and test split-stage live preview, concentric pills & palettes
     await openSettings(page);
+    await page.waitForTimeout(280);
+
+    const splitLayout = await page.evaluate(() => {
+      const panelRect = document.getElementById('settings-panel').getBoundingClientRect();
+      const stageRect = document.getElementById('newtab-stage').getBoundingClientRect();
+      return { panelRect, stageRect };
+    });
+    assert(
+      splitLayout.panelRect.left < 40 && splitLayout.panelRect.width <= 440,
+      `Expected compact left settings sidebar <= 440px, got ${JSON.stringify(splitLayout.panelRect)}`,
+    );
+    assert(
+      splitLayout.stageRect.left >= splitLayout.panelRect.right - 2
+      && splitLayout.stageRect.width < 1000
+      && splitLayout.stageRect.height < 700,
+      `Expected shrunk #newtab-stage preview on right workspace, got ${JSON.stringify(splitLayout.stageRect)}`,
+    );
+
+    // Interactive preview: click engine toggle inside shrunk #newtab-stage, Esc closes popup first without closing Settings
+    await page.click('#engine-toggle');
+    await page.waitForSelector('#engine-dropdown.visible');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(160);
+    const afterPopupEscape = await page.evaluate(() => ({
+      dropdownVisible: document.getElementById('engine-dropdown').classList.contains('visible'),
+      panelHidden: document.getElementById('settings-panel').hidden,
+    }));
+    assert.strictEqual(afterPopupEscape.dropdownVisible, false, 'Escape should close preview dropdown first');
+    assert.strictEqual(afterPopupEscape.panelHidden, false, 'Escape closing dropdown must keep Settings open');
 
     const lightSwatches = await page.locator('#color-presets .color-swatch').evaluateAll((els) => els.map((el) => el.dataset.palette));
     assert.deepStrictEqual(lightSwatches, ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach']);
@@ -401,6 +430,13 @@ async function main() {
     for (const style of ['crystal', 'classic', 'minimal']) {
       await page.click(`#search-glass-options [data-search-glass="${style}"]`);
       assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.searchGlass), style);
+      const pillRadii = await page.evaluate(() => {
+        const activeBtn = document.querySelector('#search-glass-options .theme-option.active');
+        const cs = getComputedStyle(activeBtn);
+        return { topRight: cs.borderTopRightRadius, bottomRight: cs.borderBottomRightRadius };
+      });
+      assert.notStrictEqual(pillRadii.topRight, '0px', 'Active segmented pill must preserve rounded corners');
+      assert.notStrictEqual(pillRadii.bottomRight, '0px', 'Active segmented pill must preserve rounded corners');
       const panelAfter = await page.evaluate(() => {
         const panel = document.getElementById('settings-panel');
         const cs = getComputedStyle(panel);
@@ -409,10 +445,18 @@ async function main() {
       assert.deepStrictEqual(panelAfter, baselinePanelStyle, `Settings panel style must stay invariant across searchGlassStyle=${style}`);
     }
     await page.click('#search-glass-options [data-search-glass="crystal"]');
-    await page.waitForTimeout(160);
-    await maybeScreenshot(page, 'aero-light-settings.png');
-    await page.click('#settings-close');
     await page.waitForTimeout(260);
+    await maybeScreenshot(page, 'vista-split-preview-light.png');
+
+    // Click blank studio space outside #newtab-stage to close Settings & restore full screen
+    await page.mouse.click(Math.round(splitLayout.panelRect.right + 16), 12);
+    await page.waitForTimeout(280);
+    const restoredStage = await page.evaluate(() => ({
+      panelHidden: document.getElementById('settings-panel').hidden,
+      stageWidth: document.getElementById('newtab-stage').getBoundingClientRect().width,
+    }));
+    assert.strictEqual(restoredStage.panelHidden, true, 'Clicking studio margin outside preview card must close Settings');
+    assert(restoredStage.stageWidth >= 1279, `Expected #newtab-stage restored to >= 1279px, got ${restoredStage.stageWidth}`);
     await maybeScreenshot(page, 'aero-light-main.png');
 
     await openSettings(page);
@@ -425,8 +469,8 @@ async function main() {
       assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), id);
     }
     await page.click('#color-presets .color-swatch[data-palette="midnight-aero"]');
-    await page.waitForTimeout(160);
-    await maybeScreenshot(page, 'aero-dark-settings.png');
+    await page.waitForTimeout(260);
+    await maybeScreenshot(page, 'vista-split-preview-dark.png');
 
     await page.click('#color-presets .color-swatch[data-palette="twilight-iris"]');
     await page.click('#search-glass-options [data-search-glass="classic"]');
@@ -585,10 +629,15 @@ async function main() {
     await page.click('#settings-close');
     await page.waitForTimeout(320);
 
-    // Check clicking suggestions dropdown padding does NOT close or blur input
+    // Check clicking suggestions dropdown padding does NOT close or blur input & popup animation runs
     await page.click('#search-input');
     await page.fill('#search-input', 'hi');
     await page.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
+    assert.strictEqual(
+      await page.evaluate(() => getComputedStyle(document.getElementById('suggestions-dropdown')).animationName),
+      'suggestions-enter',
+      'Solid mode suggestions dropdown must trigger suggestions-enter popup animation',
+    );
     const ddBox = await page.locator('#suggestions-dropdown').boundingBox();
     assert(ddBox, 'Suggestions dropdown must have a bounding box');
     await page.mouse.move(ddBox.x + ddBox.width - 2, ddBox.y + 2);
@@ -820,6 +869,11 @@ async function main() {
 
     await page.fill('#search-input', 'hi');
     await page.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
+    assert.strictEqual(
+      await page.evaluate(() => getComputedStyle(document.getElementById('suggestions-dropdown')).animationName),
+      'wallpaper-suggestions-enter',
+      'Wallpaper mode suggestions dropdown must trigger wallpaper-suggestions-enter popup animation',
+    );
     const suggestContrast = await page.evaluate(() => {
       const item = document.querySelector('#suggestions-dropdown .suggest-item');
       const itemRect = item.getBoundingClientRect();
@@ -1342,13 +1396,10 @@ async function main() {
     await skyPage.locator('#overlay-slider').dispatchEvent('input');
     await skyPage.locator('#overlay-slider').dispatchEvent('change');
     await skyPage.evaluate(() => window.__willowPreferences.write('clockStyle', 'flip'));
-    await skyPage.click('#settings-close');
-    await skyPage.waitForTimeout(260);
-
     await skyPage.waitForFunction(
       () => Boolean(document.documentElement.style.getPropertyValue('--wallpaper-engine-color').trim()),
     );
-    await skyPage.waitForTimeout(160);
+    await skyPage.waitForTimeout(280);
 
     const assertBrightControl = async (selector, label) => {
       const state = await skyPage.evaluate((sel) => {
@@ -1364,6 +1415,19 @@ async function main() {
       assert(lum > 0.65, `${label} must remain bright on blue-sky wallpaper, got ${state.color} (L=${lum.toFixed(3)})`);
       return state;
     };
+
+    // Scaled preview stage must solve to the same bright polarity as fullscreen via getStageRect()
+    await assertBrightControl('#engine-toggle', 'blue-sky split-preview #engine-toggle');
+    await assertBrightControl('#search-submit', 'blue-sky split-preview #search-submit');
+    await maybeScreenshot(skyPage, 'vista-split-preview-wallpaper.png');
+
+    await skyPage.click('#settings-close');
+    await skyPage.waitForTimeout(280);
+
+    await skyPage.waitForFunction(
+      () => Boolean(document.documentElement.style.getPropertyValue('--wallpaper-engine-color').trim()),
+    );
+    await skyPage.waitForTimeout(160);
 
     await assertBrightControl('#engine-toggle', 'blue-sky normal #engine-toggle');
     await assertBrightControl('#search-submit', 'blue-sky normal #search-submit');
@@ -1407,6 +1471,32 @@ async function main() {
       await skyPage.waitForTimeout(240);
       await maybeScreenshot(skyPage, `vista-search-${style}.png`);
     }
+
+    // Harmonized wallpaper engine dropdown: matches search bar capsule radius & translucent glass surface
+    await skyPage.evaluate(() => window.__willowPreferences.write('searchGlassStyle', 'crystal'));
+    await skyPage.waitForFunction(() => document.documentElement.dataset.searchGlass === 'crystal');
+    await skyPage.click('#engine-toggle');
+    await skyPage.waitForSelector('#engine-dropdown.visible');
+    await skyPage.waitForTimeout(220);
+    const dropdownHarmony = await skyPage.evaluate(() => {
+      const dd = document.getElementById('engine-dropdown');
+      const input = document.getElementById('search-input');
+      const ddStyle = getComputedStyle(dd);
+      const inputStyle = getComputedStyle(input);
+      return {
+        ddRadius: ddStyle.borderTopLeftRadius,
+        inputRadius: inputStyle.borderTopLeftRadius,
+        ddBg: ddStyle.backgroundColor,
+      };
+    });
+    assert.strictEqual(
+      dropdownHarmony.ddRadius,
+      dropdownHarmony.inputRadius,
+      `Engine dropdown radius (${dropdownHarmony.ddRadius}) must match search input (${dropdownHarmony.inputRadius})`,
+    );
+    const ddBgRgb = parseRgb(dropdownHarmony.ddBg);
+    assert(ddBgRgb && ddBgRgb.a < 0.7, `Wallpaper engine dropdown must stay translucent glass (<0.7), got ${dropdownHarmony.ddBg}`);
+    await maybeScreenshot(skyPage, 'vista-engine-dropdown-wallpaper.png');
     await skyContext.close();
 
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);

@@ -65,7 +65,9 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   const settings = { ...DEFAULTS };
 
   const panel = document.getElementById('settings-panel');
+  const newtabStage = document.getElementById('newtab-stage');
   const closeBtn = document.getElementById('settings-close');
+  const DESKTOP_SPLIT_MIN_WIDTH = 900;
   const settingsNav = document.getElementById('settings-nav');
   const modeToggle = document.getElementById('mode-toggle');
   const overlaySlider = document.getElementById('overlay-slider');
@@ -430,12 +432,51 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     }
   }
 
+  function clearStagePreviewVars() {
+    const rootStyle = document.documentElement.style;
+    rootStyle.removeProperty('--stage-preview-scale');
+    rootStyle.removeProperty('--stage-preview-tx');
+    rootStyle.removeProperty('--stage-preview-ty');
+  }
+
+  function updateStagePreviewLayout() {
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    const isSplit = Boolean(newtabStage) && vw >= DESKTOP_SPLIT_MIN_WIDTH;
+    if (!isSplit) {
+      clearStagePreviewVars();
+      return false;
+    }
+    const sidebarWidth = vw >= 1120 ? 420 : 380;
+    const sidebarOuter = sidebarWidth + 14;
+    const padX = Math.max(24, Math.round(vw * 0.03));
+    const padY = Math.max(32, Math.round(vh * 0.05));
+    const availW = Math.max(320, vw - sidebarOuter - padX * 2);
+    const availH = Math.max(220, vh - padY * 2);
+    const scale = Math.max(0.36, Math.min(availW / vw, availH / vh, 0.72));
+    const tx = Math.round(sidebarOuter / 2);
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--stage-preview-scale', scale.toFixed(4));
+    rootStyle.setProperty('--stage-preview-tx', `${tx}px`);
+    rootStyle.setProperty('--stage-preview-ty', '0px');
+    return true;
+  }
+
   function openPanel(returnFocus = document.activeElement, category = 'appearance') {
     onboardingApi?.close(false);
+    if (!panel.hasAttribute('hidden') && !panel.classList.contains('is-closing')) {
+      setSettingsCategory(category);
+      syncUI();
+      closeBtn.focus();
+      return;
+    }
     if (returnFocus && !panel.contains(returnFocus)) {
       lastFocusedBeforePanel = returnFocus;
     }
-    setPageInert(true);
+    const isSplit = updateStagePreviewLayout();
+    setPageInert(!isSplit);
+    document.body.classList.remove('settings-preview-closing');
+    document.body.classList.add('settings-preview-open');
     setSettingsCategory(category);
     syncUI();
     openAnimatedLayer(panel, settingsOverlay, () => {
@@ -445,10 +486,15 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
 
   function closePanel(onClosed = null) {
     if (pendingSettings.size > 0) flushSettings();
+    searchApi?.closePopups?.();
     gallery.setWallpaperSelectionMode(false);
     gallery.closeWallpaperAddMenu(false);
-    const timeout = prefersReducedMotion() ? 170 : 270;
-    closeAnimatedLayer(panel, settingsOverlay, timeout, () => {
+    document.body.classList.remove('settings-preview-open');
+    document.body.classList.add('settings-preview-closing');
+    const timeout = prefersReducedMotion() ? 170 : 250;
+    const started = closeAnimatedLayer(panel, settingsOverlay, timeout, () => {
+      document.body.classList.remove('settings-preview-closing');
+      clearStagePreviewVars();
       setPageInert(false);
       if (typeof onClosed === 'function') {
         onClosed();
@@ -460,6 +506,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
         document.getElementById('search-input'),
       );
     });
+    if (!started) {
+      document.body.classList.remove('settings-preview-closing');
+      clearStagePreviewVars();
+      setPageInert(false);
+    }
   }
 
   function applyAll() {
@@ -573,11 +624,18 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   settingsOverlay.addEventListener('click', () => closePanel());
   closeBtn.addEventListener('click', () => closePanel());
 
+  window.addEventListener('resize', () => {
+    if (!panel.hasAttribute('hidden') && !panel.classList.contains('is-closing')) {
+      const isSplit = updateStagePreviewLayout();
+      setPageInert(!isSplit && !gallery.isConfirmOpen());
+    }
+  });
+
   document.addEventListener('keydown', (e) => {
     const isPanelActive = !panel.hasAttribute('hidden') && !panel.classList.contains('is-closing');
     if (gallery.isConfirmOpen()) {
       trapFocus(e, gallery.confirmDialog);
-    } else if (isPanelActive) {
+    } else if (isPanelActive && (panel.contains(document.activeElement) || window.innerWidth < DESKTOP_SPLIT_MIN_WIDTH)) {
       trapFocus(e, panel);
     }
     if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === ',' || e.code === 'Comma')) {
@@ -589,6 +647,10 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     }
     if (e.key === 'Escape') {
       if (gallery.handleEscape()) return;
+      if (isPanelActive && searchApi?.hasOpenPopup?.()) {
+        searchApi.closePopups();
+        return;
+      }
       if (isPanelActive) {
         closePanel();
       }
