@@ -366,6 +366,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const useLightSurface = surfaceMode === 'light' || (surfaceMode === 'auto' && adaptiveLightSurface);
     const useDarkPanel = settings.wallpaperReadability ? !useLightSurface : surfaceMode === 'dark';
     document.body.dataset.wallpaperSurface = useDarkPanel ? 'dark' : 'light';
+    document.body.dataset.wallpaperPanelTone = useDarkPanel
+      ? 'dark'
+      : (adaptiveLightSurface ? 'light' : 'crystal');
     const protectionBoost = Math.min(0.18, Math.max(0, complexity) * 0.18);
     const surfaceBoost = Math.min(0.18, Math.max(0, surfaceAnalysis ? surfaceAnalysis.complexity : complexity) * 0.18);
     if (settings.wallpaperReadability) {
@@ -718,6 +721,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
     body.classList.remove('has-wallpaper', 'wallpaper-readable');
     delete body.dataset.wallpaperSurface;
+    delete body.dataset.wallpaperPanelTone;
     if (!active) body.style.removeProperty('--wallpaper');
     activeWallpaperData = '';
     activeWallpaperImage = null;

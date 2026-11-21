@@ -467,6 +467,12 @@ async function main() {
       });
       assert.deepStrictEqual(panelAfter, baselinePanelStyle, `Settings panel style must stay invariant across searchGlassStyle=${style}`);
     }
+    const capsuleMetrics = await page.evaluate(() => ({
+      navRadius: parseFloat(getComputedStyle(document.querySelector('.settings-nav-item.active')).borderTopLeftRadius),
+      trackRadius: parseFloat(getComputedStyle(document.querySelector('.mode-toggle')).borderTopLeftRadius),
+    }));
+    assert(capsuleMetrics.navRadius >= 16, `Expected capsule border-radius >= 16 on .settings-nav-item.active, got ${capsuleMetrics.navRadius}`);
+    assert(capsuleMetrics.trackRadius >= 16, `Expected capsule border-radius >= 16 on .mode-toggle, got ${capsuleMetrics.trackRadius}`);
     await page.click('#search-glass-options [data-search-glass="crystal"]');
     await page.waitForTimeout(260);
     await maybeScreenshot(page, 'vista-split-preview-light.png');
@@ -1454,13 +1460,28 @@ async function main() {
     await assertBrightControl('#engine-toggle', 'blue-sky split-preview #engine-toggle');
     await assertBrightControl('#search-submit', 'blue-sky split-preview #search-submit');
 
-    // Verify neutral light wallpaper settings glass (no solid-theme cold blue tint)
-    const neutralLightBg = await skyPage.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).backgroundColor);
-    const neutralLightRgb = parseRgb(neutralLightBg);
+    // Verify crystal translucent wallpaper settings glass (neutral translucent white veil + bright legible text)
+    const crystalPanelState = await skyPage.evaluate(() => {
+      const panel = document.getElementById('settings-panel');
+      const cs = getComputedStyle(panel);
+      return {
+        tone: document.body.dataset.wallpaperPanelTone,
+        backgroundColor: cs.backgroundColor,
+        color: cs.color,
+      };
+    });
+    assert.strictEqual(crystalPanelState.tone, 'crystal', 'Medium-dark blue-sky wallpaper must select crystal panel tone');
+    const crystalRgb = parseRgb(crystalPanelState.backgroundColor);
     assert(
-      neutralLightRgb && neutralLightRgb.r > 220 && neutralLightRgb.g > 220 && neutralLightRgb.b > 220
-      && Math.abs(neutralLightRgb.b - neutralLightRgb.r) <= 10,
-      `Light wallpaper settings panel must stay neutral frost without cold blue cast, got ${neutralLightBg}`,
+      crystalRgb && crystalRgb.r > 235 && crystalRgb.g > 235 && crystalRgb.b > 235
+      && Math.abs(crystalRgb.b - crystalRgb.r) <= 10
+      && crystalRgb.a > 0 && crystalRgb.a <= 0.30,
+      `Crystal wallpaper settings panel must stay neutral translucent white veil, got ${crystalPanelState.backgroundColor}`,
+    );
+    const crystalTextRgb = parseRgb(crystalPanelState.color);
+    assert(
+      crystalTextRgb && relativeLuminance(crystalTextRgb) > 0.75,
+      `Crystal wallpaper settings text must be bright and legible, got ${crystalPanelState.color}`,
     );
 
     // Split-preview suggestions height check: must NOT overflow the scaled glass backdrop
@@ -1494,14 +1515,19 @@ async function main() {
     await skyPage.waitForTimeout(200);
     await maybeScreenshot(skyPage, 'vista-split-preview-wallpaper.png');
 
-    // Auto-linked dark wallpaper settings glass: even in Light Display Mode, switching surfaceMode=dark turns panel dark smoked glass
+    // Auto-linked dark wallpaper settings glass: even in Light Display Mode, switching surfaceMode=dark turns panel smoked translucent glass
     await skyPage.click('#wallpaper-surface-mode-options [data-surface-mode="dark"]');
     await skyPage.waitForTimeout(320);
-    const linkedDarkBg = await skyPage.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).backgroundColor);
-    const linkedDarkRgb = parseRgb(linkedDarkBg);
+    const linkedDarkState = await skyPage.evaluate(() => ({
+      tone: document.body.dataset.wallpaperPanelTone,
+      backgroundColor: getComputedStyle(document.getElementById('settings-panel')).backgroundColor,
+    }));
+    assert.strictEqual(linkedDarkState.tone, 'dark', 'Dark surface mode must set wallpaperPanelTone=dark');
+    const linkedDarkRgb = parseRgb(linkedDarkState.backgroundColor);
     assert(
-      linkedDarkRgb && linkedDarkRgb.r < 45 && linkedDarkRgb.g < 45 && linkedDarkRgb.b < 50,
-      `Dark wallpaper surface must auto-link Settings to neutral dark smoked glass, got ${linkedDarkBg}`,
+      linkedDarkRgb && linkedDarkRgb.r < 45 && linkedDarkRgb.g < 45 && linkedDarkRgb.b < 50
+      && linkedDarkRgb.a > 0 && linkedDarkRgb.a <= 0.55,
+      `Dark wallpaper surface must auto-link Settings to translucent dark smoked glass, got ${linkedDarkState.backgroundColor}`,
     );
     await maybeScreenshot(skyPage, 'vista-split-preview-wallpaper-dark.png');
 
