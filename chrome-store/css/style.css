@@ -116,6 +116,9 @@
 
   /* Light mode UI chrome, crystal settings panel, modal, toast & focus ring tokens */
   html[data-color-scheme="light"] {
+    color-scheme: light;
+    --scrollbar-thumb: rgba(18, 36, 58, 0.2);
+    --scrollbar-thumb-hover: rgba(18, 36, 58, 0.36);
     --panel-bg: #eef5fb;
     --panel-bg-secondary: #e5eff8;
     --panel-input-bg: #f8fbfe;
@@ -155,6 +158,9 @@
 
   /* Dark mode UI chrome, refined neutral smoked charcoal settings panel, modal, toast & focus ring tokens */
   html[data-color-scheme="dark"] {
+    color-scheme: dark;
+    --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
     --panel-bg: #171a20;
     --panel-bg-secondary: #20242c;
     --panel-input-bg: #252a34;
@@ -1688,9 +1694,47 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
-    padding: 18px 18px 24px;
+    padding: 18px 14px 24px 18px;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  :is(.settings-panes, .suggestions-dropdown, .onboarding-card)::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  :is(.settings-panes, .suggestions-dropdown, .onboarding-card)::-webkit-scrollbar-track,
+  :is(.settings-panes, .suggestions-dropdown, .onboarding-card)::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  :is(.settings-panes, .suggestions-dropdown, .onboarding-card)::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  :is(.settings-panes, .suggestions-dropdown, .onboarding-card)::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    background-clip: content-box;
+    border: 3px solid transparent;
+    border-radius: var(--radius-full);
+    min-height: 36px;
+  }
+
+  :is(.settings-panes, .suggestions-dropdown, .onboarding-card)::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+    border-width: 2px;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .settings-panes,
+    .suggestions-dropdown,
+    .onboarding-card {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
   }
 
   @media (min-width: 900px) {
@@ -3459,6 +3503,8 @@
     -webkit-backdrop-filter: none;
     border-color: transparent;
     box-shadow: none;
+    --scrollbar-thumb: color-mix(in srgb, var(--wallpaper-text-color) 28%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--wallpaper-text-color) 46%, transparent);
   }
 
   body.has-wallpaper .suggest-item {
@@ -3546,6 +3592,9 @@
   /* Wallpaper Mode 3-Tone Translucent Minimalist Glass (matches minimal crystal search bar) */
   /* 1. Crystal veil glass (medium/dark wallpaper in Light mode with Light/Auto surface) */
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) :is(.settings-panel, .wallpaper-confirm-dialog, .toast) {
+    color-scheme: dark;
+    --scrollbar-thumb: rgba(255, 255, 255, 0.3);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.48);
     --panel-bg: #1e2736;
     --panel-bg-secondary: rgba(255, 255, 255, 0.14);
     --panel-input-bg: rgba(255, 255, 255, 0.12);
@@ -3698,6 +3747,9 @@
 
   /* 2. Light frost glass (triggered on very bright / pure-white wallpapers in Light mode) */
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] :is(.settings-panel, .wallpaper-confirm-dialog, .toast) {
+    color-scheme: light;
+    --scrollbar-thumb: rgba(18, 28, 42, 0.22);
+    --scrollbar-thumb-hover: rgba(18, 28, 42, 0.38);
     --panel-bg: #f6f7f9;
     --panel-bg-secondary: #eceef2;
     --panel-input-bg: #fafbfc;
@@ -3774,6 +3826,9 @@
 
   /* 3. Smoked translucent glass (Dark wallpaper surface or Dark display mode) */
   :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) :is(.settings-panel, .wallpaper-confirm-dialog, .toast) {
+    color-scheme: dark;
+    --scrollbar-thumb: rgba(255, 255, 255, 0.24);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.42);
     --panel-bg: #15171c;
     --panel-bg-secondary: rgba(255, 255, 255, 0.1);
     --panel-input-bg: rgba(255, 255, 255, 0.08);

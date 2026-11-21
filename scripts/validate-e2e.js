@@ -475,6 +475,19 @@ async function main() {
     assert(capsuleMetrics.trackRadius >= 16, `Expected capsule border-radius >= 16 on .mode-toggle, got ${capsuleMetrics.trackRadius}`);
     await page.click('#search-glass-options [data-search-glass="crystal"]');
     await page.waitForTimeout(260);
+    const lightScrollbarState = await page.evaluate(() => {
+      const panes = document.querySelector('.settings-panes');
+      const rootStyle = getComputedStyle(document.documentElement);
+      const panesStyle = getComputedStyle(panes);
+      return {
+        colorScheme: rootStyle.colorScheme,
+        scrollbarWidth: panesStyle.scrollbarWidth,
+        thumbToken: rootStyle.getPropertyValue('--scrollbar-thumb').trim(),
+      };
+    });
+    assert.strictEqual(lightScrollbarState.colorScheme, 'light', 'Light mode must declare color-scheme: light');
+    assert.strictEqual(lightScrollbarState.scrollbarWidth, 'auto', 'Chromium must preserve ::-webkit-scrollbar instead of standard thin fallback');
+    assert.ok(lightScrollbarState.thumbToken !== '', 'Light --scrollbar-thumb token must be resolved');
     await maybeScreenshot(page, 'vista-split-preview-light.png');
 
     // Click blank studio space outside #newtab-stage to close Settings & restore full screen
@@ -491,6 +504,7 @@ async function main() {
     await openSettings(page);
     await page.click('#theme-options .theme-option[data-theme="dark"]');
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.colorScheme), 'dark');
+    assert.strictEqual(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark', 'Dark mode must declare color-scheme: dark');
     const darkSwatches = await page.locator('#color-presets .color-swatch').evaluateAll((els) => els.map((el) => el.dataset.palette));
     assert.deepStrictEqual(darkSwatches, ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass']);
     for (const id of darkSwatches) {
@@ -1468,9 +1482,18 @@ async function main() {
         tone: document.body.dataset.wallpaperPanelTone,
         backgroundColor: cs.backgroundColor,
         color: cs.color,
+        colorScheme: cs.colorScheme,
+        thumbToken: cs.getPropertyValue('--scrollbar-thumb').trim(),
       };
     });
     assert.strictEqual(crystalPanelState.tone, 'crystal', 'Medium-dark blue-sky wallpaper must select crystal panel tone');
+    assert.strictEqual(crystalPanelState.colorScheme, 'dark', 'Crystal wallpaper settings panel must declare color-scheme: dark');
+    const crystalThumbRgb = parseRgb(crystalPanelState.thumbToken);
+    assert(
+      crystalThumbRgb && crystalThumbRgb.r > 235 && crystalThumbRgb.g > 235 && crystalThumbRgb.b > 235
+      && crystalThumbRgb.a > 0 && crystalThumbRgb.a < 0.5,
+      `Crystal wallpaper --scrollbar-thumb must be translucent bright white, got ${crystalPanelState.thumbToken}`,
+    );
     const crystalRgb = parseRgb(crystalPanelState.backgroundColor);
     assert(
       crystalRgb && crystalRgb.r > 235 && crystalRgb.g > 235 && crystalRgb.b > 235
