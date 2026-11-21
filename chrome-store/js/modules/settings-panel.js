@@ -16,7 +16,7 @@ import { initWallpaperGallery } from './wallpaper-gallery.js';
 import { createWallpaperView } from './wallpaper-view.js';
 
 const FONT_STACKS = {
-  system: "'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+  system: "'Segoe UI Variable Text', 'Segoe UI Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'MiSans', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif",
   serif: "Georgia, 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif",
   mono: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', 'Courier New', monospace",
 };

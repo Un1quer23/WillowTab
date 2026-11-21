@@ -348,6 +348,7 @@ async function main() {
       hasLegacyGlass: document.getElementById('glass-style-options') !== null,
       hasLegacyBtn: document.getElementById('settings-btn') !== null,
       fontUiIsolated: getComputedStyle(document.getElementById('engine-dropdown')).fontFamily !== '',
+      settingsFontFamily: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
     }));
     assert.strictEqual(defaultsState.scheme, 'light');
     assert.strictEqual(defaultsState.palette, 'sky-aero');
@@ -355,6 +356,9 @@ async function main() {
     assert.strictEqual(defaultsState.hasAtmosphere, false, '#theme-atmosphere-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyGlass, false, '#glass-style-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyBtn, false, 'Legacy bottom #settings-btn must be removed');
+    assert.ok(defaultsState.fontUiIsolated, '#engine-dropdown must resolve --font-ui');
+    assert.ok(defaultsState.settingsFontFamily.includes('Noto Sans SC'), `Settings fontFamily must include Noto Sans SC, got: ${defaultsState.settingsFontFamily}`);
+    assert.ok(!defaultsState.settingsFontFamily.includes('Microsoft YaHei UI'), `Settings fontFamily must exclude Microsoft YaHei UI, got: ${defaultsState.settingsFontFamily}`);
 
     const iconGeometry = await page.evaluate(() => {
       const engineSvg = document.querySelector('#engine-toggle svg').getBoundingClientRect();
