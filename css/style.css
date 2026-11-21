@@ -1530,7 +1530,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 15px 18px 15px 20px;
+    padding: 12px 14px 12px 18px;
     border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 48%, transparent);
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 100%);
     flex-shrink: 0;
@@ -1541,30 +1541,19 @@
   }
 
   .settings-panel-header h2 {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 1.12rem;
-    font-weight: 600;
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 500;
+    line-height: 1.3;
     color: var(--panel-heading-text);
-    letter-spacing: 0.02em;
+    letter-spacing: 0.04em;
     font-family: var(--font-ui);
   }
 
-  .settings-window-orb {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: radial-gradient(circle at 34% 28%, #ffffff 0%, #8ae2ff 42%, #1982d8 82%, #0c4d8f 100%);
-    border: 1px solid rgba(255, 255, 255, 0.78);
-    box-shadow: 0 2px 6px rgba(24, 100, 171, 0.3), inset 0 1px 2px rgba(255, 255, 255, 0.9);
-  }
-
   .settings-close-btn {
-    min-width: 38px;
-    min-height: 36px;
-    padding: 6px 10px;
+    min-width: 34px;
+    min-height: 32px;
+    padding: 5px 8px;
     border-radius: 9px;
     border: 1px solid color-mix(in srgb, var(--panel-border) 55%, transparent);
     background: color-mix(in srgb, var(--panel-input-bg) 62%, transparent);

@@ -347,6 +347,7 @@ async function main() {
       hasAtmosphere: document.getElementById('theme-atmosphere-options') !== null,
       hasLegacyGlass: document.getElementById('glass-style-options') !== null,
       hasLegacyBtn: document.getElementById('settings-btn') !== null,
+      hasSettingsOrb: document.querySelector('.settings-window-orb') !== null,
       fontUiIsolated: getComputedStyle(document.getElementById('engine-dropdown')).fontFamily !== '',
       settingsFontFamily: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
     }));
@@ -356,6 +357,7 @@ async function main() {
     assert.strictEqual(defaultsState.hasAtmosphere, false, '#theme-atmosphere-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyGlass, false, '#glass-style-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyBtn, false, 'Legacy bottom #settings-btn must be removed');
+    assert.strictEqual(defaultsState.hasSettingsOrb, false, '.settings-window-orb must be removed');
     assert.ok(defaultsState.fontUiIsolated, '#engine-dropdown must resolve --font-ui');
     assert.ok(defaultsState.settingsFontFamily.includes('Noto Sans SC'), `Settings fontFamily must include Noto Sans SC, got: ${defaultsState.settingsFontFamily}`);
     assert.ok(!defaultsState.settingsFontFamily.includes('Microsoft YaHei UI'), `Settings fontFamily must exclude Microsoft YaHei UI, got: ${defaultsState.settingsFontFamily}`);
@@ -393,7 +395,18 @@ async function main() {
     const splitLayout = await page.evaluate(() => {
       const panelRect = document.getElementById('settings-panel').getBoundingClientRect();
       const stageRect = document.getElementById('newtab-stage').getBoundingClientRect();
-      return { panelRect, stageRect };
+      const headerRect = document.querySelector('.settings-panel-header').getBoundingClientRect();
+      const titleEl = document.getElementById('settings-panel-title');
+      const titleRect = titleEl.getBoundingClientRect();
+      const closeRect = document.getElementById('settings-close').getBoundingClientRect();
+      return {
+        panelRect,
+        stageRect,
+        headerRect,
+        titleRect,
+        closeRect,
+        titleWeight: getComputedStyle(titleEl).fontWeight,
+      };
     });
     assert(
       splitLayout.panelRect.left < 40 && splitLayout.panelRect.width <= 460,
@@ -405,6 +418,12 @@ async function main() {
       && splitLayout.stageRect.height < 700,
       `Expected shrunk #newtab-stage preview on right workspace, got ${JSON.stringify(splitLayout.stageRect)}`,
     );
+    assert(
+      splitLayout.titleRect.left - splitLayout.headerRect.left <= 30
+      && splitLayout.titleRect.right < splitLayout.closeRect.left,
+      `Expected left-aligned settings title to left of close button, got ${JSON.stringify({ header: splitLayout.headerRect, title: splitLayout.titleRect, close: splitLayout.closeRect })}`,
+    );
+    assert.strictEqual(splitLayout.titleWeight, '500', 'Settings title must use softer font-weight 500');
 
     // Interactive preview: click engine toggle inside shrunk #newtab-stage, Esc closes popup first without closing Settings
     await page.click('#engine-toggle');
