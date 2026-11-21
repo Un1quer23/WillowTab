@@ -204,7 +204,7 @@ export function initSearch({ openSettings } = {}) {
 
   function syncSuggestionHeight() {
     if (suggestionsEl.hidden) return;
-    wrapper.style.setProperty('--suggestions-height', `${suggestionsEl.getBoundingClientRect().height}px`);
+    wrapper.style.setProperty('--suggestions-height', `${suggestionsEl.offsetHeight}px`);
   }
 
   function showSuggestions() {
@@ -452,6 +452,7 @@ export function initSearch({ openSettings } = {}) {
       document.activeElement.click();
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       closeEngineDropdown();
       toggle.focus();
     } else if (e.key === 'Tab') {
@@ -509,10 +510,12 @@ export function initSearch({ openSettings } = {}) {
     if (selectedSuggestIndex >= 0 && items[selectedSuggestIndex]) {
       const selected = items[selectedSuggestIndex];
       input.setAttribute('aria-activedescendant', selected.id);
-      const item = selected.getBoundingClientRect();
-      const viewport = suggestionsEl.getBoundingClientRect();
-      if (item.top < viewport.top) suggestionsEl.scrollTop += item.top - viewport.top;
-      else if (item.bottom > viewport.bottom) suggestionsEl.scrollTop += item.bottom - viewport.bottom;
+      const itemTop = selected.offsetTop;
+      const itemBottom = itemTop + selected.offsetHeight;
+      if (itemTop < suggestionsEl.scrollTop) suggestionsEl.scrollTop = itemTop;
+      else if (itemBottom > suggestionsEl.scrollTop + suggestionsEl.clientHeight) {
+        suggestionsEl.scrollTop = itemBottom - suggestionsEl.clientHeight;
+      }
     } else {
       input.removeAttribute('aria-activedescendant');
     }
@@ -521,7 +524,10 @@ export function initSearch({ openSettings } = {}) {
   input.addEventListener('keydown', (event) => {
     if (composing || event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
-      if (!suggestionsEl.hidden) event.preventDefault();
+      if (!suggestionsEl.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       cancelSuggestions();
       return;
     }

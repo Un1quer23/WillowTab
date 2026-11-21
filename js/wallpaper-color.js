@@ -697,6 +697,7 @@
   }
 
   const api = {
+    getStageRect,
     analyzeControlSurface,
     analyzeTextSurface,
     solveControlPair,

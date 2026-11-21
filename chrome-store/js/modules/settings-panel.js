@@ -447,7 +447,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       clearStagePreviewVars();
       return false;
     }
-    const sidebarWidth = vw >= 1120 ? 420 : 380;
+    const sidebarWidth = vw >= 1120 ? 448 : 390;
     const sidebarOuter = sidebarWidth + 14;
     const padX = Math.max(24, Math.round(vw * 0.03));
     const padY = Math.max(32, Math.round(vh * 0.05));

@@ -307,11 +307,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   function sampleSurfaceImage(img) {
     const target = document.querySelector('.search-input-wrapper') || document.querySelector('.search-input');
     if (!target || !img || !img.naturalWidth || !img.naturalHeight) return null;
-    const rect = target.getBoundingClientRect();
+    const rect = window.__willowWallpaperColor?.getStageRect?.(target) || target.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
 
-    const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
-    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+    const { width: viewportWidth, height: viewportHeight } = getStageViewport();
     const scale = Math.max(viewportWidth / img.naturalWidth, viewportHeight / img.naturalHeight);
     const drawnWidth = img.naturalWidth * scale;
     const drawnHeight = img.naturalHeight * scale;

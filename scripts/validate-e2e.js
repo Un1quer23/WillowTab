@@ -392,8 +392,8 @@ async function main() {
       return { panelRect, stageRect };
     });
     assert(
-      splitLayout.panelRect.left < 40 && splitLayout.panelRect.width <= 440,
-      `Expected compact left settings sidebar <= 440px, got ${JSON.stringify(splitLayout.panelRect)}`,
+      splitLayout.panelRect.left < 40 && splitLayout.panelRect.width <= 460,
+      `Expected compact left settings sidebar <= 460px, got ${JSON.stringify(splitLayout.panelRect)}`,
     );
     assert(
       splitLayout.stageRect.left >= splitLayout.panelRect.right - 2
@@ -843,15 +843,26 @@ async function main() {
     await page.locator('#shadow-slider').dispatchEvent('input');
     assert.strictEqual(await page.evaluate(() => document.getElementById('shadow-slider').getAttribute('aria-valuetext')), '0');
 
-    // Verify canvas serif font does NOT leak onto centered Aero UI chrome
+    // Verify canvas serif font isolates UI chrome yet applies identically across search input & suggestions
     const panelFontBefore = await page.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).fontFamily);
     await page.click('#font-options [data-font="serif"]');
+    await page.fill('#search-input', 'hi');
+    await page.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
     const fontIsolation = await page.evaluate(() => ({
       bodyFont: getComputedStyle(document.body).fontFamily,
       panelFont: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
+      inputFont: getComputedStyle(document.getElementById('search-input')).fontFamily,
+      suggestFont: getComputedStyle(document.querySelector('#suggestions-dropdown .suggest-item')).fontFamily,
     }));
     assert.strictEqual(fontIsolation.panelFont, panelFontBefore, 'UI chrome font must stay isolated from canvas serif font');
     assert(fontIsolation.bodyFont.includes('Georgia'), `Expected canvas body font Georgia, got ${fontIsolation.bodyFont}`);
+    assert.strictEqual(
+      fontIsolation.suggestFont,
+      fontIsolation.inputFont,
+      `Suggestion items must match search input font (${fontIsolation.inputFont} vs ${fontIsolation.suggestFont})`,
+    );
+    await page.keyboard.press('Escape');
+    await page.fill('#search-input', '');
     await page.click('#font-options [data-font="system"]');
 
     // Verify embedded About tab inside centered settings
@@ -1419,7 +1430,60 @@ async function main() {
     // Scaled preview stage must solve to the same bright polarity as fullscreen via getStageRect()
     await assertBrightControl('#engine-toggle', 'blue-sky split-preview #engine-toggle');
     await assertBrightControl('#search-submit', 'blue-sky split-preview #search-submit');
+
+    // Verify neutral light wallpaper settings glass (no solid-theme cold blue tint)
+    const neutralLightBg = await skyPage.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).backgroundColor);
+    const neutralLightRgb = parseRgb(neutralLightBg);
+    assert(
+      neutralLightRgb && neutralLightRgb.r > 220 && neutralLightRgb.g > 220 && neutralLightRgb.b > 220
+      && Math.abs(neutralLightRgb.b - neutralLightRgb.r) <= 10,
+      `Light wallpaper settings panel must stay neutral frost without cold blue cast, got ${neutralLightBg}`,
+    );
+
+    // Split-preview suggestions height check: must NOT overflow the scaled glass backdrop
+    await skyPage.click('#search-input');
+    await skyPage.fill('#search-input', 'hi');
+    await skyPage.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
+    await skyPage.waitForTimeout(220);
+    const splitSuggestBounds = await skyPage.evaluate(() => {
+      const wrap = document.querySelector('.search-input-wrapper');
+      const list = document.getElementById('suggestions-dropdown');
+      const beforeStyle = getComputedStyle(wrap, '::before');
+      return {
+        varHeight: parseFloat(wrap.style.getPropertyValue('--suggestions-height')),
+        listOffsetHeight: list.offsetHeight,
+        wrapOffsetHeight: wrap.offsetHeight,
+        beforeHeight: parseFloat(beforeStyle.height),
+      };
+    });
+    assert(
+      Math.abs(splitSuggestBounds.varHeight - splitSuggestBounds.listOffsetHeight) <= 1,
+      `Scaled --suggestions-height (${splitSuggestBounds.varHeight}) must match unscaled offsetHeight (${splitSuggestBounds.listOffsetHeight})`,
+    );
+    assert(
+      Math.abs(splitSuggestBounds.beforeHeight - (splitSuggestBounds.wrapOffsetHeight + splitSuggestBounds.listOffsetHeight)) <= 1.5,
+      `Glass backdrop height (${splitSuggestBounds.beforeHeight}) must enclose all suggestions (${splitSuggestBounds.wrapOffsetHeight + splitSuggestBounds.listOffsetHeight})`,
+    );
+    await maybeScreenshot(skyPage, 'vista-split-preview-suggestions.png');
+    await skyPage.keyboard.press('Escape');
+    await skyPage.fill('#search-input', '');
+    await skyPage.evaluate(() => document.getElementById('search-input').blur());
+    await skyPage.waitForTimeout(200);
     await maybeScreenshot(skyPage, 'vista-split-preview-wallpaper.png');
+
+    // Auto-linked dark wallpaper settings glass: even in Light Display Mode, switching surfaceMode=dark turns panel dark smoked glass
+    await skyPage.click('#wallpaper-surface-mode-options [data-surface-mode="dark"]');
+    await skyPage.waitForTimeout(320);
+    const linkedDarkBg = await skyPage.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).backgroundColor);
+    const linkedDarkRgb = parseRgb(linkedDarkBg);
+    assert(
+      linkedDarkRgb && linkedDarkRgb.r < 45 && linkedDarkRgb.g < 45 && linkedDarkRgb.b < 50,
+      `Dark wallpaper surface must auto-link Settings to neutral dark smoked glass, got ${linkedDarkBg}`,
+    );
+    await maybeScreenshot(skyPage, 'vista-split-preview-wallpaper-dark.png');
+
+    await skyPage.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
+    await skyPage.waitForTimeout(240);
 
     await skyPage.click('#settings-close');
     await skyPage.waitForTimeout(280);
