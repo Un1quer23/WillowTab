@@ -2,7 +2,6 @@
   const STORAGE_KEY = 'theme';
   const DEFAULT_LIGHT_PALETTE = 'sky-aero';
   const DEFAULT_DARK_PALETTE = 'midnight-aero';
-  const DEFAULT_RADIUS = '28px';
   const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip'];
   const DEFAULT_CLOCK_STYLE = 'mono';
   const SEARCH_GLASS_STYLES = ['crystal', 'classic', 'minimal'];
@@ -120,7 +119,6 @@
     syncPalette(prefs);
     setClockStyle(settings.clockStyle);
     setSearchGlassStyle(settings.searchGlassStyle);
-    html.style.setProperty('--radius-ui', settings.radius === undefined ? DEFAULT_RADIUS : settings.radius);
     html.dataset.startupBackground = 'theme';
     html.style.backgroundColor = 'var(--startup-background-color, var(--bg-primary))';
 
@@ -168,7 +166,6 @@
     defaultDarkPalette: DEFAULT_DARK_PALETTE,
     lightPalettes: LIGHT_PALETTE_IDS,
     darkPalettes: DARK_PALETTE_IDS,
-    defaultRadius: DEFAULT_RADIUS,
     clockStyles: CLOCK_STYLES,
     defaultClockStyle: DEFAULT_CLOCK_STYLE,
     setClockStyle,

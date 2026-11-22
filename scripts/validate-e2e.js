@@ -346,8 +346,10 @@ async function main() {
       searchGlass: document.documentElement.dataset.searchGlass,
       hasAtmosphere: document.getElementById('theme-atmosphere-options') !== null,
       hasLegacyGlass: document.getElementById('glass-style-options') !== null,
+      hasRadiusOptions: document.getElementById('radius-options') !== null,
       hasLegacyBtn: document.getElementById('settings-btn') !== null,
       hasSettingsOrb: document.querySelector('.settings-window-orb') !== null,
+      searchInputRadius: parseFloat(getComputedStyle(document.getElementById('search-input')).borderTopLeftRadius),
       fontUiIsolated: getComputedStyle(document.getElementById('engine-dropdown')).fontFamily !== '',
       settingsFontFamily: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
     }));
@@ -356,8 +358,10 @@ async function main() {
     assert.strictEqual(defaultsState.searchGlass, 'minimal');
     assert.strictEqual(defaultsState.hasAtmosphere, false, '#theme-atmosphere-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyGlass, false, '#glass-style-options must be removed');
+    assert.strictEqual(defaultsState.hasRadiusOptions, false, '#radius-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyBtn, false, 'Legacy bottom #settings-btn must be removed');
     assert.strictEqual(defaultsState.hasSettingsOrb, false, '.settings-window-orb must be removed');
+    assert(Math.abs(defaultsState.searchInputRadius - 28) <= 0.5, `Search input must stay capsule 28px, got ${defaultsState.searchInputRadius}`);
     assert.ok(defaultsState.fontUiIsolated, '#engine-dropdown must resolve --font-ui');
     assert.ok(defaultsState.settingsFontFamily.includes('Noto Sans SC'), `Settings fontFamily must include Noto Sans SC, got: ${defaultsState.settingsFontFamily}`);
     assert.ok(!defaultsState.settingsFontFamily.includes('Microsoft YaHei UI'), `Settings fontFamily must exclude Microsoft YaHei UI, got: ${defaultsState.settingsFontFamily}`);
@@ -1103,7 +1107,9 @@ async function main() {
           startdate: key,
           enddate: key,
           url: `/th?id=OHR.Day${idx}.jpg`,
-          copyright: `Bing Mock Scene ${idx} (© Mock Photographer ${idx})`,
+          copyright: idx === 1
+            ? 'Bing Mock Scene 1 · 法国普罗旺斯-阿尔卑斯-蓝色海岸大区尼斯 (© Siripong Kaewla-iad/Getty Images)'
+            : `Bing Mock Scene ${idx} (© Mock Photographer ${idx})`,
           copyrightlink: `/search?q=BingScene${idx}`,
           title: `Scene Title ${idx}`,
         };
@@ -1204,14 +1210,18 @@ async function main() {
     assert.strictEqual(afterDupSave.count, 1, 'Saving same Bing wallpaper twice must deduplicate');
     assert.strictEqual(afterDupSave.duplicate, true);
 
-    // Check attribution stays in bounds and does not overlap search across 1280x800, 1280x480, and 340x700
+    // Check attribution stays in bounds, displays full text on desktop, fits mobile, and harmonizes glass across 1280x800, 1280x480, and 340x700
     await bingPage.click('#settings-close');
     await bingPage.waitForTimeout(320);
     for (const vp of [{ width: 1280, height: 800 }, { width: 1280, height: 480 }, { width: 340, height: 700 }]) {
       await bingPage.setViewportSize(vp);
       const layout = await bingPage.evaluate(() => {
-        const attrRect = document.getElementById('wallpaper-attribution').getBoundingClientRect();
+        const attr = document.getElementById('wallpaper-attribution');
+        const link = document.getElementById('wallpaper-attribution-link');
+        const textEl = document.getElementById('wallpaper-attribution-text');
+        const attrRect = attr.getBoundingClientRect();
         const searchRect = document.querySelector('.search-section').getBoundingClientRect();
+        const linkStyle = getComputedStyle(link);
         const overlapsSearch = !(
           attrRect.right <= searchRect.left - 2
           || attrRect.left >= searchRect.right + 2
@@ -1223,21 +1233,55 @@ async function main() {
           overflowX: document.documentElement.scrollWidth > window.innerWidth,
           inBounds: attrRect.left >= 0 && attrRect.right <= window.innerWidth && attrRect.bottom <= window.innerHeight,
           overlapsSearch,
+          attrWidth: attrRect.width,
+          textScrollWidth: textEl.scrollWidth,
+          textClientWidth: textEl.clientWidth,
+          linkRadius: parseFloat(linkStyle.borderTopLeftRadius),
+          backdropFilter: linkStyle.backdropFilter || linkStyle.webkitBackdropFilter || '',
         };
       });
       assert.strictEqual(layout.hasLegacySettingsBtn, false);
       assert.strictEqual(layout.overflowX, false, `${vp.width}x${vp.height} Bing page overflow`);
       assert.strictEqual(layout.inBounds, true, `${vp.width}x${vp.height} attribution clipped outside viewport`);
       assert.strictEqual(layout.overlapsSearch, false, `${vp.width}x${vp.height} attribution overlaps .search-section`);
+      assert(layout.linkRadius >= 16, `${vp.width}x${vp.height} attribution pill must remain capsule-shaped, got ${layout.linkRadius}`);
+      assert(layout.backdropFilter.includes('brightness('), `${vp.width}x${vp.height} wallpaper attribution must harmonize glass brightness filter, got ${layout.backdropFilter}`);
+      if (vp.width >= 900) {
+        assert(layout.attrWidth > 400, `${vp.width}x${vp.height} desktop attribution must exceed old 360px cap, got ${layout.attrWidth}`);
+        assert(
+          layout.textScrollWidth <= layout.textClientWidth + 1,
+          `${vp.width}x${vp.height} desktop attribution text truncated (${layout.textScrollWidth} > ${layout.textClientWidth})`,
+        );
+      } else {
+        assert(
+          layout.attrWidth >= 260 && layout.attrWidth <= 317,
+          `${vp.width}x${vp.height} mobile attribution must utilize centered viewport width cleanly, got ${layout.attrWidth}`,
+        );
+      }
+      if (vp.width === 1280 && vp.height === 800) {
+        await maybeScreenshot(bingPage, 'vista-bing-attribution.png');
+      }
     }
 
-    // Offline reload must still display cached Bing wallpaper & attribution without errors
+    // Offline reload must still display cached Bing wallpaper & attribution without errors, and ignore legacy radius='4px'
     await bingPage.setViewportSize({ width: 1280, height: 800 });
+    await bingPage.evaluate(() => {
+      localStorage.setItem('newtab-setting:radius', JSON.stringify({ value: '4px', version: '' }));
+      localStorage.setItem('newtab-settings', JSON.stringify({ radius: '4px' }));
+    });
     bingState.offline = true;
     await bingPage.reload({ waitUntil: 'networkidle' });
     await bingPage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
-    assert.strictEqual(await bingPage.evaluate(() => document.getElementById('wallpaper-attribution').hidden), false);
-    assert(await bingPage.evaluate(() => document.getElementById('wallpaper-attribution-text').textContent.includes('Bing Mock Scene 1')));
+    const postLegacyReload = await bingPage.evaluate(() => ({
+      attrHidden: document.getElementById('wallpaper-attribution').hidden,
+      attrText: document.getElementById('wallpaper-attribution-text').textContent,
+      inlineRadius: document.documentElement.style.getPropertyValue('--radius-ui'),
+      searchRadius: parseFloat(getComputedStyle(document.getElementById('search-input')).borderTopLeftRadius),
+    }));
+    assert.strictEqual(postLegacyReload.attrHidden, false);
+    assert(postLegacyReload.attrText.includes('Bing Mock Scene 1'));
+    assert.strictEqual(postLegacyReload.inlineRadius, '', 'Legacy saved radius must not inject inline --radius-ui override');
+    assert(Math.abs(postLegacyReload.searchRadius - 28) <= 0.5, `Legacy saved radius must stay locked at 28px capsule, got ${postLegacyReload.searchRadius}`);
     await bingContext.close();
 
     // 7. Chrome Web Store Bing optional permission + navigator.locks race test

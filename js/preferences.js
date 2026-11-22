@@ -3,7 +3,7 @@
   const FIELD_PREFIX = 'newtab-setting:';
   const FIELDS = [
     'bgColor', 'lightPalette', 'darkPalette', 'searchGlassStyle',
-    'font', 'radius', 'overlayStrength', 'shadowStrength', 'tabTitle', 'showGreeting',
+    'font', 'overlayStrength', 'shadowStrength', 'tabTitle', 'showGreeting',
     'clockStyle', 'clockFormat', 'showSeconds', 'clockSubtitleMode', 'clockSubtitleText',
     'searchMottoMode', 'searchMottoText',
     'wallpaperReadability', 'wallpaperSurfaceMode', 'enableSuggestions', 'bingEnabled',

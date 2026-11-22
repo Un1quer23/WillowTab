@@ -37,7 +37,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     wallpapers: [],
     activeWallpaperId: '',
     font: 'system',
-    radius: themeApi?.defaultRadius || '28px',
     overlayStrength: 25,
     shadowStrength: 25,
     tabTitle: '',
@@ -75,7 +74,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   const shadowSlider = document.getElementById('shadow-slider');
   const shadowValue = document.getElementById('shadow-value');
   const fontOptions = document.getElementById('font-options');
-  const radiusOptions = document.getElementById('radius-options');
   const tabTitleInput = document.getElementById('tab-title-input');
   const suggestionsToggle = document.getElementById('suggestions-toggle');
   const onboardingReplayBtn = document.getElementById('onboarding-replay-btn');
@@ -253,10 +251,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     document.documentElement.style.setProperty('--font-body', stack);
   }
 
-  function applyRadius() {
-    document.documentElement.style.setProperty('--radius-ui', settings.radius);
-  }
-
   function applyTabTitle() {
     document.title = settings.tabTitle || 'WillowTab';
   }
@@ -339,7 +333,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     overlayValue.textContent = `${settings.overlayStrength}%`;
 
     syncRadioOptions(fontOptions, '.font-option', 'font', settings.font);
-    syncRadioOptions(radiusOptions, '.theme-option', 'radius', settings.radius);
 
     if (document.activeElement !== tabTitleInput) tabTitleInput.value = settings.tabTitle || '';
     syncUISuggestions();
@@ -362,7 +355,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       themeApi?.setSearchGlassStyle?.(settings.searchGlassStyle);
     },
     font: applyFont,
-    radius: applyRadius,
     overlayStrength: () => wallpaperView.updateWallpaperPresentation(),
     shadowStrength: () => wallpaperView.applyShadowStrength(),
     tabTitle: applyTabTitle,
@@ -518,7 +510,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     themeApi?.setSearchGlassStyle?.(settings.searchGlassStyle);
     wallpaperView.applyBackground();
     applyFont();
-    applyRadius();
     wallpaperView.applyShadowStrength();
     applyTabTitle();
     syncUISuggestions();
@@ -599,19 +590,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     syncUI();
   });
 
-  radiusOptions.addEventListener('click', (e) => {
-    const opt = e.target.closest('.theme-option');
-    if (!opt) return;
-    settings.radius = opt.dataset.radius;
-    saveSetting('radius');
-    applyRadius();
-    syncUI();
-  });
-
-  [
-    [fontOptions, '.font-option'],
-    [radiusOptions, '.theme-option'],
-  ].forEach(([container, selector]) => enableRadioKeyboard(container, selector));
+  enableRadioKeyboard(fontOptions, '.font-option');
 
   if (onboardingReplayBtn && onboardingApi) {
     onboardingReplayBtn.addEventListener('click', () => {

@@ -70,6 +70,7 @@ function assertRuntimeWiring() {
     }
     assert.doesNotMatch(html, /id="theme-atmosphere-options"/, `${label} #theme-atmosphere-options must be removed`);
     assert.doesNotMatch(html, /id="glass-style-options"/, `${label} panel-level #glass-style-options must be removed`);
+    assert.doesNotMatch(html, /id="radius-options"/, `${label} #radius-options must be removed`);
     assert.match(html, /id="search-glass-options"/);
     for (const style of ['crystal', 'classic', 'minimal']) {
       assert.match(html, new RegExp(`data-search-glass="${style}"`), `${label} missing search glass style ${style}`);
@@ -130,7 +131,7 @@ function assertRuntimeWiring() {
     assert.match(theme, /const DEFAULT_SEARCH_GLASS_STYLE = 'minimal'/);
     assert.match(theme, /wallpaperAssets\?\.readStartupLibrary\(\)/);
     assert.match(theme, /setSearchGlassStyle\(/);
-    assert.doesNotMatch(theme, /setThemeAtmosphere|setGlassStyle|setSettingsButtonPosition/);
+    assert.doesNotMatch(theme, /setThemeAtmosphere|setGlassStyle|setSettingsButtonPosition|defaultRadius|--radius-ui/);
     assert.match(theme, /syncPalette\(/);
     assert.match(theme, /addEventListener\('storage'/);
     assert.doesNotMatch(theme, /applySolidPalette/);
@@ -151,7 +152,7 @@ function assertRuntimeWiring() {
     assert.match(settingsPanel, /savedPreferences\.showGreeting === false/);
     assert.match(settingsPanel, /setSettingsCategory/);
     assert.match(settingsPanel, /onboarding-replay-btn/);
-    assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML|clock-open-btn/);
+    assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML|clock-open-btn|radiusOptions|applyRadius/);
   }
 }
 
