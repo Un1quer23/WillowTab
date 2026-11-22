@@ -231,6 +231,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-submit-hover-color',
       '--wallpaper-search-focus-stroke',
       '--wallpaper-action-border',
+      '--wallpaper-search-backdrop-brightness',
       '--wallpaper-analysis-min',
       '--wallpaper-analysis-max',
       '--wallpaper-analysis-target',
@@ -264,8 +265,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }
     const inputSurface = colorApi.mix(wallpaperSurface, inputSurfaceColor, resolvedInputAlpha);
     const useDarkText = primaryLuminance < colorApi.relativeLuminance(inputSurface);
-    const desired = colorApi.parseHex(useDarkText ? '#43627f' : '#bfd4e8');
-    const motto = pickReadableColor([inputSurface], desired, primaryText, 3.2);
+    const desired = colorApi.parseHex(useDarkText ? '#43627f' : '#e2ecf7');
+    const motto = pickReadableColor([inputSurface], desired, primaryText, 4.0);
     const root = document.documentElement;
     root.style.setProperty('--wallpaper-motto-text', motto);
     root.style.setProperty('--wallpaper-search-control-color', textColor);
@@ -357,8 +358,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const root = document.documentElement;
     clearWallpaperAdaptiveVars();
     const effective = brightness * (1 - settings.overlayStrength / 100);
-    const lightSurface = brightness >= 0.62 || effective >= 0.52;
+    const lightSurface = window.__theme.isLightWallpaperSurface(brightness, effective);
     root.style.setProperty('--wallpaper-time-color', lightSurface ? '#132336' : '#f4f8fc');
+    document.body.dataset.wallpaperTimeTone = lightSurface ? 'dark' : 'light';
     const surfaceMode = settings.wallpaperSurfaceMode || 'light';
     const surfaceBrightness = surfaceAnalysis ? surfaceAnalysis.brightness : brightness;
     const surfaceEffective = surfaceBrightness * (1 - settings.overlayStrength / 100);
@@ -369,8 +371,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     document.body.dataset.wallpaperPanelTone = useDarkPanel
       ? 'dark'
       : (adaptiveLightSurface ? 'light' : 'crystal');
+    document.body.dataset.wallpaperSearchTone = (useLightSurface && adaptiveLightSurface) ? 'dark' : 'light';
     const protectionBoost = Math.min(0.18, Math.max(0, complexity) * 0.18);
-    const surfaceBoost = Math.min(0.18, Math.max(0, surfaceAnalysis ? surfaceAnalysis.complexity : complexity) * 0.18);
+    const surfaceComplexity = Math.max(0, surfaceAnalysis ? surfaceAnalysis.complexity : complexity);
+    const surfaceBoost = Math.min(0.18, surfaceComplexity * 0.18);
     if (settings.wallpaperReadability) {
       if (lightSurface) {
         const brightnessReference = Math.max(effective, brightness * 0.82);
@@ -379,21 +383,34 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         root.style.setProperty('--wallpaper-greeting-color', '#2c4866');
         root.style.setProperty('--wallpaper-protection-bg', `rgba(255,255,255,${protection.toFixed(3)})`);
       } else {
-        const protection = Math.min(0.4, (effective < 0.36 ? 0.14 : 0.22) + protectionBoost);
+        const protection = Math.min(
+          0.46,
+          (effective < 0.36 ? 0.14 : (0.24 + Math.max(0, effective - 0.36) * 0.45)) + protectionBoost,
+        );
         root.style.setProperty('--wallpaper-time-color', '#f4f8fc');
         root.style.setProperty('--wallpaper-greeting-color', '#dcebf8');
         root.style.setProperty('--wallpaper-protection-bg', `rgba(10,20,34,${protection.toFixed(3)})`);
       }
       if (useLightSurface) {
-        const inputAlpha = Math.min(0.32, 0.18 + surfaceBoost * 0.52);
+        const textColor = adaptiveLightSurface ? '#132336' : '#f4f8fc';
+        const backdropBrightness = adaptiveLightSurface
+          ? 1.04
+          : (surfaceEffective <= 0.36 && surfaceComplexity < 0.25)
+            ? 1
+            : Math.max(0.66, 1 - Math.max(0, surfaceEffective - 0.34) * 0.95 - Math.max(0, surfaceComplexity - 0.20) * 0.28);
+        const inputAlpha = adaptiveLightSurface
+          ? Math.min(0.66, Math.max(0.46, 0.44 + surfaceBoost * 0.6))
+          : backdropBrightness < 0.99
+            ? Math.min(0.22, 0.14 + surfaceBoost * 0.28)
+            : Math.min(0.32, 0.18 + surfaceBoost * 0.52);
         const buttonAlpha = Math.min(0.24, 0.14 + surfaceBoost * 0.32);
         const buttonHoverAlpha = Math.min(0.28, 0.18 + surfaceBoost * 0.32);
-        const textColor = adaptiveLightSurface ? '#132336' : '#f4f8fc';
+        root.style.setProperty('--wallpaper-search-backdrop-brightness', backdropBrightness.toFixed(3));
         const resolvedInputAlpha = applyWallpaperMottoColor(
           textColor,
           { r: 248, g: 252, b: 255 },
           inputAlpha,
-          surfaceEffective,
+          Math.min(1, surfaceEffective * backdropBrightness),
         );
         root.style.setProperty('--wallpaper-text-color', textColor);
         root.style.setProperty('--wallpaper-input-bg', `rgba(248,252,255,${resolvedInputAlpha.toFixed(3)})`);
@@ -410,6 +427,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         root.style.setProperty('--wallpaper-surface-border', 'rgba(255,255,255,0.48)');
       } else {
         const veryDark = surfaceEffective < 0.36;
+        const backdropBrightness = surfaceEffective > 0.42
+          ? Math.max(0.76, 1 - (surfaceEffective - 0.42) * 0.7)
+          : 1;
         const inputAlpha = veryDark
           ? Math.min(0.46, 0.32 + surfaceBoost * 0.72)
           : Math.min(0.48, 0.34 + surfaceBoost * 0.72);
@@ -419,11 +439,12 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         const buttonHoverAlpha = veryDark
           ? Math.min(0.42, 0.3 + surfaceBoost * 0.52)
           : Math.min(0.44, 0.32 + surfaceBoost * 0.52);
+        root.style.setProperty('--wallpaper-search-backdrop-brightness', backdropBrightness.toFixed(3));
         const resolvedInputAlpha = applyWallpaperMottoColor(
           '#f4f8fc',
           { r: 16, g: 28, b: 44 },
           inputAlpha,
-          surfaceEffective,
+          surfaceEffective * backdropBrightness,
         );
         root.style.setProperty('--wallpaper-text-color', '#f4f8fc');
         root.style.setProperty('--wallpaper-input-bg', `rgba(16,28,44,${resolvedInputAlpha.toFixed(3)})`);
@@ -442,6 +463,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       return;
     }
 
+    root.style.setProperty('--wallpaper-search-backdrop-brightness', '1');
     if (surfaceMode === 'light') {
       const textColor = adaptiveLightSurface ? '#132336' : '#f4f8fc';
       const inputAlpha = applyWallpaperMottoColor(
@@ -505,7 +527,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         0.78,
         '#0b467a',
       );
-    } else if (effective < 0.6) {
+    } else if (effective < 0.6 || !lightSurface) {
       const inputAlpha = applyWallpaperMottoColor(
         '#f4f8fc',
         { r: 248, g: 252, b: 255 },
@@ -523,7 +545,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         '#0b467a',
       );
     } else {
-      root.style.removeProperty('--wallpaper-text-color');
+      document.body.dataset.wallpaperSearchTone = 'dark';
+      root.style.setProperty('--wallpaper-text-color', '#132336');
       root.style.removeProperty('--wallpaper-input-bg');
       applyWallpaperMottoColor('#132336', { r: 248, g: 252, b: 255 }, 0.18, effective);
       applyWallpaperMenuSelectionColors(
@@ -574,6 +597,11 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET);
       if (!result) return;
       root.style.setProperty('--wallpaper-time-color', result.color);
+      const colorApi = window.__willowColor;
+      const solvedHex = colorApi?.parseHex?.(result.color);
+      const isDarkTime = solvedHex ? colorApi.relativeLuminance(solvedHex) < 0.35 : false;
+      document.body.dataset.wallpaperTimeTone = isDarkTime ? 'dark' : 'light';
+      root.style.setProperty('--wallpaper-greeting-color', isDarkTime ? '#253b52' : '#e6f0fa');
       root.style.setProperty('--wallpaper-time-analysis-min', result.minimumContrast.toFixed(3));
       root.style.setProperty('--wallpaper-time-analysis-target', WALLPAPER_TIME_TARGET.toFixed(1));
       analyzer.lastTextResult = { analysis, result };
@@ -609,6 +637,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         inputColor: styles.getPropertyValue('--wallpaper-input-bg'),
         hoverColor: styles.getPropertyValue('--wallpaper-button-hover-bg') || styles.getPropertyValue('--wallpaper-button-bg'),
         blurRadius: parseFloat(styles.getPropertyValue('--wallpaper-surface-blur')) || 18,
+        backdropBrightness: parseFloat(styles.getPropertyValue('--wallpaper-search-backdrop-brightness')) || 1,
         targetContrast: WALLPAPER_CONTROL_TARGET,
         solverVersion: analyzer.solverVersion,
         controls: {
@@ -632,6 +661,11 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       root.style.setProperty('--wallpaper-submit-color', submitStyle.normal.color);
       root.style.setProperty('--wallpaper-engine-hover-color', engineStyle.hover.color);
       root.style.setProperty('--wallpaper-submit-hover-color', submitStyle.hover.color);
+      const colorApi = window.__willowColor;
+      const controlHex = colorApi?.parseHex?.(engineStyle.normal.color);
+      if (controlHex) {
+        document.body.dataset.wallpaperSearchTone = colorApi.relativeLuminance(controlHex) < 0.35 ? 'dark' : 'light';
+      }
       root.style.setProperty('--wallpaper-analysis-min', Math.min(
         engineStyle.normal.minimumContrast,
         submitStyle.normal.minimumContrast,
@@ -722,6 +756,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     body.classList.remove('has-wallpaper', 'wallpaper-readable');
     delete body.dataset.wallpaperSurface;
     delete body.dataset.wallpaperPanelTone;
+    delete body.dataset.wallpaperTimeTone;
+    delete body.dataset.wallpaperSearchTone;
     if (!active) body.style.removeProperty('--wallpaper');
     activeWallpaperData = '';
     activeWallpaperImage = null;

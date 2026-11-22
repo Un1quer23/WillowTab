@@ -353,7 +353,7 @@ async function main() {
     }));
     assert.strictEqual(defaultsState.scheme, 'light');
     assert.strictEqual(defaultsState.palette, 'sky-aero');
-    assert.strictEqual(defaultsState.searchGlass, 'crystal');
+    assert.strictEqual(defaultsState.searchGlass, 'minimal');
     assert.strictEqual(defaultsState.hasAtmosphere, false, '#theme-atmosphere-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyGlass, false, '#glass-style-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyBtn, false, 'Legacy bottom #settings-btn must be removed');
@@ -473,7 +473,7 @@ async function main() {
     }));
     assert(capsuleMetrics.navRadius >= 16, `Expected capsule border-radius >= 16 on .settings-nav-item.active, got ${capsuleMetrics.navRadius}`);
     assert(capsuleMetrics.trackRadius >= 16, `Expected capsule border-radius >= 16 on .mode-toggle, got ${capsuleMetrics.trackRadius}`);
-    await page.click('#search-glass-options [data-search-glass="crystal"]');
+    await page.click('#search-glass-options [data-search-glass="minimal"]');
     await page.waitForTimeout(260);
     const lightScrollbarState = await page.evaluate(() => {
       const panes = document.querySelector('.settings-panes');
@@ -1608,9 +1608,9 @@ async function main() {
       await maybeScreenshot(skyPage, `vista-search-${style}.png`);
     }
 
-    // Harmonized wallpaper engine dropdown: matches search bar capsule radius & translucent glass surface
-    await skyPage.evaluate(() => window.__willowPreferences.write('searchGlassStyle', 'crystal'));
-    await skyPage.waitForFunction(() => document.documentElement.dataset.searchGlass === 'crystal');
+    // Harmonized wallpaper engine dropdown: matches search bar capsule radius & translucent glass surface (minimal default)
+    await skyPage.evaluate(() => window.__willowPreferences.write('searchGlassStyle', 'minimal'));
+    await skyPage.waitForFunction(() => document.documentElement.dataset.searchGlass === 'minimal');
     await skyPage.click('#engine-toggle');
     await skyPage.waitForSelector('#engine-dropdown.visible');
     await skyPage.waitForTimeout(220);
@@ -1635,8 +1635,117 @@ async function main() {
     await maybeScreenshot(skyPage, 'vista-engine-dropdown-wallpaper.png');
     await skyContext.close();
 
+    // 10. Sandstone cliff + tree shadow split wallpaper regression (bright legibility + dimmed search backdrop + bright clock)
+    const sandstoneContext = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });
+    const sandstonePage = await sandstoneContext.newPage();
+    sandstonePage.on('pageerror', (err) => errors.push(`sandstone pageerror: ${err.message}`));
+    sandstonePage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`sandstone console.error: ${msg.text()}`);
+    });
+    await sandstonePage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+
+    const sandstonePng = encodePng(960, 600, (x, y, w, h) => {
+      if (x < w * 0.65) {
+        // Textured sunlit warm sandstone + dark stone fissures behind clock and left/center of search bar
+        const strata = ((y * 3 + Math.floor(x / 7) * 5) % 29) < 5;
+        const crack = ((x * 5 + y * 2) % 41) < 5;
+        if (strata && crack) return [64, 48, 36, 255];
+        const wave = Math.sin(x * 0.04) * 14 + Math.cos(y * 0.05) * 12;
+        const r = Math.min(255, Math.max(40, Math.round(212 + wave)));
+        const g = Math.min(255, Math.max(32, Math.round(178 + wave * 0.8)));
+        const b = Math.min(255, Math.max(24, Math.round(138 + wave * 0.6)));
+        return [r, g, b, 255];
+      }
+      if (y < h * 0.36) {
+        return [122, 178, 224, 255];
+      }
+      // Dappled sunlit valley foliage + dark tree shadows on lower right
+      const speckle = ((x * 7 + y * 11) % 19) < 6;
+      return speckle ? [168, 152, 114, 255] : [58, 72, 48, 255];
+    });
+
+    await openSettings(sandstonePage);
+    await sandstonePage.click('#mode-toggle [data-mode="wallpaper"]');
+    await sandstonePage.click('#settings-tab-wallpaper');
+    await sandstonePage.setInputFiles('#wallpaper-photo-input', {
+      name: 'sandstone.png',
+      mimeType: 'image/png',
+      buffer: sandstonePng,
+    });
+    await sandstonePage.waitForSelector('.wallpaper-thumb[data-id]');
+    await sandstonePage.locator('.wallpaper-thumb[data-id]').first().locator('.wallpaper-thumb-main').click();
+    await sandstonePage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
+    await sandstonePage.click('#settings-close');
+    await sandstonePage.waitForFunction(() => (
+      Boolean(document.documentElement.style.getPropertyValue('--wallpaper-engine-color').trim())
+      && Boolean(document.documentElement.style.getPropertyValue('--wallpaper-time-analysis-min').trim())
+    ));
+    await sandstonePage.waitForTimeout(220);
+
+    const sandstoneState = await sandstonePage.evaluate(() => {
+      const rootStyle = getComputedStyle(document.documentElement);
+      return {
+        searchGlass: document.documentElement.dataset.searchGlass,
+        timeTone: document.body.dataset.wallpaperTimeTone,
+        timeColor: getComputedStyle(document.querySelector('.time-display')).color,
+        engineColor: getComputedStyle(document.getElementById('engine-toggle')).color,
+        submitColor: getComputedStyle(document.getElementById('search-submit')).color,
+        inputColor: getComputedStyle(document.getElementById('search-input')).color,
+        backdropBrightness: parseFloat(rootStyle.getPropertyValue('--wallpaper-search-backdrop-brightness')),
+      };
+    });
+    assert.strictEqual(sandstoneState.searchGlass, 'minimal', 'Sandstone regression must verify default minimal style');
+    assert.strictEqual(sandstoneState.timeTone, 'light', 'Sandstone wallpaper clock must use light tone');
+    assert(relativeLuminance(parseRgb(sandstoneState.timeColor)) > 0.70, `Sandstone clock must be bright, got ${sandstoneState.timeColor}`);
+    assert(relativeLuminance(parseRgb(sandstoneState.engineColor)) > 0.70, `Sandstone #engine-toggle must be bright, got ${sandstoneState.engineColor}`);
+    assert(relativeLuminance(parseRgb(sandstoneState.submitColor)) > 0.70, `Sandstone #search-submit must be bright, got ${sandstoneState.submitColor}`);
+    assert(relativeLuminance(parseRgb(sandstoneState.inputColor)) > 0.70, `Sandstone #search-input must be bright, got ${sandstoneState.inputColor}`);
+    assert.strictEqual(sandstoneState.engineColor, sandstoneState.submitColor, 'Sandstone paired search icons must stay color-locked');
+    assert(
+      Number.isFinite(sandstoneState.backdropBrightness) && sandstoneState.backdropBrightness < 0.90,
+      `Sandstone search backdrop brightness must gently dim (<0.90), got ${sandstoneState.backdropBrightness}`,
+    );
+    await maybeScreenshot(sandstonePage, 'vista-sandstone-readability.png');
+
+    // 11. High-key snow wallpaper control test (must preserve dark ink typography & light panel tone)
+    const snowPng = encodePng(960, 600, (x, y) => {
+      const drift = Math.round(Math.sin(x * 0.02 + y * 0.015) * 4);
+      return [240 + drift, 244 + drift, 249 + drift, 255];
+    });
+    await openSettings(sandstonePage);
+    await sandstonePage.click('#settings-tab-wallpaper');
+    await sandstonePage.click('#wallpaper-library-tab');
+    await sandstonePage.setInputFiles('#wallpaper-photo-input', {
+      name: 'snow.png',
+      mimeType: 'image/png',
+      buffer: snowPng,
+    });
+    await sandstonePage.waitForFunction(() => document.querySelectorAll('.wallpaper-thumb[data-id]').length >= 2);
+    await sandstonePage.locator('.wallpaper-thumb[data-id]', { hasText: 'snow.png' }).locator('.wallpaper-thumb-main').click();
+    await sandstonePage.waitForFunction(() => document.body.dataset.wallpaperPanelTone === 'light');
+    await sandstonePage.click('#settings-close');
+    await sandstonePage.waitForFunction(() => document.body.dataset.wallpaperTimeTone === 'dark');
+    await sandstonePage.waitForTimeout(240);
+
+    const snowState = await sandstonePage.evaluate(() => ({
+      timeTone: document.body.dataset.wallpaperTimeTone,
+      panelTone: document.body.dataset.wallpaperPanelTone,
+      timeColor: getComputedStyle(document.querySelector('.time-display')).color,
+      engineColor: getComputedStyle(document.getElementById('engine-toggle')).color,
+      submitColor: getComputedStyle(document.getElementById('search-submit')).color,
+      inputColor: getComputedStyle(document.getElementById('search-input')).color,
+    }));
+    assert.strictEqual(snowState.timeTone, 'dark', 'High-key snow wallpaper must use dark time tone');
+    assert.strictEqual(snowState.panelTone, 'light', 'High-key snow wallpaper must select light frost settings panel');
+    assert(relativeLuminance(parseRgb(snowState.timeColor)) < 0.15, `Snow clock must use dark ink, got ${snowState.timeColor}`);
+    assert(relativeLuminance(parseRgb(snowState.engineColor)) < 0.15, `Snow #engine-toggle must use dark ink, got ${snowState.engineColor}`);
+    assert(relativeLuminance(parseRgb(snowState.submitColor)) < 0.15, `Snow #search-submit must use dark ink, got ${snowState.submitColor}`);
+    assert(relativeLuminance(parseRgb(snowState.inputColor)) < 0.15, `Snow #search-input must use dark ink, got ${snowState.inputColor}`);
+    await maybeScreenshot(sandstonePage, 'vista-snow-readability.png');
+    await sandstoneContext.close();
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, narrow EN, short 480p, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, narrow EN, short 480p, and dark privacy-policy.');
   } finally {
     await browser.close().catch(() => {});
     server.close();

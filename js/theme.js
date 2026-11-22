@@ -6,7 +6,7 @@
   const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip'];
   const DEFAULT_CLOCK_STYLE = 'mono';
   const SEARCH_GLASS_STYLES = ['crystal', 'classic', 'minimal'];
-  const DEFAULT_SEARCH_GLASS_STYLE = 'crystal';
+  const DEFAULT_SEARCH_GLASS_STYLE = 'minimal';
   const LIGHT_PALETTE_IDS = ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach'];
   const DARK_PALETTE_IDS = ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass'];
   const LEGACY_LIGHT_MAP = {
@@ -109,7 +109,7 @@
   }
 
   function isLightWallpaperSurface(brightness, effective) {
-    return brightness >= 0.62 || effective >= 0.5;
+    return effective >= 0.68 || (brightness >= 0.78 && effective >= 0.62);
   }
 
   function prepareStartupBackground() {

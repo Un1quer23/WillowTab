@@ -33,7 +33,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     bgMode: 'color',
     lightPalette: themeApi?.defaultLightPalette || 'sky-aero',
     darkPalette: themeApi?.defaultDarkPalette || 'midnight-aero',
-    searchGlassStyle: themeApi?.defaultSearchGlassStyle || 'crystal',
+    searchGlassStyle: themeApi?.defaultSearchGlassStyle || 'minimal',
     wallpapers: [],
     activeWallpaperId: '',
     font: 'system',

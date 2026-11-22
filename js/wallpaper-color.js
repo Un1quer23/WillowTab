@@ -1,6 +1,6 @@
 (() => {
   const ANALYSIS_CACHE_LIMIT = 32;
-  const SOLVER_VERSION = 'paired-4.5-polarity-locked-vista-aero-v11';
+  const SOLVER_VERSION = 'paired-4.5-polarity-locked-minimal-v12';
   const CONTROL_DARK_ENDPOINT = '#132336';
   const CONTROL_LIGHT_ENDPOINT = '#f4f8fc';
   const analysisCache = new Map();
@@ -211,9 +211,7 @@
   }
 
   function surfaceLimits(imageData, mask, surfaceOverlays, lowChannelAdjustment = 0) {
-    let low = null;
-    let high = null;
-    let coveredPixels = 0;
+    const samples = [];
     const api = colorApi();
     for (let index = 0; index < imageData.data.length; index += 4) {
       if (mask && mask[index + 3] < 8) continue;
@@ -225,14 +223,22 @@
       surfaceOverlays.forEach((surfaceOverlay) => {
         color = composite(color, surfaceOverlay);
       });
-      const luminance = api.relativeLuminance(color);
-      if (!low || luminance < low.luminance) low = { color, luminance };
-      if (!high || luminance > high.luminance) high = { color, luminance };
-      coveredPixels += 1;
+      samples.push({ color, luminance: api.relativeLuminance(color) });
     }
     const fallback = { color: { r: 127, g: 127, b: 127 }, luminance: 0.212 };
-    const lowLimit = low || fallback;
-    const highLimit = high || fallback;
+    let lowLimit = fallback;
+    let highLimit = fallback;
+    let medianLimit = fallback;
+    if (samples.length) {
+      samples.sort((a, b) => a.luminance - b.luminance);
+      const last = samples.length - 1;
+      const lowIdx = samples.length >= 16 ? Math.floor(last * 0.1) : 0;
+      const highIdx = samples.length >= 16 ? Math.ceil(last * 0.9) : last;
+      const midIdx = Math.floor(last * 0.5);
+      lowLimit = samples[lowIdx];
+      highLimit = samples[highIdx];
+      medianLimit = samples[midIdx];
+    }
     const adjustedLow = lowChannelAdjustment
       ? {
         r: clamp(lowLimit.color.r - lowChannelAdjustment, 0, 255),
@@ -243,8 +249,9 @@
     return {
       surfaces: [adjustedLow, highLimit.color],
       minLuminance: colorApi().relativeLuminance(adjustedLow),
-      maxLuminance: (high || fallback).luminance,
-      coveredPixels,
+      maxLuminance: highLimit.luminance,
+      medianLuminance: medianLimit.luminance,
+      coveredPixels: samples.length,
       rawMinLuminance: lowLimit.luminance,
     };
   }
@@ -301,6 +308,7 @@
       context.inputColor,
       context.hoverColor,
       context.blurRadius,
+      context.backdropBrightness ?? 1,
       context.targetContrast,
       context.solverVersion || SOLVER_VERSION,
       controls,
@@ -376,6 +384,15 @@
         height,
       );
       const pixels = cropContext.getImageData(0, 0, width, height);
+      const backdropBrightness = Number.isFinite(context.backdropBrightness) ? context.backdropBrightness : 1;
+      if (backdropBrightness !== 1) {
+        const data = pixels.data;
+        for (let index = 0; index < data.length; index += 4) {
+          data[index] = clamp(Math.round(data[index] * backdropBrightness), 0, 255);
+          data[index + 1] = clamp(Math.round(data[index + 1] * backdropBrightness), 0, 255);
+          data[index + 2] = clamp(Math.round(data[index + 2] * backdropBrightness), 0, 255);
+        }
+      }
       const mask = await svgMask(control.svg, visualRect, svgRect, width, height, dpr);
       results[name] = {
         normal: surfaceLimits(
@@ -496,11 +513,17 @@
     } else if (preferredPolarity === 'dark') {
       endpoint = darkEndpoint;
     } else {
-      const endpoints = [darkEndpoint, lightEndpoint].map((candidate) => ({
-        endpoint: candidate,
-        ratio: minimumContrast(candidate, surfaces),
-      })).sort((a, b) => b.ratio - a.ratio);
-      endpoint = endpoints[0].endpoint;
+      const darkRatio = minimumContrast(darkEndpoint, surfaces);
+      const lightRatio = minimumContrast(lightEndpoint, surfaces);
+      if (
+        Number.isFinite(state.medianLuminance)
+        && darkRatio < target
+        && lightRatio < target
+      ) {
+        endpoint = state.medianLuminance < 0.42 ? lightEndpoint : darkEndpoint;
+      } else {
+        endpoint = darkRatio >= lightRatio ? darkEndpoint : lightEndpoint;
+      }
     }
     const readable = api.readableColor(surfaces, desired, endpoint, target);
     const endpointHex = api.toHex(endpoint);
@@ -671,20 +694,24 @@
   function solveTextStyle(analysis, desiredColor, target = 6.0) {
     if (!analysis?.surfaces?.length) return null;
     const color = colorApi();
-    const endpoint = [CONTROL_DARK_ENDPOINT, CONTROL_LIGHT_ENDPOINT]
-      .map((hex) => color.parseHex(hex))
-      .sort((first, second) => (
-        minimumContrast(second, analysis.surfaces) - minimumContrast(first, analysis.surfaces)
-      ))[0];
+    const darkEndpoint = color.parseHex(CONTROL_DARK_ENDPOINT);
+    const lightEndpoint = color.parseHex(CONTROL_LIGHT_ENDPOINT);
+    const darkRatio = minimumContrast(darkEndpoint, analysis.surfaces);
+    const lightRatio = minimumContrast(lightEndpoint, analysis.surfaces);
+    let endpoint;
+    if (
+      Number.isFinite(analysis.medianLuminance)
+      && darkRatio < target
+      && lightRatio < target
+    ) {
+      endpoint = analysis.medianLuminance < 0.42 ? lightEndpoint : darkEndpoint;
+    } else {
+      endpoint = darkRatio >= lightRatio ? darkEndpoint : lightEndpoint;
+    }
     const readable = color.readableColor(analysis.surfaces, desiredColor, endpoint, target);
     const resolved = readable.ratio >= target
       ? { color: readable.hex, ratio: readable.ratio }
-      : [CONTROL_DARK_ENDPOINT, CONTROL_LIGHT_ENDPOINT]
-        .map((candidate) => ({
-          color: candidate,
-          ratio: minimumContrast(color.parseHex(candidate), analysis.surfaces),
-        }))
-        .sort((first, second) => second.ratio - first.ratio)[0];
+      : { color: color.toHex(endpoint), ratio: minimumContrast(endpoint, analysis.surfaces) };
     return {
       color: resolved.color,
       scrim: 'rgba(0, 0, 0, 0.0000)',

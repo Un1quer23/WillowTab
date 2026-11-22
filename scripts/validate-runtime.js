@@ -127,7 +127,7 @@ function assertRuntimeWiring() {
     const theme = fs.readFileSync(path.join(root, prefix, 'js', 'theme.js'), 'utf8');
     assert.match(theme, /const DEFAULT_LIGHT_PALETTE = 'sky-aero'/);
     assert.match(theme, /const DEFAULT_DARK_PALETTE = 'midnight-aero'/);
-    assert.match(theme, /const DEFAULT_SEARCH_GLASS_STYLE = 'crystal'/);
+    assert.match(theme, /const DEFAULT_SEARCH_GLASS_STYLE = 'minimal'/);
     assert.match(theme, /wallpaperAssets\?\.readStartupLibrary\(\)/);
     assert.match(theme, /setSearchGlassStyle\(/);
     assert.doesNotMatch(theme, /setThemeAtmosphere|setGlassStyle|setSettingsButtonPosition/);
