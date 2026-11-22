@@ -95,6 +95,7 @@ function assertRuntimeWiring() {
     assert.match(html, /id="wallpaper-bing-tab"/);
     assert.match(html, /id="wallpaper-bing-panel"/);
     assert.match(html, /id="bing-enable-toggle"/);
+    assert.doesNotMatch(html, /id="bing-enable-btn"/, `${label} duplicate #bing-enable-btn must be removed`);
     assert.match(html, /id="wallpaper-attribution"/);
     assert.match(html, /id="wallpaper-attribution-link"[^>]*rel="noopener noreferrer"/);
     assert.match(html, /id="color-presets"[^>]*role="radiogroup"/);
@@ -153,6 +154,12 @@ function assertRuntimeWiring() {
     assert.match(settingsPanel, /setSettingsCategory/);
     assert.match(settingsPanel, /onboarding-replay-btn/);
     assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML|clock-open-btn|radiusOptions|applyRadius/);
+
+    const wallpaperBing = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-bing.js'), 'utf8');
+    assert.doesNotMatch(wallpaperBing, /bingEnableBtn|bing-enable-btn/, `${label} wallpaper-bing must not reference removed #bing-enable-btn`);
+
+    const i18nSource = fs.readFileSync(path.join(root, prefix, 'js', 'i18n.js'), 'utf8');
+    assert.match(i18nSource, /\blist\s*\(\s*key\s*\)/, `${label} js/i18n.js must expose list(key)`);
   }
 }
 
@@ -305,6 +312,7 @@ function createMockElement(tagName, { id = '', className = '' } = {}) {
     dataset: {},
     attributes: {},
     children: [],
+    listeners: {},
     hidden: false,
     dateTime: '',
     offsetWidth: 0,
@@ -332,8 +340,12 @@ function createMockElement(tagName, { id = '', className = '' } = {}) {
         this.className = String(value);
       }
     },
+    removeAttribute(name) { delete this.attributes[name]; },
     getAttribute(name) { return this.attributes[name] ?? null; },
-    addEventListener() {},
+    addEventListener(type, listener) {
+      if (!this.listeners[type]) this.listeners[type] = [];
+      this.listeners[type].push(listener);
+    },
     prepend(node) { this.children.unshift(node); node.parentNode = this; },
     appendChild(node) { this.append(node); return node; },
     append(...nodes) {
@@ -553,6 +565,111 @@ function assertMinuteClock() {
   assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 6);
 }
 
+function assertRichGreetings() {
+  const i18nSource = fs.readFileSync(path.join(root, 'js', 'i18n.js'), 'utf8');
+  const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  const clockSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+
+  const storage = new Map();
+  let now = new Date(2026, 10, 18, 3, 15, 0).getTime(); // Wednesday 03:15 (dawn)
+  const prefs = { clockSubtitleMode: 'greeting' };
+  const listeners = {};
+  const scheduled = [];
+
+  const timeEl = createMockElement('time', { id: 'time', className: 'time-display' });
+  const stageEl = createMockElement('div', { id: 'clock-stage', className: 'clock-stage' });
+  stageEl.append(timeEl);
+  const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
+  sectionEl.append(stageEl);
+  const greetingEl = createMockElement('p', { id: 'greeting', className: 'greeting' });
+  greetingEl.hidden = true;
+
+  const elements = {
+    'clock-section': sectionEl,
+    'clock-stage': stageEl,
+    time: timeEl,
+    greeting: greetingEl,
+  };
+  const sandbox = {
+    Math,
+    Intl,
+    navigator: { language: 'zh-CN' },
+    localStorage: {
+      getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+      setItem(k, v) { storage.set(k, String(v)); },
+    },
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    },
+    document: {
+      readyState: 'complete',
+      hidden: false,
+      documentElement: { dataset: {}, lang: 'zh-CN', getAttribute() { return null; } },
+      getElementById(id) { return elements[id] || null; },
+      querySelectorAll() { return []; },
+      createElement(tag) { return createMockElement(tag); },
+      createElementNS(_ns, tag) { return createMockElement(tag); },
+      addEventListener(type, listener) { listeners[`document:${type}`] = listener; },
+    },
+    window: {
+      matchMedia() { return { matches: false }; },
+      __willowPreferences: {
+        readEntry(key) { return { value: prefs[key] }; },
+        subscribe(listener) { listeners.preferences = listener; },
+      },
+      addEventListener(type, listener) { listeners[`window:${type}`] = listener; },
+    },
+    setTimeout(callback, delay) {
+      scheduled.push({ callback, delay });
+      return scheduled.length;
+    },
+    clearTimeout() {},
+  };
+  sandbox.window.window = sandbox.window;
+  sandbox.window.localStorage = sandbox.localStorage;
+  sandbox.window.document = sandbox.document;
+  sandbox.window.navigator = sandbox.navigator;
+
+  vm.runInNewContext(i18nSource, sandbox, { filename: 'js/i18n.js' });
+  vm.runInNewContext(
+    `${renderersSource}\n${clockSource}\nconst __clockApi = initClock(); __clockApi;`,
+    sandbox,
+    { filename: 'js/modules/clock.js' },
+  );
+
+  const i18n = sandbox.window.__i18n;
+  assert.strictEqual(i18n.t('bing.cachingCount', { count: 8, cached: 3 }), '近 8 天壁纸 · 已缓存 3/8');
+  assert.strictEqual(i18n.list('greetings.dawn').includes(greetingEl.textContent), true, 'Dawn slot must render rich greeting');
+  assert.strictEqual(greetingEl.dataset.interactive, 'true');
+  assert.strictEqual(greetingEl.attributes.title, '点击换一句问候语');
+
+  const initialGreeting = greetingEl.textContent;
+  now += 60000;
+  scheduled.at(-1).callback();
+  assert.strictEqual(greetingEl.textContent, initialGreeting, 'Minute tick within same slot must not randomly swap greeting');
+
+  assert.strictEqual(typeof greetingEl.listeners.click?.[0], 'function', 'Greeting element must attach click handler');
+  greetingEl.listeners.click[0]();
+  const rotatedGreeting = greetingEl.textContent;
+  assert.notStrictEqual(rotatedGreeting, initialGreeting, 'Clicking greeting must switch to another message');
+  assert.strictEqual(i18n.list('greetings.dawn').includes(rotatedGreeting), true);
+  assert.strictEqual(storage.get('willowtab-last-greeting'), rotatedGreeting);
+
+  const friSlot = sandbox.getGreetingSlot(new Date(2026, 10, 20, 15, 0, 0));
+  assert.strictEqual(friSlot.bonusKey, 'greetings.fridayBonus');
+  const satSlot = sandbox.getGreetingSlot(new Date(2026, 10, 21, 10, 0, 0));
+  assert.strictEqual(satSlot.bonusKey, 'greetings.weekendBonus');
+
+  prefs.clockSubtitleMode = 'date';
+  listeners.preferences('clockSubtitleMode');
+  assert.strictEqual(greetingEl.dataset.interactive, undefined);
+  assert.strictEqual(greetingEl.attributes.title, undefined);
+}
+
 function assertBingProviderSecurity() {
   const source = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-providers', 'bing.js'), 'utf8')
     .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
@@ -594,7 +711,19 @@ function assertBingProviderSecurity() {
     copyright: 'Mountain Dawn (© Photographer)',
     copyrightLink: 'https://www.bing.com/search?q=Mountain',
     imageUrl: 'https://www.bing.com/th?id=OHR.Mountain.jpg',
+    uhdImageUrl: '',
   });
+  const withUrlBase = sandbox.normalizeBingImageItem({
+    enddate: '20261120',
+    urlbase: '/th?id=OHR.Peak',
+    copyright: 'Alpine Peak (© Photographer)',
+  });
+  assert.strictEqual(withUrlBase.imageUrl, 'https://www.bing.com/th?id=OHR.Peak_1920x1080.jpg');
+  assert.strictEqual(withUrlBase.uhdImageUrl, 'https://www.bing.com/th?id=OHR.Peak_UHD.jpg');
+  assert.strictEqual(sandbox.normalizeBingImageItem({
+    enddate: '20261120',
+    urlbase: 'https://evil.example/OHR.Peak',
+  }), null);
   assert.strictEqual(sandbox.normalizeBingImageItem({
     enddate: '20261119',
     url: 'https://evil.example/a.jpg',
@@ -663,12 +792,189 @@ function assertWallpaperHoverPolarityLock() {
   assert.strictEqual(pair.engine.hover.color, '#f4f8fc');
 }
 
-assertPolicyBoundaries();
-assertRuntimeWiring();
-assertPrivacyDisclosure();
-assertLegacyPaletteMigration();
-assertMinuteClock();
-assertBingProviderSecurity();
-assertOnboardingLogic();
-assertWallpaperHoverPolarityLock();
-console.log('Runtime validation passed.');
+async function assertBingLibraryRotation() {
+  const assetsSource = fs.readFileSync(path.join(root, 'js', 'assets.js'), 'utf8');
+  const localStore = new Map();
+  const dbStores = new Map();
+  let dbVersionCreated = false;
+
+  function makeStoreHandle(storeObj) {
+    const req = (value) => {
+      const r = { onsuccess: null, onerror: null, result: value };
+      queueMicrotask(() => r.onsuccess?.());
+      return r;
+    };
+    return {
+      get(key) { return req(storeObj.records.get(key)); },
+      getAll() { return req(Array.from(storeObj.records.values())); },
+      getKey(key) { return req(storeObj.records.has(key) ? key : undefined); },
+      add(val) {
+        const key = storeObj.keyPath ? val[storeObj.keyPath] : val.id;
+        storeObj.records.set(key, structuredClone(val));
+        return req(key);
+      },
+      put(val, explicitKey) {
+        const key = storeObj.keyPath ? val[storeObj.keyPath] : explicitKey;
+        storeObj.records.set(key, structuredClone(val));
+        return req(key);
+      },
+      delete(key) {
+        storeObj.records.delete(key);
+        return req(undefined);
+      },
+    };
+  }
+
+  const mockIndexedDB = {
+    open(_name, _version) {
+      const request = { onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null, result: null };
+      const db = {
+        objectStoreNames: { contains(name) { return dbStores.has(name); } },
+        createObjectStore(name, opts) {
+          if (!dbStores.has(name)) {
+            dbStores.set(name, { keyPath: opts?.keyPath || null, records: new Map() });
+          }
+          return dbStores.get(name);
+        },
+        close() {},
+        transaction(names) {
+          const tx = { oncomplete: null, onabort: null, error: null, _aborted: false };
+          tx.objectStore = (name) => makeStoreHandle(dbStores.get(name));
+          tx.abort = () => {
+            tx._aborted = true;
+            queueMicrotask(() => tx.onabort?.());
+          };
+          setTimeout(() => { if (!tx._aborted) tx.oncomplete?.(); }, 0);
+          return tx;
+        },
+      };
+      request.result = db;
+      queueMicrotask(() => {
+        if (!dbVersionCreated) {
+          dbVersionCreated = true;
+          request.onupgradeneeded?.();
+        }
+        request.onsuccess?.();
+      });
+      return request;
+    },
+  };
+
+  function createSandbox() {
+    const sb = {
+      Date,
+      Math,
+      JSON,
+      crypto: { randomUUID: () => 'uuid-test' },
+      indexedDB: mockIndexedDB,
+      localStorage: {
+        getItem(k) { return localStore.has(k) ? localStore.get(k) : null; },
+        setItem(k, v) { localStore.set(k, String(v)); },
+        removeItem(k) { localStore.delete(k); },
+      },
+      window: {
+        __willowPreferences: {
+          readLegacy() { return {}; },
+          clearMigratedWallpaperData() {},
+        },
+      },
+      setTimeout,
+      clearTimeout,
+      queueMicrotask,
+      Promise,
+    };
+    vm.runInNewContext(assetsSource, sb, { filename: 'js/assets.js' });
+    return sb.window.__wallpaperAssets;
+  }
+
+  let assets = createSandbox();
+  await assets.initialize('旧壁纸');
+  await assets.upsertOnlineWallpapers([
+    {
+      id: 'bing:20261122',
+      provider: 'bing',
+      dateKey: '20261122',
+      title: 'Day 0',
+      copyright: 'Day 0',
+      imageUrl: 'https://www.bing.com/d0.jpg',
+      uhdImageUrl: 'https://www.bing.com/d0_uhd.jpg',
+    },
+    {
+      id: 'bing:20261121',
+      provider: 'bing',
+      dateKey: '20261121',
+      title: 'Day 1',
+      copyright: 'Day 1',
+      imageUrl: 'https://www.bing.com/d1.jpg',
+      uhdImageUrl: 'https://www.bing.com/d1_uhd.jpg',
+    },
+    {
+      id: 'bing:20261120',
+      provider: 'bing',
+      dateKey: '20261120',
+      title: 'Day 2',
+      copyright: 'Day 2',
+      imageUrl: 'https://www.bing.com/d2.jpg',
+      uhdImageUrl: 'https://www.bing.com/d2_uhd.jpg',
+    },
+  ], { activateSource: true, activateDateKey: '20261122' });
+
+  for (const dk of ['20261122', '20261121', '20261120']) {
+    await assets.setOnlineWallpaperAsset(`bing:${dk}`, {
+      data: 'data:image/png;base64,AAAA',
+      thumbnail: 'data:image/png;base64,AAAA',
+      brightness: 0.5,
+      complexity: 0.2,
+    });
+  }
+  await assets.setRotation({ wallpaperRotation: '30m', wallpaperRotationMode: 'sequence' });
+
+  // Inject an expired 20-day orphan record in onlineWallpapers store to verify initialize() prunes it cleanly
+  dbStores.get('onlineWallpapers').records.set('bing:20260101', {
+    id: 'bing:20260101',
+    dateKey: '20260101',
+    fetchedAt: Date.now() - 20 * 24 * 60 * 60 * 1000,
+    data: 'data:image/png;base64,AAAA',
+  });
+
+  // Simulate reopening extension: 0 local wallpapers must preserve Bing rotation config & prune expired orphan cache
+  assets = createSandbox();
+  const reopened = await assets.initialize('旧壁纸');
+  assert.strictEqual(reopened.wallpapers.length, 0);
+  assert.strictEqual(reopened.wallpaperRotation, '30m', 'Zero local wallpapers must preserve enabled Bing rotation across reopen');
+  assert.strictEqual(dbStores.get('onlineWallpapers').records.has('bing:20260101'), false, 'Expired >14d orphan Bing record must be pruned on startup');
+
+  // Rotate sequentially through cached Bing items
+  const seq1 = await assets.rotateIfDue(Date.now() + 31 * 60 * 1000);
+  assert.strictEqual(seq1.changed, true);
+  assert.strictEqual(seq1.state.activeBingDateKey, '20261121');
+
+  const seq2 = await assets.rotateIfDue(Date.now() + 62 * 60 * 1000);
+  assert.strictEqual(seq2.changed, true);
+  assert.strictEqual(seq2.state.activeBingDateKey, '20261120');
+
+  // Switch to random mode and confirm active key advances to another cached candidate
+  await assets.setRotation({ wallpaperRotationMode: 'random' });
+  const randRes = await assets.rotateIfDue(Date.now() + 93 * 60 * 1000);
+  assert.strictEqual(randRes.changed, true);
+  assert.notStrictEqual(randRes.state.activeBingDateKey, '20261120');
+}
+
+async function main() {
+  assertPolicyBoundaries();
+  assertRuntimeWiring();
+  assertPrivacyDisclosure();
+  assertLegacyPaletteMigration();
+  assertMinuteClock();
+  assertRichGreetings();
+  assertBingProviderSecurity();
+  await assertBingLibraryRotation();
+  assertOnboardingLogic();
+  assertWallpaperHoverPolarityLock();
+  console.log('Runtime validation passed.');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

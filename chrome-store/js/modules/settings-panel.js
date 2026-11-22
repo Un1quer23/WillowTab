@@ -15,12 +15,6 @@ import { initWallpaperBing } from './wallpaper-bing.js';
 import { initWallpaperGallery } from './wallpaper-gallery.js';
 import { createWallpaperView } from './wallpaper-view.js';
 
-const FONT_STACKS = {
-  system: "'Segoe UI Variable Text', 'Segoe UI Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'MiSans', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif",
-  serif: "Georgia, 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif",
-  mono: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', 'Courier New', monospace",
-};
-
 const SETTINGS_CATEGORIES = ['appearance', 'wallpaper', 'clock', 'general', 'about'];
 
 export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
@@ -247,8 +241,12 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   }
 
   function applyFont() {
-    const stack = FONT_STACKS[settings.font] || FONT_STACKS.system;
-    document.documentElement.style.setProperty('--font-body', stack);
+    if (themeApi?.setFont) {
+      themeApi.setFont(settings.font);
+      return;
+    }
+    const stack = themeApi?.fontStacks?.[settings.font] || themeApi?.fontStacks?.system;
+    if (stack) document.documentElement.style.setProperty('--font-body', stack);
   }
 
   function applyTabTitle() {

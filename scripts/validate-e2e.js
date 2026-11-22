@@ -890,19 +890,31 @@ async function main() {
     await page.locator('#shadow-slider').dispatchEvent('input');
     assert.strictEqual(await page.evaluate(() => document.getElementById('shadow-slider').getAttribute('aria-valuetext')), '0');
 
-    // Verify canvas serif font isolates UI chrome yet applies identically across search input & suggestions
+    // Verify canvas serif & mono fonts isolate UI chrome yet apply identically across search input, suggestions & greeting, and clicking greeting rotates message
     const panelFontBefore = await page.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).fontFamily);
+    const greetingBeforeClick = await page.evaluate(() => document.getElementById('greeting').textContent);
+    await page.click('#greeting');
+    await page.waitForTimeout(80);
+    const greetingAfterClick = await page.evaluate(() => document.getElementById('greeting').textContent);
+    assert.notStrictEqual(greetingAfterClick, greetingBeforeClick, 'Clicking greeting must rotate to another phrase');
     await page.click('#font-options [data-font="serif"]');
     await page.fill('#search-input', 'hi');
     await page.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
     const fontIsolation = await page.evaluate(() => ({
       bodyFont: getComputedStyle(document.body).fontFamily,
       panelFont: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
+      greetingFont: getComputedStyle(document.getElementById('greeting')).fontFamily,
       inputFont: getComputedStyle(document.getElementById('search-input')).fontFamily,
       suggestFont: getComputedStyle(document.querySelector('#suggestions-dropdown .suggest-item')).fontFamily,
     }));
     assert.strictEqual(fontIsolation.panelFont, panelFontBefore, 'UI chrome font must stay isolated from canvas serif font');
     assert(fontIsolation.bodyFont.includes('Georgia'), `Expected canvas body font Georgia, got ${fontIsolation.bodyFont}`);
+    assert(fontIsolation.greetingFont.includes('SimSun') || fontIsolation.greetingFont.includes('STSong'), `Greeting font must include CJK serif fallback, got ${fontIsolation.greetingFont}`);
+    assert.strictEqual(
+      fontIsolation.greetingFont,
+      fontIsolation.inputFont,
+      `Greeting must share canvas font with search input (${fontIsolation.inputFont} vs ${fontIsolation.greetingFont})`,
+    );
     assert.strictEqual(
       fontIsolation.suggestFont,
       fontIsolation.inputFont,
@@ -910,6 +922,9 @@ async function main() {
     );
     await page.keyboard.press('Escape');
     await page.fill('#search-input', '');
+    await page.click('#font-options [data-font="mono"]');
+    const monoGreetingFont = await page.evaluate(() => getComputedStyle(document.getElementById('greeting')).fontFamily);
+    assert(monoGreetingFont.includes('NSimSun') || monoGreetingFont.includes('SimSun'), `Mono font must include CJK monospace fallback, got ${monoGreetingFont}`);
     await page.click('#font-options [data-font="system"]');
 
     // Verify embedded About tab inside centered settings
@@ -1164,13 +1179,59 @@ async function main() {
     await bingPage.click('#mode-toggle [data-mode="wallpaper"]');
     await bingPage.click('#settings-tab-wallpaper');
     await bingPage.click('#wallpaper-bing-tab');
-    await bingPage.click('#bing-enable-btn');
+    assert.strictEqual(await bingPage.evaluate(() => document.getElementById('bing-enable-btn')), null, 'Duplicate #bing-enable-btn must be removed');
+    await bingPage.click('#bing-enable-toggle');
 
     await bingPage.waitForFunction(
       () => document.querySelectorAll('#bing-gallery .bing-thumb').length === 8
         && document.body.classList.contains('has-wallpaper')
         && document.getElementById('wallpaper-attribution').hidden === false,
     );
+    const bingStatusLabel = await bingPage.evaluate(() => document.getElementById('bing-status-text').textContent);
+    assert(!bingStatusLabel.includes('{'), `Bing status text must substitute all template placeholders, got: ${bingStatusLabel}`);
+    await maybeScreenshot(bingPage, 'vista-bing-settings.png');
+
+    // Verify scrollbar-gutter prevents horizontal tabs shrinkage when switching between overflowing Bing and non-overflowing tabs
+    const bingTabsRect = await bingPage.evaluate(() => document.getElementById('wallpaper-tabs').getBoundingClientRect());
+    await bingPage.click('#wallpaper-library-tab');
+    await bingPage.waitForSelector('#wallpaper-library-panel:not([hidden])');
+    const libraryTabsRect = await bingPage.evaluate(() => document.getElementById('wallpaper-tabs').getBoundingClientRect());
+    await bingPage.click('#wallpaper-preferences-tab');
+    await bingPage.waitForSelector('#wallpaper-preferences-panel:not([hidden])');
+    const prefsTabsRect = await bingPage.evaluate(() => document.getElementById('wallpaper-tabs').getBoundingClientRect());
+    for (const [label, rect] of [['library', libraryTabsRect], ['preferences', prefsTabsRect]]) {
+      assert(Math.abs(rect.width - bingTabsRect.width) <= 0.5, `Wallpaper tabs width shifted on ${label}: ${bingTabsRect.width} -> ${rect.width}`);
+      assert(Math.abs(rect.right - bingTabsRect.right) <= 0.5, `Wallpaper tabs right edge shifted on ${label}: ${bingTabsRect.right} -> ${rect.right}`);
+    }
+
+    // Verify 0-local-wallpaper Bing auto-rotation works end-to-end (options enabled, rotates activeBingDateKey & persists across reload)
+    await bingPage.waitForFunction(() => document.querySelector('#wallpaper-rotation-options [data-rotation="30m"]')?.disabled === false);
+    const bingRotationBtns = await bingPage.evaluate(() => (
+      Array.from(document.querySelectorAll('#wallpaper-rotation-options .theme-option')).map((b) => ({
+        rotation: b.dataset.rotation,
+        disabled: b.disabled,
+      }))
+    ));
+    assert(bingRotationBtns.some((b) => b.rotation === '30m' && b.disabled === false), '30m rotation must be enabled when >=2 Bing wallpapers are cached');
+    await bingPage.click('#wallpaper-rotation-options [data-rotation="30m"]');
+    await bingPage.waitForFunction(
+      () => document.querySelector('#wallpaper-rotation-options [data-rotation="30m"]')?.classList.contains('active')
+        && document.querySelector('#wallpaper-rotation-mode-options [data-rotation-mode="random"]')?.disabled === false,
+    );
+    const beforeRotateLib = await bingPage.evaluate(() => window.__wallpaperAssets.getLibrary());
+    assert.strictEqual(beforeRotateLib.wallpaperRotation, '30m');
+    const initialDateKey = beforeRotateLib.activeBingDateKey;
+    const rotatedState = await bingPage.evaluate(async () => {
+      const res = await window.__wallpaperAssets.rotateIfDue(Date.now() + 31 * 60 * 1000);
+      return res.state;
+    });
+    assert.notStrictEqual(rotatedState.activeBingDateKey, initialDateKey, 'Bing sequence auto-rotation must advance activeBingDateKey');
+    assert.strictEqual(rotatedState.wallpaperRotation, '30m', 'Bing auto-rotation config must stay active with 0 local wallpapers');
+    await bingPage.click('#wallpaper-rotation-options [data-rotation="off"]');
+    await bingPage.click('#wallpaper-bing-tab');
+    await bingPage.locator('#bing-gallery .bing-thumb').first().locator('.wallpaper-thumb-main').click();
+    await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution-text').textContent.includes('Bing Mock Scene 0'));
+
     const day0Attr = await bingPage.evaluate(() => {
       const link = document.getElementById('wallpaper-attribution-link');
       const text = document.getElementById('wallpaper-attribution-text').textContent;
@@ -1180,9 +1241,15 @@ async function main() {
     assert(day0Attr.href.startsWith('https://www.bing.com/search?q=BingScene0'), `Unexpected Bing attribution link: ${day0Attr.href}`);
     assert(day0Attr.text.includes('Bing Mock Scene 0'));
 
-    // Switch to Day 1 wallpaper -> verify attribution updates
+    // Switch to Day 1 wallpaper -> verify attribution updates AND manual Refresh preserves historical Day 1 (A3)
     await bingPage.locator('#bing-gallery .bing-thumb').nth(1).locator('.wallpaper-thumb-main').click();
     await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution-text').textContent.includes('Bing Mock Scene 1'));
+    await bingPage.click('#bing-refresh-btn');
+    await bingPage.waitForFunction(() => !document.getElementById('bing-refresh-btn').disabled);
+    assert(
+      await bingPage.evaluate(() => document.getElementById('wallpaper-attribution-text').textContent.includes('Bing Mock Scene 1')),
+      'Manual Refresh while viewing historical Day 1 must not forcibly jump back to today',
+    );
 
     // Toggle attribution visibility off then back on
     await bingPage.click('#bing-attribution-toggle');
@@ -1340,7 +1407,8 @@ async function main() {
     await csBingPage.click('#mode-toggle [data-mode="wallpaper"]');
     await csBingPage.click('#settings-tab-wallpaper');
     await csBingPage.click('#wallpaper-bing-tab');
-    await csBingPage.click('#bing-enable-btn');
+    assert.strictEqual(await csBingPage.evaluate(() => document.getElementById('bing-enable-btn')), null, 'Chrome Store build must remove #bing-enable-btn');
+    await csBingPage.click('#bing-enable-toggle');
 
     await csBingPage.waitForFunction(
       () => document.querySelectorAll('#bing-gallery .bing-thumb').length === 8
@@ -1348,18 +1416,21 @@ async function main() {
     );
     assert(await csBingPage.evaluate(() => window.__permLog.requested.includes('https://www.bing.com/*')));
 
-    // Disable Bing -> revokes optional permission and clears attribution
+    // Disable Bing with 0 local wallpapers -> revokes optional permission, clears attribution, and falls back to color mode (A2)
     await csBingPage.click('#bing-enable-toggle');
     await csBingPage.waitForFunction(
       () => document.getElementById('bing-enable-toggle').checked === false
-        && !window.__getGrantedOrigins().includes('https://www.bing.com/*'),
+        && !window.__getGrantedOrigins().includes('https://www.bing.com/*')
+        && !document.body.classList.contains('has-wallpaper'),
     );
     assert(await csBingPage.evaluate(() => window.__permLog.removed.includes('https://www.bing.com/*')));
     assert.strictEqual(await csBingPage.evaluate(() => document.getElementById('wallpaper-attribution').hidden), true);
+    const afterEmptyDisableLib = await csBingPage.evaluate(() => window.__wallpaperAssets.getLibrary());
+    assert.strictEqual(afterEmptyDisableLib.bgMode, 'color', 'Disabling Bing with 0 local wallpapers must fall back bgMode to color');
 
     // Concurrent race: deferred prompt resolves AFTER another tab already disabled bingEnabled
     await csBingPage.evaluate(() => { window.__mockPermMode = 'deferred'; });
-    await csBingPage.click('#bing-enable-btn');
+    await csBingPage.click('#bing-enable-toggle');
     await csBingPage.waitForFunction(() => window.__hasPendingPerm());
     await csBingPage.evaluate(() => {
       window.__willowPreferences.write('bingEnabled', false);
@@ -1649,6 +1720,10 @@ async function main() {
         style,
       );
       await skyPage.waitForTimeout(240);
+      if (style === 'classic') {
+        const classicSheen = await skyPage.evaluate(() => getComputedStyle(document.querySelector('.search-input-wrapper'), '::before').backgroundImage);
+        assert(!classicSheen.includes('176deg'), `Classic Vista sheen must not render diagonal 176deg cut line, got: ${classicSheen}`);
+      }
       await maybeScreenshot(skyPage, `vista-search-${style}.png`);
     }
 

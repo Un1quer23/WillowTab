@@ -177,8 +177,16 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     link.href = safeHref || 'https://www.bing.com';
   }
 
+  function getCachedBingPool() {
+    if (!settings.bingEnabled || !Array.isArray(settings.onlineWallpapers)) return [];
+    return settings.onlineWallpapers.filter((item) => item?.hasData || item?.data);
+  }
+
   function hasEnoughWallpapersForRotation() {
-    return settings.wallpaperSource !== 'bing' && settings.wallpapers.length >= 2;
+    if (settings.wallpaperSource === 'bing') {
+      return getCachedBingPool().length >= 2;
+    }
+    return settings.wallpapers.length >= 2;
   }
 
   function getRotationInterval() {
@@ -186,11 +194,13 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   }
 
   function canRotateWallpaper() {
-    return settings.bgMode === 'wallpaper'
-      && settings.wallpaperSource !== 'bing'
-      && settings.activeWallpaperId
-      && hasEnoughWallpapersForRotation()
-      && getRotationInterval() > 0;
+    if (settings.bgMode !== 'wallpaper' || getRotationInterval() <= 0 || !hasEnoughWallpapersForRotation()) {
+      return false;
+    }
+    if (settings.wallpaperSource === 'bing') {
+      return Boolean(settings.bingEnabled && settings.activeBingDateKey);
+    }
+    return Boolean(settings.activeWallpaperId);
   }
 
   async function rotateWallpaperIfDue() {

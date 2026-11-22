@@ -84,7 +84,7 @@ const sharedOverrideBlocks = [
   {
     file: 'js/i18n.js',
     start: "      'settings.suggestionsOn': 'On',",
-    end: '  function detectLang() {',
+    end: '  if (document.readyState === \'loading\') {',
   },
 ];
 

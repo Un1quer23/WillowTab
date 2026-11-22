@@ -29,7 +29,6 @@ export function initWallpaperBing({
   const wallpaperPane = document.getElementById('settings-pane-wallpaper');
   const bingPanel = document.getElementById('wallpaper-bing-panel');
   const bingEnableToggle = document.getElementById('bing-enable-toggle');
-  const bingEnableBtn = document.getElementById('bing-enable-btn');
   const bingPermissionDesc = document.getElementById('bing-permission-desc');
   const bingDisabledCard = document.getElementById('bing-disabled-card');
   const bingEnabledControls = document.getElementById('bing-enabled-controls');
@@ -206,11 +205,16 @@ export function initWallpaperBing({
       if (!isChromeStore) {
         preferences.write('bingEnabled', turningOn);
         await ensureLibrary();
-        await updateLibrary(() => wallpaperAssets.setBingConfig({
+        const patch = {
           bingEnabled: turningOn,
           wallpaperSource: turningOn ? 'bing' : (settings.wallpaperSource === 'bing' ? 'local' : settings.wallpaperSource),
-          bgMode: turningOn ? 'wallpaper' : settings.bgMode,
-        }), false);
+        };
+        if (turningOn) {
+          patch.bgMode = 'wallpaper';
+        } else if (settings.wallpaperSource === 'bing' && settings.wallpapers.length === 0) {
+          patch.bgMode = 'color';
+        }
+        await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
         if (turningOn) {
           await syncBingFeed({ manual: true, activateToday: true });
         } else {
@@ -230,10 +234,14 @@ export function initWallpaperBing({
         });
         hasGrantedPermission = false;
         await ensureLibrary();
-        await updateLibrary(() => wallpaperAssets.setBingConfig({
+        const patch = {
           bingEnabled: false,
           wallpaperSource: settings.wallpaperSource === 'bing' ? 'local' : settings.wallpaperSource,
-        }), false);
+        };
+        if (settings.wallpaperSource === 'bing' && settings.wallpapers.length === 0) {
+          patch.bgMode = 'color';
+        }
+        await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
         onSyncUI();
         return;
       }
@@ -331,6 +339,9 @@ export function initWallpaperBing({
     if (mainBtn) {
       mainBtn.setAttribute('aria-pressed', String(isActive));
       mainBtn.setAttribute('aria-label', t('bing.use', { title: item.title || item.dateKey }));
+      const hoverTitle = item.copyright || item.title || '';
+      if (hoverTitle) mainBtn.title = hoverTitle;
+      else mainBtn.removeAttribute('title');
     }
 
     const img = card.querySelector('img');
@@ -467,16 +478,17 @@ export function initWallpaperBing({
       bingEnableToggle.checked = enabled;
       bingEnableToggle.disabled = busy;
     }
-    if (bingEnableBtn) {
-      bingEnableBtn.disabled = busy;
-    }
     if (bingDisabledCard) bingDisabledCard.hidden = enabled;
     if (bingEnabledControls) bingEnabledControls.hidden = !enabled;
     if (bingAutoDailyToggle) bingAutoDailyToggle.checked = settings.bingAutoDaily !== false;
     if (bingAttributionToggle) bingAttributionToggle.checked = settings.showWallpaperAttribution !== false;
     if (bingStatusText) {
-      const count = settings.onlineWallpapers?.length || 0;
-      bingStatusText.textContent = t('bing.recentCount', { count });
+      const items = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
+      const count = items.length;
+      const cached = items.filter((item) => item?.hasData).length;
+      bingStatusText.textContent = count > 0 && cached < count
+        ? t('bing.cachingCount', { count, cached })
+        : t('bing.recentCount', { count });
     }
     if (bingRefreshBtn) {
       bingRefreshBtn.disabled = !enabled || syncingFeed || busy;
@@ -514,12 +526,6 @@ export function initWallpaperBing({
     });
   }
 
-  if (bingEnableBtn) {
-    bingEnableBtn.addEventListener('click', () => {
-      setBingEnabled(true);
-    });
-  }
-
   if (bingAutoDailyToggle) {
     bingAutoDailyToggle.addEventListener('change', () => {
       updateLibrary(() => wallpaperAssets.setBingConfig({ bingAutoDaily: bingAutoDailyToggle.checked }));
@@ -536,9 +542,17 @@ export function initWallpaperBing({
 
   if (bingRefreshBtn) {
     bingRefreshBtn.addEventListener('click', () => {
+      const list = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
+      const latestKey = list[0]?.dateKey || '';
+      const activeItem = list.find((item) => item.dateKey === settings.activeBingDateKey);
+      const shouldActivateToday = settings.wallpaperSource === 'bing' && (
+        !settings.activeBingDateKey
+        || !activeItem?.hasData
+        || (latestKey && settings.activeBingDateKey === latestKey)
+      );
       syncBingFeed({
         manual: true,
-        activateToday: settings.wallpaperSource === 'bing',
+        activateToday: shouldActivateToday,
       });
     });
   }

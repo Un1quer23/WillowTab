@@ -93,13 +93,28 @@
     --search-glass-blur: 24px;
     --search-glass-border: rgba(20, 48, 82, 0.34);
     --search-glass-wallpaper-border: rgba(16, 38, 66, 0.44);
-    --search-glass-sheen: linear-gradient(176deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.22) 47%, rgba(16, 40, 72, 0.06) 50%, rgba(255, 255, 255, 0.14) 100%);
+    --search-glass-sheen: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.50) 0%,
+      rgba(255, 255, 255, 0.22) 38%,
+      rgba(255, 255, 255, 0.04) 56%,
+      rgba(16, 40, 72, 0.02) 78%,
+      rgba(255, 255, 255, 0.14) 100%
+    );
     --search-glass-inner-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 0 0 1px rgba(255, 255, 255, 0.38), inset 0 -2px 6px rgba(10, 32, 62, 0.1);
     --search-control-glow: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(182, 226, 255, 0.34) 48%, rgba(92, 174, 240, 0.24) 52%, rgba(210, 240, 255, 0.42) 100%);
   }
 
   html[data-color-scheme="dark"][data-search-glass="classic"] {
     --search-glass-border: rgba(8, 20, 36, 0.68);
+    --search-glass-sheen: linear-gradient(
+      180deg,
+      rgba(214, 238, 255, 0.22) 0%,
+      rgba(214, 238, 255, 0.09) 40%,
+      rgba(214, 238, 255, 0.02) 58%,
+      rgba(0, 10, 24, 0.05) 82%,
+      rgba(214, 238, 255, 0.08) 100%
+    );
     --search-glass-inner-shadow: inset 0 1.5px 0 rgba(210, 238, 255, 0.44), inset 0 0 0 1px rgba(210, 238, 255, 0.2), inset 0 -2px 6px rgba(0, 8, 20, 0.36);
     --search-control-glow: linear-gradient(180deg, rgba(210, 238, 255, 0.3) 0%, rgba(120, 200, 255, 0.18) 49%, rgba(12, 34, 62, 0.22) 51%, rgba(120, 200, 255, 0.2) 100%);
   }
@@ -660,7 +675,7 @@
   }
 
   .time-display--serif {
-    font-family: Georgia, 'Times New Roman', 'Noto Serif SC', 'Source Han Serif SC', serif;
+    font-family: Georgia, 'Times New Roman', 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STSong', 'SimSun', serif;
     font-weight: 500;
     letter-spacing: -0.015em;
   }
@@ -888,11 +903,21 @@
 
   .greeting {
     margin-top: 12px;
+    font-family: var(--font-body);
     font-size: clamp(0.95rem, 2.2vw, 1.15rem);
     font-weight: 400;
     color: var(--canvas-text-secondary);
     letter-spacing: 0.03em;
     text-shadow: var(--text-shadow-greeting);
+  }
+
+  .greeting[data-interactive="true"] {
+    cursor: pointer;
+    transition: opacity var(--duration-fast) ease;
+  }
+
+  .greeting[data-interactive="true"]:hover {
+    opacity: 0.82;
   }
 
   .greeting[hidden] {
@@ -1694,8 +1719,9 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
-    padding: 18px 14px 24px 18px;
+    padding: 18px 8px 24px 18px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
 
@@ -2370,11 +2396,11 @@
   .bing-disabled-card {
     padding: 16px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--panel-card-radius);
     background: color-mix(in srgb, var(--input-bg) 78%, transparent);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
 
   .bing-disabled-card[hidden],
@@ -2387,10 +2413,6 @@
     color: var(--panel-control-secondary);
     font-size: 0.84rem;
     line-height: 1.55;
-  }
-
-  .bing-enable-btn {
-    align-self: flex-start;
   }
 
   .bing-header {
@@ -2409,7 +2431,30 @@
   }
 
   .bing-thumb-visual.is-placeholder {
+    position: relative;
+    overflow: hidden;
     background: linear-gradient(135deg, var(--bg-secondary), var(--bg-tertiary));
+  }
+
+  .bing-thumb-visual.is-placeholder::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      110deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.24) 50%,
+      transparent 80%
+    );
+    transform: translateX(-100%);
+    animation: bingShimmer 1.6s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  @keyframes bingShimmer {
+    to {
+      transform: translateX(100%);
+    }
   }
 
   .bing-thumb-meta {
@@ -3101,7 +3146,7 @@
     }
 
     .settings-panes {
-      padding: 14px 14px 18px;
+      padding: 14px 6px 18px 14px;
     }
 
     .wallpaper-attribution {
@@ -4218,7 +4263,8 @@
 
     .setting-switch::before,
     .clock-flip-card.is-flipping,
-    .engine-toggle.onboarding-spotlight {
+    .engine-toggle.onboarding-spotlight,
+    .bing-thumb-visual.is-placeholder::after {
       transition: none;
       animation: none;
     }

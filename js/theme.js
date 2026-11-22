@@ -6,6 +6,11 @@
   const DEFAULT_CLOCK_STYLE = 'mono';
   const SEARCH_GLASS_STYLES = ['crystal', 'classic', 'minimal'];
   const DEFAULT_SEARCH_GLASS_STYLE = 'minimal';
+  const FONT_STACKS = {
+    system: "'Segoe UI Variable Text', 'Segoe UI Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'MiSans', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif",
+    serif: "Georgia, 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STSong', 'STZhongsong', 'SimSun', 'NSimSun', 'FangSong', serif",
+    mono: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Sarasa Mono SC', 'LXGW WenKai Mono', 'Consolas', 'Courier New', 'NSimSun', 'SimSun', 'FangSong', monospace",
+  };
   const LIGHT_PALETTE_IDS = ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach'];
   const DARK_PALETTE_IDS = ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass'];
   const LEGACY_LIGHT_MAP = {
@@ -107,6 +112,11 @@
     html.dataset.searchGlass = SEARCH_GLASS_STYLES.includes(style) ? style : DEFAULT_SEARCH_GLASS_STYLE;
   }
 
+  function setFont(font) {
+    const stack = FONT_STACKS[font] || FONT_STACKS.system;
+    html.style.setProperty('--font-body', stack);
+  }
+
   function isLightWallpaperSurface(brightness, effective) {
     return effective >= 0.68 || (brightness >= 0.78 && effective >= 0.62);
   }
@@ -119,6 +129,7 @@
     syncPalette(prefs);
     setClockStyle(settings.clockStyle);
     setSearchGlassStyle(settings.searchGlassStyle);
+    setFont(settings.font);
     html.dataset.startupBackground = 'theme';
     html.style.backgroundColor = 'var(--startup-background-color, var(--bg-primary))';
 
@@ -172,6 +183,8 @@
     searchGlassStyles: SEARCH_GLASS_STYLES,
     defaultSearchGlassStyle: DEFAULT_SEARCH_GLASS_STYLE,
     setSearchGlassStyle,
+    fontStacks: FONT_STACKS,
+    setFont,
     legacyLightPaletteMap: LEGACY_LIGHT_MAP,
     legacyDarkPaletteMap: LEGACY_DARK_MAP,
     isLightWallpaperSurface,
@@ -205,6 +218,9 @@
     }
     if (!field || field === 'searchGlassStyle') {
       setSearchGlassStyle(window.__willowPreferences?.readEntry('searchGlassStyle')?.value);
+    }
+    if (!field || field === 'font') {
+      setFont(window.__willowPreferences?.readEntry('font')?.value);
     }
   });
 })();

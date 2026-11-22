@@ -97,7 +97,11 @@ export function initWallpaperGallery({
   function updateWallpaperSummary() {
     if (!wallpaperSummary) return;
     if (settings.wallpaperSource === 'bing' && settings.bingEnabled) {
-      wallpaperSummary.textContent = t('settings.wallpaperBing');
+      const pieces = [t('settings.wallpaperBing')];
+      if (settings.wallpaperRotation !== 'off' && wallpaperView.hasEnoughWallpapersForRotation()) {
+        pieces.push(t('settings.rotationEnabled'));
+      }
+      wallpaperSummary.textContent = pieces.join(' · ');
       return;
     }
     const count = settings.wallpapers.length;

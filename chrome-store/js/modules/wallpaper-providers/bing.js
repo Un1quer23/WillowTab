@@ -31,9 +31,11 @@ export function normalizeBingImageItem(raw) {
   const dateKey = String(raw.enddate || raw.startdate || '').trim();
   if (!/^\d{8}$/.test(dateKey)) return null;
 
-  const rawImagePath = raw.url || (raw.urlbase ? `${raw.urlbase}_1920x1080.jpg` : '');
+  const rawUrlBase = typeof raw.urlbase === 'string' ? raw.urlbase.trim() : '';
+  const rawImagePath = raw.url || (rawUrlBase ? `${rawUrlBase}_1920x1080.jpg` : '');
   const imageUrl = resolveBingUrl(rawImagePath);
   if (!imageUrl) return null;
+  const uhdImageUrl = rawUrlBase ? resolveBingUrl(`${rawUrlBase}_UHD.jpg`) : '';
 
   const copyright = String(raw.copyright || '').trim();
   const rawTitle = String(raw.title || '').trim();
@@ -49,7 +51,16 @@ export function normalizeBingImageItem(raw) {
     copyright,
     copyrightLink,
     imageUrl,
+    uhdImageUrl,
   };
+}
+
+function getTargetBingMaxEdge() {
+  const screenWidth = Number(globalThis.screen?.width) || 1920;
+  const screenHeight = Number(globalThis.screen?.height) || 1080;
+  const dpr = Math.max(1, Number(globalThis.devicePixelRatio) || 1);
+  const physicalLongEdge = Math.round(Math.max(screenWidth, screenHeight) * dpr);
+  return Math.min(3840, Math.max(1920, physicalLongEdge));
 }
 
 function blobToDataUrl(blob) {
@@ -126,8 +137,8 @@ export const bingWallpaperProvider = {
     return normalized;
   },
 
-  async downloadImage(item, signal) {
-    const safeUrl = resolveBingUrl(item?.imageUrl);
+  async downloadImageAsset(url, maxEdge, signal) {
+    const safeUrl = resolveBingUrl(url);
     if (!safeUrl) {
       throw new Error('Unsafe Bing image URL');
     }
@@ -147,7 +158,7 @@ export const bingWallpaperProvider = {
       throw new Error('Bing image size outside allowed limits');
     }
     const dataUrl = await blobToDataUrl(blob);
-    const processed = await compressImage(dataUrl, 1920);
+    const processed = await compressImage(dataUrl, maxEdge);
     const analyzed = await analyzeWallpaperImage(processed.image || processed.data, true);
     if (analyzed.brightness < 0) {
       throw new Error('Failed to analyze Bing image');
@@ -158,5 +169,21 @@ export const bingWallpaperProvider = {
       brightness: analyzed.brightness,
       complexity: analyzed.complexity,
     };
+  },
+
+  async downloadImage(item, signal) {
+    const maxEdge = getTargetBingMaxEdge();
+    const safeUhd = maxEdge > 1920 ? resolveBingUrl(item?.uhdImageUrl) : '';
+    const safeFallback = resolveBingUrl(item?.imageUrl);
+    if (safeUhd && safeUhd !== safeFallback) {
+      try {
+        return await this.downloadImageAsset(safeUhd, maxEdge, signal);
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal?.aborted || !safeFallback) {
+          throw error;
+        }
+      }
+    }
+    return this.downloadImageAsset(safeFallback, maxEdge, signal);
   },
 };
