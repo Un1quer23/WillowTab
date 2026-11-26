@@ -108,6 +108,308 @@
     html.dataset.clockStyle = CLOCK_STYLES.includes(style) ? style : DEFAULT_CLOCK_STYLE;
   }
 
+  function pad2(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function resolveStartupClockConfig(prefs = {}, library = {}) {
+    const rawStyle = prefs?.clockStyle ?? library?.clockStyle;
+    const clockStyle = CLOCK_STYLES.includes(rawStyle) ? rawStyle : DEFAULT_CLOCK_STYLE;
+    const clockFormat = prefs?.clockFormat === '12h' ? '12h' : '24h';
+    const showSeconds = prefs?.showSeconds === true;
+    const rawSubtitleMode = prefs?.clockSubtitleMode;
+    const subtitleMode = ['none', 'greeting', 'date', 'custom'].includes(rawSubtitleMode)
+      ? rawSubtitleMode
+      : (prefs?.showGreeting === false ? 'none' : 'greeting');
+    const subtitleText = String(prefs?.clockSubtitleText ?? '').trim().slice(0, 80);
+    return { clockStyle, clockFormat, showSeconds, subtitleMode, subtitleText };
+  }
+
+  function formatStartupClockParts(date, { clockFormat, showSeconds }) {
+    const hours24 = date.getHours();
+    const minutes = date.getMinutes();
+    const seconds = date.getSeconds();
+    const is12h = clockFormat === '12h';
+    const displayHour = is12h ? (hours24 % 12 || 12) : hours24;
+    const period = is12h ? (hours24 >= 12 ? 'PM' : 'AM') : '';
+    const hoursStr = pad2(displayHour);
+    const minutesStr = pad2(minutes);
+    const secondsStr = pad2(seconds);
+    const text = showSeconds
+      ? `${hoursStr}:${minutesStr}:${secondsStr}`
+      : `${hoursStr}:${minutesStr}`;
+    const dateTime = showSeconds
+      ? `${pad2(hours24)}:${minutesStr}:${secondsStr}`
+      : `${pad2(hours24)}:${minutesStr}`;
+    return { hours24, minutes, seconds, hoursStr, minutesStr, secondsStr, period, text, dateTime };
+  }
+
+  function createSvgNode(tag, attrs = {}) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.entries(attrs).forEach(([key, val]) => node.setAttribute(key, String(val)));
+    return node;
+  }
+
+  function hydrateStartupClock(sectionEl, stageEl, greetingEl, config) {
+    const timeEl = stageEl.querySelector('#time');
+    if (!timeEl) return false;
+
+    const style = config.clockStyle;
+    const showSeconds = config.showSeconds;
+    const parts = formatStartupClockParts(new Date(), config);
+    sectionEl.dataset.clockStyle = style;
+    html.dataset.clockStyle = style;
+
+    Array.from(stageEl.children).forEach((child) => {
+      if (child !== timeEl) child.remove();
+    });
+
+    if (style === 'stacked') {
+      timeEl.className = 'time-display time-display--stacked';
+      timeEl.textContent = '';
+      timeEl.dateTime = parts.dateTime;
+
+      const hoursEl = document.createElement('span');
+      hoursEl.className = 'clock-stacked-hours';
+      hoursEl.textContent = parts.hoursStr;
+
+      const minutesRowEl = document.createElement('span');
+      minutesRowEl.className = 'clock-stacked-bottom';
+      const minutesEl = document.createElement('span');
+      minutesEl.className = 'clock-stacked-minutes';
+      minutesEl.textContent = parts.minutesStr;
+      minutesRowEl.appendChild(minutesEl);
+
+      let secondsEl = null;
+      if (showSeconds) {
+        secondsEl = document.createElement('span');
+        secondsEl.className = 'clock-stacked-seconds';
+        secondsEl.textContent = parts.secondsStr;
+        minutesRowEl.appendChild(secondsEl);
+      }
+
+      const periodEl = document.createElement('span');
+      periodEl.className = 'clock-period clock-period--stacked';
+      periodEl.textContent = parts.period || '';
+      periodEl.hidden = !parts.period;
+
+      timeEl.append(hoursEl, minutesRowEl, periodEl);
+      stageEl._clockRenderState = {
+        style,
+        showSeconds,
+        refs: { kind: 'stacked', hoursEl, minutesEl, secondsEl, periodEl },
+      };
+    } else if (style === 'analog') {
+      timeEl.className = 'time-display visually-hidden';
+      timeEl.dateTime = parts.dateTime;
+      timeEl.textContent = parts.period ? `${parts.text} ${parts.period}` : parts.text;
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'clock-analog';
+      wrapper.setAttribute('aria-hidden', 'true');
+      const svg = createSvgNode('svg', { class: 'clock-analog-svg', viewBox: '0 0 200 200' });
+      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-ring', cx: 100, cy: 100, r: 90 }));
+      for (let i = 0; i < 12; i += 1) {
+        const isMajor = i % 3 === 0;
+        svg.appendChild(createSvgNode('line', {
+          class: isMajor ? 'clock-analog-tick clock-analog-tick--major' : 'clock-analog-tick',
+          x1: 100,
+          y1: isMajor ? 16 : 18,
+          x2: 100,
+          y2: isMajor ? 27 : 24,
+          transform: `rotate(${i * 30} 100 100)`,
+        }));
+      }
+      const secondDeg = parts.seconds * 6;
+      const minuteDeg = parts.minutes * 6 + (showSeconds ? parts.seconds * 0.1 : 0);
+      const hourDeg = (parts.hours24 % 12) * 30 + parts.minutes * 0.5;
+      const hourHand = createSvgNode('line', {
+        class: 'clock-analog-hand clock-analog-hand--hour',
+        x1: 100,
+        y1: 108,
+        x2: 100,
+        y2: 52,
+        transform: `rotate(${hourDeg} 100 100)`,
+      });
+      const minuteHand = createSvgNode('line', {
+        class: 'clock-analog-hand clock-analog-hand--minute',
+        x1: 100,
+        y1: 112,
+        x2: 100,
+        y2: 32,
+        transform: `rotate(${minuteDeg} 100 100)`,
+      });
+      svg.append(hourHand, minuteHand);
+
+      let secondHand = null;
+      if (showSeconds) {
+        secondHand = createSvgNode('line', {
+          class: 'clock-analog-hand clock-analog-hand--second',
+          x1: 100,
+          y1: 118,
+          x2: 100,
+          y2: 26,
+          transform: `rotate(${secondDeg} 100 100)`,
+        });
+        svg.appendChild(secondHand);
+      }
+      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-pivot', cx: 100, cy: 100, r: 4.5 }));
+
+      const periodEl = document.createElement('span');
+      periodEl.className = 'clock-period clock-period--analog';
+      periodEl.textContent = parts.period || '';
+      periodEl.hidden = !parts.period;
+      wrapper.append(svg, periodEl);
+      stageEl.appendChild(wrapper);
+      stageEl._clockRenderState = {
+        style,
+        showSeconds,
+        refs: { kind: 'analog', hourHand, minuteHand, secondHand, periodEl },
+      };
+    } else if (style === 'flip') {
+      timeEl.className = 'time-display visually-hidden';
+      timeEl.dateTime = parts.dateTime;
+      timeEl.textContent = parts.period ? `${parts.text} ${parts.period}` : parts.text;
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'clock-flip';
+      wrapper.dataset.hasSeconds = showSeconds ? 'true' : 'false';
+      wrapper.setAttribute('aria-hidden', 'true');
+      const digits = (showSeconds
+        ? `${parts.hoursStr}${parts.minutesStr}${parts.secondsStr}`
+        : `${parts.hoursStr}${parts.minutesStr}`).split('');
+      const cards = [];
+      const groups = showSeconds ? 3 : 2;
+      for (let g = 0; g < groups; g += 1) {
+        if (g > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'clock-flip-sep';
+          sep.textContent = ':';
+          wrapper.appendChild(sep);
+        }
+        const groupEl = document.createElement('span');
+        groupEl.className = 'clock-flip-group';
+        for (let d = 0; d < 2; d += 1) {
+          const digit = digits[cards.length] || '0';
+          const card = document.createElement('span');
+          card.className = 'clock-flip-card';
+          const top = document.createElement('span');
+          top.className = 'clock-flip-top';
+          top.textContent = digit;
+          const bottom = document.createElement('span');
+          bottom.className = 'clock-flip-bottom';
+          bottom.textContent = digit;
+          const hinge = document.createElement('span');
+          hinge.className = 'clock-flip-hinge';
+          hinge.setAttribute('aria-hidden', 'true');
+          card.addEventListener('animationend', () => {
+            card.classList.remove('is-flipping');
+          });
+          card.append(top, bottom, hinge);
+          cards.push({ card, top, bottom });
+          groupEl.appendChild(card);
+        }
+        wrapper.appendChild(groupEl);
+      }
+
+      const periodEl = document.createElement('span');
+      periodEl.className = 'clock-period clock-period--flip';
+      periodEl.textContent = parts.period || '';
+      periodEl.hidden = !parts.period;
+      wrapper.appendChild(periodEl);
+      stageEl.appendChild(wrapper);
+      stageEl._clockRenderState = {
+        style,
+        showSeconds,
+        refs: { kind: 'flip', cards, periodEl, prevDigits: digits },
+      };
+    } else {
+      timeEl.className = `time-display time-display--${style}`;
+      timeEl.textContent = '';
+      timeEl.dateTime = parts.dateTime;
+
+      const mainEl = document.createElement('span');
+      mainEl.className = 'clock-main';
+      mainEl.textContent = parts.text;
+
+      const periodEl = document.createElement('span');
+      periodEl.className = 'clock-period';
+      periodEl.textContent = parts.period ? ` ${parts.period}` : '';
+      periodEl.hidden = !parts.period;
+
+      timeEl.append(mainEl, periodEl);
+      stageEl._clockRenderState = {
+        style,
+        showSeconds,
+        refs: { kind: 'text', mainEl, periodEl },
+      };
+    }
+
+    if (config.subtitleMode === 'custom' && config.subtitleText.length > 0) {
+      greetingEl.textContent = config.subtitleText;
+      greetingEl.hidden = false;
+      delete html.dataset.clockSubtitlePending;
+    }
+
+    delete html.dataset.clockPending;
+    return true;
+  }
+
+  function scheduleStartupClockHydration(config) {
+    html.dataset.clockPending = 'true';
+    if (
+      config.subtitleMode === 'greeting'
+      || config.subtitleMode === 'date'
+      || (config.subtitleMode === 'custom' && config.subtitleText.length > 0)
+    ) {
+      html.dataset.clockSubtitlePending = 'true';
+    } else {
+      delete html.dataset.clockSubtitlePending;
+    }
+    if (typeof document.getElementById !== 'function') return;
+
+    let hydrated = false;
+    const tryHydrate = () => {
+      if (hydrated) return true;
+      const sectionEl = document.getElementById('clock-section');
+      const stageEl = document.getElementById('clock-stage');
+      const greetingEl = document.getElementById('greeting');
+      if (!sectionEl || !stageEl || !greetingEl) return false;
+      if (stageEl._clockRenderState) {
+        hydrated = true;
+        delete html.dataset.clockPending;
+        return true;
+      }
+      hydrated = hydrateStartupClock(sectionEl, stageEl, greetingEl, config);
+      return hydrated;
+    };
+
+    if (tryHydrate()) return;
+
+    let observer = null;
+    if (typeof MutationObserver === 'function') {
+      observer = new MutationObserver(() => {
+        if (tryHydrate()) {
+          observer.disconnect();
+          observer = null;
+        }
+      });
+      observer.observe(html, { childList: true, subtree: true });
+    }
+
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('DOMContentLoaded', () => {
+        if (!tryHydrate()) {
+          delete html.dataset.clockPending;
+        }
+        if (observer) {
+          observer.disconnect();
+          observer = null;
+        }
+      }, { once: true });
+    }
+  }
+
   function setSearchGlassStyle(style) {
     html.dataset.searchGlass = SEARCH_GLASS_STYLES.includes(style) ? style : DEFAULT_SEARCH_GLASS_STYLE;
   }
@@ -127,7 +429,9 @@
     const settings = { ...prefs, ...library };
 
     syncPalette(prefs);
-    setClockStyle(settings.clockStyle);
+    const clockConfig = resolveStartupClockConfig(prefs, library);
+    setClockStyle(clockConfig.clockStyle);
+    scheduleStartupClockHydration(clockConfig);
     setSearchGlassStyle(settings.searchGlassStyle);
     setFont(settings.font);
     html.dataset.startupBackground = 'theme';

@@ -1929,8 +1929,98 @@ async function main() {
     await maybeScreenshot(sandstonePage, 'vista-snow-readability.png');
     await sandstoneContext.close();
 
+    // 12. Pre-module first-paint clock hydration regression (no default 00:00 mono flash before js/main.js loads)
+    for (const startupClockCase of [
+      { style: 'flip', clockFormat: '12h', showSeconds: true },
+      { style: 'analog', clockFormat: '24h', showSeconds: false },
+    ]) {
+      const clockContext = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });
+      const clockPage = await clockContext.newPage();
+      clockPage.on('pageerror', (err) => errors.push(`startup-clock-${startupClockCase.style} pageerror: ${err.message}`));
+      clockPage.on('console', (msg) => {
+        if (msg.type() === 'error') errors.push(`startup-clock-${startupClockCase.style} console.error: ${msg.text()}`);
+      });
+      await clockContext.addInitScript((cfg) => {
+        const writePref = (key, value) => {
+          localStorage.setItem(`newtab-setting:${key}`, JSON.stringify({ value, version: 'e2e' }));
+        };
+        writePref('clockStyle', cfg.style);
+        writePref('clockFormat', cfg.clockFormat);
+        writePref('showSeconds', cfg.showSeconds);
+        writePref('clockSubtitleMode', 'greeting');
+      }, startupClockCase);
+
+      let releaseMainJs = () => {};
+      const mainJsGate = new Promise((resolve) => { releaseMainJs = resolve; });
+      let markMainRequested;
+      const mainJsRequested = new Promise((resolve) => { markMainRequested = resolve; });
+      await clockPage.route('**/js/main.js', async (route) => {
+        markMainRequested();
+        await mainJsGate;
+        await route.continue();
+      });
+
+      const gotoPromise = clockPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      gotoPromise.catch(() => {});
+      try {
+        await mainJsRequested;
+        await clockPage.waitForFunction(() => (
+          Boolean(document.getElementById('clock-stage'))
+          && !document.documentElement.hasAttribute('data-clock-pending')
+        ));
+
+        const preModule = await clockPage.evaluate((style) => {
+          const timeEl = document.getElementById('time');
+          const flipEl = document.querySelector('#clock-stage .clock-flip');
+          const analogSvg = document.querySelector('#clock-stage .clock-analog-svg');
+          if (style === 'flip') window.__preModuleClockEl = flipEl;
+          if (style === 'analog') window.__preModuleClockEl = analogSvg;
+          return {
+            docStyle: document.documentElement.dataset.clockStyle,
+            sectionStyle: document.getElementById('clock-section')?.dataset.clockStyle,
+            hasClockPending: document.documentElement.hasAttribute('data-clock-pending'),
+            hasSubtitlePending: document.documentElement.hasAttribute('data-clock-subtitle-pending'),
+            timeHidden: timeEl?.classList.contains('visually-hidden') || false,
+            dateTime: timeEl?.dateTime || '',
+            flipCards: document.querySelectorAll('#clock-stage .clock-flip-card').length,
+            analogSvgs: document.querySelectorAll('#clock-stage .clock-analog-svg').length,
+          };
+        }, startupClockCase.style);
+
+        assert.strictEqual(preModule.docStyle, startupClockCase.style, `Pre-module html[data-clock-style] must match ${startupClockCase.style}`);
+        assert.strictEqual(preModule.sectionStyle, startupClockCase.style, `Pre-module #clock-section must match ${startupClockCase.style}`);
+        assert.strictEqual(preModule.hasClockPending, false, 'Pre-module hydration must clear data-clock-pending');
+        assert.strictEqual(preModule.timeHidden, true, `${startupClockCase.style} must hide #time visually-hidden before main.js`);
+        if (startupClockCase.style === 'flip') {
+          assert.strictEqual(preModule.flipCards, 6, 'Flip 12h+seconds clock must render all 6 flip cards before main.js');
+          assert.match(preModule.dateTime, /^\d{2}:\d{2}:\d{2}$/, `Expected HH:MM:SS dateTime before main.js, got ${preModule.dateTime}`);
+          assert.strictEqual(preModule.hasSubtitlePending, true, 'Greeting subtitle height placeholder must be reserved before main.js');
+        } else {
+          assert.strictEqual(preModule.analogSvgs, 1, 'Analog clock SVG must render before main.js');
+        }
+      } finally {
+        releaseMainJs();
+      }
+      await gotoPromise;
+
+      const postModule = await clockPage.evaluate((style) => {
+        const selector = style === 'flip' ? '#clock-stage .clock-flip' : '#clock-stage .clock-analog-svg';
+        return {
+          sameDomNode: document.querySelector(selector) === window.__preModuleClockEl,
+          hasSubtitlePending: document.documentElement.hasAttribute('data-clock-subtitle-pending'),
+          hasClockPending: document.documentElement.hasAttribute('data-clock-pending'),
+          greetingVisible: !document.getElementById('greeting')?.hidden,
+        };
+      }, startupClockCase.style);
+      assert.strictEqual(postModule.sameDomNode, true, `initClock() must adopt pre-hydrated ${startupClockCase.style} DOM without rebuilding`);
+      assert.strictEqual(postModule.hasClockPending, false);
+      assert.strictEqual(postModule.hasSubtitlePending, false, 'initClock() must clear data-clock-subtitle-pending');
+      assert.strictEqual(postModule.greetingVisible, true);
+      await clockContext.close();
+    }
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, narrow EN, short 480p, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, narrow EN, short 480p, and dark privacy-policy.');
   } finally {
     await browser.close().catch(() => {});
     server.close();

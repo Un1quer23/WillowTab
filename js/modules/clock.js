@@ -165,6 +165,9 @@ export function initClock() {
   }
 
   function updateSubtitle(now, { subtitleMode, subtitleText }) {
+    if (document.documentElement?.dataset) {
+      delete document.documentElement.dataset.clockSubtitlePending;
+    }
     if (subtitleMode === 'none') {
       greetingEl.textContent = '';
       greetingEl.hidden = true;
@@ -202,7 +205,10 @@ export function initClock() {
     const now = new Date();
     const parts = formatClockParts(now, config);
     if (sectionEl) sectionEl.dataset.clockStyle = config.clockStyle;
-    document.documentElement.dataset.clockStyle = config.clockStyle;
+    if (document.documentElement?.dataset) {
+      document.documentElement.dataset.clockStyle = config.clockStyle;
+      delete document.documentElement.dataset.clockPending;
+    }
     renderClockInto(stageEl, parts, config);
     updateSubtitle(now, config);
   }
