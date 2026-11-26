@@ -486,6 +486,9 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       document.body.classList.remove('settings-preview-closing');
       clearStagePreviewVars();
       setPageInert(false);
+      if (settings.bgMode === 'wallpaper' && wallpaperView.hasActiveWallpaperData()) {
+        wallpaperView.updateWallpaperPresentation();
+      }
       if (typeof onClosed === 'function') {
         onClosed();
         return;
@@ -500,6 +503,9 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       document.body.classList.remove('settings-preview-closing');
       clearStagePreviewVars();
       setPageInert(false);
+      if (settings.bgMode === 'wallpaper' && wallpaperView.hasActiveWallpaperData()) {
+        wallpaperView.updateWallpaperPresentation();
+      }
     }
   }
 

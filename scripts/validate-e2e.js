@@ -1825,26 +1825,71 @@ async function main() {
       `Sandstone search backdrop brightness must gently dim (<0.90), got ${sandstoneState.backdropBrightness}`,
     );
 
-    // Startup preview v2 upgrade check (960x600 sandstone stores full/HD v2 preview and deletes v1 combined key)
+    // Startup preview v3 + appearance snapshot + zero-flash reload check
     const startupPreviewState = await sandstonePage.evaluate(async () => {
       const meta = JSON.parse(localStorage.getItem('wallpaper-startup-preview-meta') || 'null');
       const dataUrl = localStorage.getItem('wallpaper-startup-preview-data') || '';
+      const appearance = JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || 'null');
       const legacyRaw = localStorage.getItem('wallpaper-startup-preview');
       const img = new Image();
       img.src = dataUrl;
       await img.decode();
       return {
         meta,
+        dataLength: dataUrl.length,
+        appearance,
         legacyRaw,
         width: img.naturalWidth,
         height: img.naturalHeight,
+        steadyBrightness: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-search-backdrop-brightness')),
       };
     });
-    assert.strictEqual(startupPreviewState.meta?.v, 2, 'Startup preview metadata must use v2');
+    assert.strictEqual(startupPreviewState.meta?.v, 3, 'Startup preview metadata must use v3');
+    assert(startupPreviewState.dataLength <= 110000, `Startup preview data must stay <= 110KB, got ${startupPreviewState.dataLength}`);
     assert.strictEqual(startupPreviewState.legacyRaw, null, 'Legacy v1 startup preview key must be removed');
-    assert(startupPreviewState.width >= 960, `Expected HD startup preview width >= 960px, got ${startupPreviewState.width}`);
-    await sandstonePage.reload({ waitUntil: 'networkidle' });
-    await sandstonePage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
+    assert(startupPreviewState.width >= 768, `Expected HD startup preview width >= 768px, got ${startupPreviewState.width}`);
+    assert.strictEqual(startupPreviewState.appearance?.v, 3, 'Startup appearance snapshot must be cached');
+    assert.match(startupPreviewState.appearance?.bgColor || '', /^#[0-9a-f]{6}$/i, 'Startup appearance must cache ambient bgColor');
+    const snapshotBrightness = parseFloat(startupPreviewState.appearance?.vars?.['--wallpaper-search-backdrop-brightness']);
+    assert(
+      Number.isFinite(snapshotBrightness) && Math.abs(snapshotBrightness - startupPreviewState.steadyBrightness) <= 0.005,
+      `Snapshot backdrop brightness (${snapshotBrightness}) must match steady state (${startupPreviewState.steadyBrightness})`,
+    );
+
+    await sandstonePage.reload({ waitUntil: 'domcontentloaded' });
+    const earlyBrightness = await sandstonePage.evaluate(() => (
+      parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-search-backdrop-brightness'))
+    ));
+    assert(
+      Number.isFinite(earlyBrightness) && Math.abs(earlyBrightness - snapshotBrightness) <= 0.005,
+      `First-frame backdrop brightness (${earlyBrightness}) must match snapshot (${snapshotBrightness})`,
+    );
+    await sandstonePage.waitForLoadState('networkidle');
+    await sandstonePage.waitForFunction(() => (
+      document.querySelectorAll('.wallpaper-image.is-ready').length === 1
+      && !document.documentElement.hasAttribute('data-startup-background')
+    ));
+    await sandstonePage.waitForTimeout(120);
+    const postReloadCheck = await sandstonePage.evaluate(() => {
+      const rootStyle = getComputedStyle(document.documentElement);
+      return {
+        readyImgs: document.querySelectorAll('.wallpaper-image.is-ready').length,
+        totalImgs: document.querySelectorAll('.wallpaper-image').length,
+        steadyBrightness: parseFloat(rootStyle.getPropertyValue('--wallpaper-search-backdrop-brightness')),
+        engineColor: document.documentElement.style.getPropertyValue('--wallpaper-engine-color').trim(),
+      };
+    });
+    assert.strictEqual(postReloadCheck.readyImgs, 1);
+    assert.strictEqual(postReloadCheck.totalImgs, 1, 'Stale .wallpaper-image layers must be cleaned up after frame swap');
+    assert(
+      Math.abs(postReloadCheck.steadyBrightness - earlyBrightness) <= 0.005,
+      `Reloaded steady backdrop brightness (${postReloadCheck.steadyBrightness}) must not jump from first frame (${earlyBrightness})`,
+    );
+    assert.strictEqual(
+      postReloadCheck.engineColor,
+      startupPreviewState.appearance.vars['--wallpaper-engine-color'],
+      'Reloaded control icon color must match cached startup snapshot',
+    );
     await maybeScreenshot(sandstonePage, 'vista-sandstone-readability.png');
 
     // 11. High-key snow wallpaper control test (must preserve dark ink typography & light panel tone)

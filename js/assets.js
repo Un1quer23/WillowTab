@@ -10,13 +10,15 @@
   const STARTUP_PREVIEW_KEY = 'wallpaper-startup-preview';
   const STARTUP_PREVIEW_META_KEY = 'wallpaper-startup-preview-meta';
   const STARTUP_PREVIEW_DATA_KEY = 'wallpaper-startup-preview-data';
-  const STARTUP_PREVIEW_VERSION = 2;
-  const STARTUP_PREVIEW_RAW_MAX_CHARS = 900000;
+  const STARTUP_APPEARANCE_KEY = 'wallpaper-startup-appearance';
+  const STARTUP_PREVIEW_VERSION = 3;
+  const STARTUP_PREVIEW_MAX_CHARS = 110000;
+  const STARTUP_PREVIEW_MAX_RAW_EDGE = 1280;
   const STARTUP_PREVIEW_TIERS = [
-    { maxEdge: 1600, quality: 0.8 },
-    { maxEdge: 1280, quality: 0.74 },
-    { maxEdge: 800, quality: 0.68 },
-    { maxEdge: 384, quality: 0.65 },
+    { maxEdge: 960, quality: 0.72 },
+    { maxEdge: 768, quality: 0.68 },
+    { maxEdge: 640, quality: 0.64 },
+    { maxEdge: 384, quality: 0.60 },
   ];
   const PREVIEW_SIZE = 192;
   const THUMBNAIL_CACHE_LIMIT = 120;
@@ -83,11 +85,56 @@
     };
   }
 
+  function clearStartupAppearance() {
+    try {
+      localStorage.removeItem(STARTUP_APPEARANCE_KEY);
+    } catch (_) {}
+  }
+
+  function getStartupAppearanceKey({
+    id,
+    overlayStrength = 25,
+    readability = true,
+    surfaceMode = 'light',
+  } = {}) {
+    if (!id) return '';
+    return `${id}|${Number(overlayStrength) || 0}|${readability ? 1 : 0}|${surfaceMode || 'light'}`;
+  }
+
+  function getStartupAppearance(key) {
+    if (!key) return null;
+    const saved = readCache(STARTUP_APPEARANCE_KEY);
+    if (!saved || saved.key !== key || saved.v !== STARTUP_PREVIEW_VERSION || !saved.vars || typeof saved.vars !== 'object') {
+      return null;
+    }
+    return saved;
+  }
+
+  function saveStartupAppearance(key, snapshot) {
+    if (!key || !snapshot || !snapshot.vars) return false;
+    try {
+      localStorage.setItem(STARTUP_APPEARANCE_KEY, JSON.stringify({
+        key,
+        v: STARTUP_PREVIEW_VERSION,
+        surface: snapshot.surface === 'dark' ? 'dark' : 'light',
+        readable: snapshot.readable !== false,
+        timeTone: snapshot.timeTone === 'dark' ? 'dark' : 'light',
+        searchTone: snapshot.searchTone === 'dark' ? 'dark' : 'light',
+        bgColor: /^#[0-9a-f]{6}$/i.test(snapshot.bgColor || '') ? snapshot.bgColor : '',
+        vars: snapshot.vars,
+      }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function clearStartupPreview() {
     try {
       localStorage.removeItem(STARTUP_PREVIEW_META_KEY);
       localStorage.removeItem(STARTUP_PREVIEW_DATA_KEY);
       localStorage.removeItem(STARTUP_PREVIEW_KEY);
+      localStorage.removeItem(STARTUP_APPEARANCE_KEY);
     } catch (_) {}
   }
 
@@ -147,20 +194,26 @@
       const matchesActive = cached?.activeStartupId === id || cached?.activeWallpaperId === id;
       if (cached?.bgMode !== 'wallpaper' || !matchesActive) return;
 
-      // Remove legacy combined JSON entry before writing tiered v2 entries so quota checks reflect real headroom.
+      // Remove legacy combined JSON entry before writing tiered v3 entries so quota checks reflect real headroom.
       localStorage.removeItem(STARTUP_PREVIEW_KEY);
 
       const safeRaw = typeof rawData === 'string' ? rawData.trim() : '';
-      if (safeRaw.length > 0 && safeRaw.length <= STARTUP_PREVIEW_RAW_MAX_CHARS
+      const rawMaxEdge = image ? Math.max(image.naturalWidth || 0, image.naturalHeight || 0) : 0;
+      if (safeRaw.length > 0 && safeRaw.length <= STARTUP_PREVIEW_MAX_CHARS
+        && (!image || rawMaxEdge <= STARTUP_PREVIEW_MAX_RAW_EDGE)
         && tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: true, maxEdge: 0 }, safeRaw)) {
         return;
       }
 
       if (image) {
-        for (const { maxEdge, quality } of STARTUP_PREVIEW_TIERS) {
+        for (let i = 0; i < STARTUP_PREVIEW_TIERS.length; i += 1) {
+          const { maxEdge, quality } = STARTUP_PREVIEW_TIERS[i];
           const encoded = makeScaledImageDataUrl(image, maxEdge, quality);
-          if (tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: false, maxEdge }, encoded)) {
-            return;
+          const isLast = i === STARTUP_PREVIEW_TIERS.length - 1;
+          if (encoded.length <= STARTUP_PREVIEW_MAX_CHARS || isLast) {
+            if (tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: false, maxEdge }, encoded)) {
+              return;
+            }
           }
         }
       }
@@ -927,6 +980,10 @@
     getStartupPreview,
     hasCurrentStartupPreview,
     saveStartupPreview,
+    getStartupAppearanceKey,
+    getStartupAppearance,
+    saveStartupAppearance,
+    clearStartupAppearance,
     makeThumbnail,
     preload,
     get,

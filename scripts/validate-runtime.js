@@ -987,6 +987,7 @@ async function assertStartupPreviewAndPreload() {
     },
   };
 
+  let oversize960 = false;
   const sandbox = {
     Date,
     Math,
@@ -1023,9 +1024,11 @@ async function assertStartupPreviewAndPreload() {
           getContext() { return { drawImage() {} }; },
           toDataURL(_mime, quality) {
             recordedCanvasMaxEdges.push({ w: this.width, h: this.height, quality });
-            if (this.width >= 1600) return `data:image/webp;base64,${'A'.repeat(600000)}`;
-            if (this.width >= 1280) return `data:image/webp;base64,${'B'.repeat(200000)}`;
-            return `data:image/webp;base64,${'C'.repeat(40000)}`;
+            if (this.width >= 960) {
+              return `data:image/webp;base64,${(oversize960 ? 'D' : 'B').repeat(oversize960 ? 130000 : 90000)}`;
+            }
+            if (this.width >= 768) return `data:image/webp;base64,${'E'.repeat(75000)}`;
+            return `data:image/webp;base64,${'C'.repeat(35000)}`;
           },
         };
       },
@@ -1050,29 +1053,64 @@ async function assertStartupPreviewAndPreload() {
   assert.strictEqual(assets.getStartupPreview('wall-hd-1'), 'data:image/webp;base64,OLD192');
   assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), false, 'Legacy v1 preview must request silent upgrade');
 
-  // 2. Compact rawData saves directly as full-resolution v2 split keys & removes legacy key
-  const mockImg = { naturalWidth: 2560, naturalHeight: 1440 };
+  // 2. Compact rawData (<= 110KB) with natural edge <= 1280px saves directly as v3 isFull & removes legacy key
+  const smallImg = { naturalWidth: 960, naturalHeight: 600 };
   const compactRaw = `data:image/webp;base64,${'R'.repeat(1200)}`;
-  assets.saveStartupPreview('wall-hd-1', mockImg, compactRaw);
-  assert.strictEqual(localStore.has('wallpaper-startup-preview'), false, 'Legacy v1 key must be removed after v2 upgrade');
+  assets.saveStartupPreview('wall-hd-1', smallImg, compactRaw);
+  assert.strictEqual(localStore.has('wallpaper-startup-preview'), false, 'Legacy v1 key must be removed after v3 upgrade');
   assert.strictEqual(assets.getStartupPreview('wall-hd-1'), compactRaw);
   assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
+  assert.strictEqual(JSON.parse(localStore.get('wallpaper-startup-preview-meta')).v, 3);
   assert.strictEqual(JSON.parse(localStore.get('wallpaper-startup-preview-meta')).isFull, true);
 
-  // 3. Large rawData (> 900k chars) + tight quota falls back smoothly through tiers without throwing
-  quotaLimit = 250000;
-  const hugeRaw = `data:image/webp;base64,${'H'.repeat(950000)}`;
+  // 3. Hi-res image (> 1280px) downscales via tiers even if rawData <= 110KB, selecting 960px (90KB)
+  const mockImg = { naturalWidth: 2560, naturalHeight: 1440 };
+  assets.saveStartupPreview('wall-hd-1', mockImg, compactRaw);
+  const downscaledMeta = JSON.parse(localStore.get('wallpaper-startup-preview-meta'));
+  assert.strictEqual(downscaledMeta.v, 3);
+  assert.strictEqual(downscaledMeta.isFull, false);
+  assert.strictEqual(downscaledMeta.maxEdge, 960, 'Hi-res raw (>1280px) must scale to <= 960px for Frame-0 decode speed');
+  assert(assets.getStartupPreview('wall-hd-1').length <= 110000);
+
+  // 4. Oversized 960px encode (> 110k chars) picks first WebP tier fitting under 110k chars (768px, 75KB)
+  oversize960 = true;
+  const hugeRaw = `data:image/webp;base64,${'H'.repeat(220000)}`;
   assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
   const tieredMeta = JSON.parse(localStore.get('wallpaper-startup-preview-meta'));
-  assert.strictEqual(tieredMeta.v, 2);
+  assert.strictEqual(tieredMeta.v, 3);
   assert.strictEqual(tieredMeta.isFull, false);
-  assert.strictEqual(tieredMeta.maxEdge, 1280, 'Must fall back cleanly from 1600px (600KB) to 1280px (200KB) under 250KB quota');
+  assert.strictEqual(tieredMeta.maxEdge, 768, 'Must skip 960px (130KB > 110KB) and select 768px (75KB)');
+  assert(assets.getStartupPreview('wall-hd-1').length <= 110000, 'Startup preview data URL must remain <= 110k chars');
   assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
 
-  // 4. Exhaustive quota failure leaves storage clean instead of throwing
+  // 5. Exhaustive quota failure leaves storage clean instead of throwing
   quotaLimit = 100;
   assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
   assert.strictEqual(assets.getStartupPreview('wall-hd-1'), '');
+
+  // 6. Startup appearance snapshot save/read/clear lifecycle
+  quotaLimit = 10_000_000;
+  const appKey = assets.getStartupAppearanceKey({
+    id: 'wall-hd-1',
+    overlayStrength: 25,
+    readability: true,
+    surfaceMode: 'light',
+  });
+  assert.strictEqual(appKey, 'wall-hd-1|25|1|light');
+  assets.saveStartupAppearance(appKey, {
+    surface: 'light',
+    readable: true,
+    timeTone: 'light',
+    searchTone: 'light',
+    bgColor: '#485a6c',
+    vars: { '--wallpaper-search-backdrop-brightness': '0.780', '--wallpaper-input-bg': 'rgba(248,252,255,0.200)' },
+  });
+  const loadedApp = assets.getStartupAppearance(appKey);
+  assert.strictEqual(loadedApp.bgColor, '#485a6c');
+  assert.strictEqual(loadedApp.vars['--wallpaper-search-backdrop-brightness'], '0.780');
+  assert.strictEqual(assets.getStartupAppearance('other-key'), null);
+  assets.clearStartupAppearance();
+  assert.strictEqual(assets.getStartupAppearance(appKey), null);
 
   // 5. preload(id) reuses single IDB read inside get(id)
   await assets.preload('wall-hd-1');

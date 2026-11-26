@@ -143,18 +143,55 @@
       html.dataset.startupBackground = 'wallpaper';
       html.style.setProperty('--startup-background-color', 'var(--wallpaper-background-color, #131e2c)');
       const preview = window.__wallpaperAssets?.getStartupPreview(active?.id);
-      if (preview) html.style.setProperty('--startup-wallpaper', `url("${preview}")`);
+      if (preview) {
+        html.style.setProperty('--startup-wallpaper', `url("${preview}")`);
+        if (typeof Image === 'function') {
+          const predecode = new Image();
+          predecode.decoding = 'sync';
+          predecode.src = preview;
+        }
+      }
       if (active?.id) window.__wallpaperAssets?.preload?.(active.id);
       const rawOverlay = Number(settings.overlayStrength ?? 25);
       const overlayStrength = Number.isFinite(rawOverlay) ? Math.min(100, Math.max(0, rawOverlay)) : 25;
       html.style.setProperty('--startup-overlay-strength', overlayStrength / 100);
-      const brightness = active?.brightness;
-      const effective = Number.isFinite(brightness) ? brightness * (1 - overlayStrength / 100) : 0;
-      const lightSurface = Number.isFinite(brightness) && isLightWallpaperSurface(brightness, effective);
-      const useDarkSurface = settings.wallpaperSurfaceMode === 'dark'
-        || (settings.wallpaperSurfaceMode === 'auto' && settings.wallpaperReadability !== false && !lightSurface);
-      if (useDarkSurface) html.dataset.startupWallpaperSurface = 'dark';
-      html.style.setProperty('--startup-wallpaper-text-color', lightSurface && !useDarkSurface ? '#132336' : '#f4f8fc');
+      const readability = settings.wallpaperReadability !== false;
+      const surfaceMode = settings.wallpaperSurfaceMode || 'light';
+      const appearanceKey = active?.id
+        ? window.__wallpaperAssets?.getStartupAppearanceKey?.({
+          id: active.id,
+          overlayStrength,
+          readability,
+          surfaceMode,
+        })
+        : '';
+      const appearance = appearanceKey ? window.__wallpaperAssets?.getStartupAppearance?.(appearanceKey) : null;
+      if (appearance) {
+        if (/^#[0-9a-f]{6}$/i.test(appearance.bgColor || '')) {
+          html.style.setProperty('--startup-background-color', appearance.bgColor);
+        }
+        if (appearance.surface === 'dark') html.dataset.startupWallpaperSurface = 'dark';
+        if (appearance.readable) html.dataset.startupWallpaperReadable = 'true';
+        html.dataset.startupWallpaperTimeTone = appearance.timeTone === 'dark' ? 'dark' : 'light';
+        html.dataset.startupWallpaperSearchTone = appearance.searchTone === 'dark' ? 'dark' : 'light';
+        html.style.setProperty('--wallpaper-greeting-color', appearance.timeTone === 'dark' ? '#253b52' : '#e6f0fa');
+        for (const [prop, val] of Object.entries(appearance.vars || {})) {
+          if (typeof prop === 'string' && (prop.startsWith('--wallpaper-') || prop === '--input-shadow') && typeof val === 'string' && val) {
+            html.style.setProperty(prop, val);
+          }
+        }
+        html.style.setProperty('--startup-wallpaper-text-color', appearance.vars?.['--wallpaper-time-color'] || '#f4f8fc');
+      } else {
+        const brightness = active?.brightness;
+        const effective = Number.isFinite(brightness) ? brightness * (1 - overlayStrength / 100) : 0;
+        const lightSurface = Number.isFinite(brightness) && isLightWallpaperSurface(brightness, effective);
+        const useDarkSurface = surfaceMode === 'dark'
+          || (surfaceMode === 'auto' && readability && !lightSurface);
+        if (useDarkSurface) html.dataset.startupWallpaperSurface = 'dark';
+        if (readability) html.dataset.startupWallpaperReadable = 'true';
+        html.dataset.startupWallpaperTimeTone = lightSurface && !useDarkSurface ? 'dark' : 'light';
+        html.style.setProperty('--startup-wallpaper-text-color', lightSurface && !useDarkSurface ? '#132336' : '#f4f8fc');
+      }
     }
   }
 
@@ -162,6 +199,9 @@
     if (!html.hasAttribute('data-startup-background')) return;
     delete html.dataset.startupBackground;
     delete html.dataset.startupWallpaperSurface;
+    delete html.dataset.startupWallpaperReadable;
+    delete html.dataset.startupWallpaperTimeTone;
+    delete html.dataset.startupWallpaperSearchTone;
     html.style.removeProperty('background-color');
     html.style.removeProperty('--startup-background-color');
     html.style.removeProperty('--startup-wallpaper');
