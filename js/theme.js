@@ -144,6 +144,7 @@
       html.style.setProperty('--startup-background-color', 'var(--wallpaper-background-color, #131e2c)');
       const preview = window.__wallpaperAssets?.getStartupPreview(active?.id);
       if (preview) html.style.setProperty('--startup-wallpaper', `url("${preview}")`);
+      if (active?.id) window.__wallpaperAssets?.preload?.(active.id);
       const rawOverlay = Number(settings.overlayStrength ?? 25);
       const overlayStrength = Number.isFinite(rawOverlay) ? Math.min(100, Math.max(0, rawOverlay)) : 25;
       html.style.setProperty('--startup-overlay-strength', overlayStrength / 100);

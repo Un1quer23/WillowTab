@@ -960,6 +960,134 @@ async function assertBingLibraryRotation() {
   assert.notStrictEqual(randRes.state.activeBingDateKey, '20261120');
 }
 
+async function assertStartupPreviewAndPreload() {
+  const assetsSource = fs.readFileSync(path.join(root, 'js', 'assets.js'), 'utf8');
+  const localStore = new Map();
+  let quotaLimit = 10_000_000;
+  let totalStoredBytes = () => Array.from(localStore.values()).reduce((sum, val) => sum + String(val).length, 0);
+  const recordedCanvasMaxEdges = [];
+  let txReads = 0;
+
+  const wallpaperRecord = { id: 'wall-hd-1', data: 'data:image/webp;base64,FULLDATA', brightness: 0.5, complexity: 0.2 };
+  const mockDb = {
+    objectStoreNames: { contains: () => true },
+    close() {},
+    transaction() {
+      const tx = { oncomplete: null, onabort: null, abort() {} };
+      tx.objectStore = () => ({
+        get(key) {
+          txReads += 1;
+          const req = { onsuccess: null, onerror: null, result: key === 'wall-hd-1' ? wallpaperRecord : null };
+          queueMicrotask(() => req.onsuccess?.());
+          return req;
+        },
+      });
+      setTimeout(() => tx.oncomplete?.(), 0);
+      return tx;
+    },
+  };
+
+  const sandbox = {
+    Date,
+    Math,
+    JSON,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+    indexedDB: {
+      open() {
+        const req = { onupgradeneeded: null, onsuccess: null, onerror: null, result: mockDb };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      },
+    },
+    localStorage: {
+      getItem(k) { return localStore.has(k) ? localStore.get(k) : null; },
+      setItem(k, v) {
+        const prev = localStore.get(k);
+        localStore.set(k, String(v));
+        if (totalStoredBytes() > quotaLimit) {
+          if (prev === undefined) localStore.delete(k);
+          else localStore.set(k, prev);
+          throw new Error('QuotaExceededError');
+        }
+      },
+      removeItem(k) { localStore.delete(k); },
+    },
+    document: {
+      createElement() {
+        return {
+          width: 0,
+          height: 0,
+          getContext() { return { drawImage() {} }; },
+          toDataURL(_mime, quality) {
+            recordedCanvasMaxEdges.push({ w: this.width, h: this.height, quality });
+            if (this.width >= 1600) return `data:image/webp;base64,${'A'.repeat(600000)}`;
+            if (this.width >= 1280) return `data:image/webp;base64,${'B'.repeat(200000)}`;
+            return `data:image/webp;base64,${'C'.repeat(40000)}`;
+          },
+        };
+      },
+    },
+    window: {
+      __willowPreferences: { readLegacy() { return {}; }, clearMigratedWallpaperData() {} },
+    },
+  };
+
+  vm.runInNewContext(assetsSource, sandbox, { filename: 'js/assets.js' });
+  const assets = sandbox.window.__wallpaperAssets;
+
+  // 1. Legacy v1 preview remains readable via getStartupPreview(), yet hasCurrentStartupPreview() flags upgrade needed
+  localStore.set('wallpaper-startup-library', JSON.stringify({
+    revision: 1,
+    bgMode: 'wallpaper',
+    activeStartupId: 'wall-hd-1',
+    activeWallpaperId: 'wall-hd-1',
+    wallpapers: [{ id: 'wall-hd-1' }],
+  }));
+  localStore.set('wallpaper-startup-preview', JSON.stringify({ id: 'wall-hd-1', data: 'data:image/webp;base64,OLD192' }));
+  assert.strictEqual(assets.getStartupPreview('wall-hd-1'), 'data:image/webp;base64,OLD192');
+  assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), false, 'Legacy v1 preview must request silent upgrade');
+
+  // 2. Compact rawData saves directly as full-resolution v2 split keys & removes legacy key
+  const mockImg = { naturalWidth: 2560, naturalHeight: 1440 };
+  const compactRaw = `data:image/webp;base64,${'R'.repeat(1200)}`;
+  assets.saveStartupPreview('wall-hd-1', mockImg, compactRaw);
+  assert.strictEqual(localStore.has('wallpaper-startup-preview'), false, 'Legacy v1 key must be removed after v2 upgrade');
+  assert.strictEqual(assets.getStartupPreview('wall-hd-1'), compactRaw);
+  assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
+  assert.strictEqual(JSON.parse(localStore.get('wallpaper-startup-preview-meta')).isFull, true);
+
+  // 3. Large rawData (> 900k chars) + tight quota falls back smoothly through tiers without throwing
+  quotaLimit = 250000;
+  const hugeRaw = `data:image/webp;base64,${'H'.repeat(950000)}`;
+  assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  const tieredMeta = JSON.parse(localStore.get('wallpaper-startup-preview-meta'));
+  assert.strictEqual(tieredMeta.v, 2);
+  assert.strictEqual(tieredMeta.isFull, false);
+  assert.strictEqual(tieredMeta.maxEdge, 1280, 'Must fall back cleanly from 1600px (600KB) to 1280px (200KB) under 250KB quota');
+  assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
+
+  // 4. Exhaustive quota failure leaves storage clean instead of throwing
+  quotaLimit = 100;
+  assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  assert.strictEqual(assets.getStartupPreview('wall-hd-1'), '');
+
+  // 5. preload(id) reuses single IDB read inside get(id)
+  await assets.preload('wall-hd-1');
+  const readsBeforeGet = txReads;
+  const fetched = await assets.get('wall-hd-1');
+  assert.strictEqual(fetched.id, 'wall-hd-1');
+  assert.strictEqual(txReads, readsBeforeGet, 'get(id) must reuse preloaded record without duplicate IDB transaction');
+
+  // 6. Calling get(id) with unknown preloaded id returns null cleanly on preload then falls back to readRecord
+  await assets.preload('missing-id');
+  const missingRes = await assets.get('missing-id');
+  assert.strictEqual(missingRes, null);
+  assert.strictEqual(txReads, readsBeforeGet + 2);
+}
+
 async function main() {
   assertPolicyBoundaries();
   assertRuntimeWiring();
@@ -969,6 +1097,7 @@ async function main() {
   assertRichGreetings();
   assertBingProviderSecurity();
   await assertBingLibraryRotation();
+  await assertStartupPreviewAndPreload();
   assertOnboardingLogic();
   assertWallpaperHoverPolarityLock();
   console.log('Runtime validation passed.');

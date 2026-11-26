@@ -793,7 +793,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           return;
         }
 
-        const needsPreview = record?.data && !wallpaperAssets.getStartupPreview(active.id);
+        const hasStartupPreview = wallpaperAssets.hasCurrentStartupPreview
+          ? wallpaperAssets.hasCurrentStartupPreview(active.id)
+          : Boolean(wallpaperAssets.getStartupPreview(active.id));
+        const needsPreview = Boolean(record?.data && !hasStartupPreview);
         let decodedImage = null;
         try {
           const image = new Image();
@@ -809,7 +812,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         activeWallpaperData = rawData;
         activeWallpaperImage = decodedImage;
         window.__theme.finishStartupBackground();
-        if (decodedImage && needsPreview) wallpaperAssets.saveStartupPreview(active.id, decodedImage);
+        if (decodedImage && needsPreview) wallpaperAssets.saveStartupPreview(active.id, decodedImage, rawData);
 
         const brightness = active.brightness ?? source.brightness;
         const complexity = active.complexity ?? source.complexity;

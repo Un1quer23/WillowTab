@@ -8,6 +8,16 @@
   const LIBRARY_KEY = 'state';
   const STARTUP_LIBRARY_KEY = 'wallpaper-startup-library';
   const STARTUP_PREVIEW_KEY = 'wallpaper-startup-preview';
+  const STARTUP_PREVIEW_META_KEY = 'wallpaper-startup-preview-meta';
+  const STARTUP_PREVIEW_DATA_KEY = 'wallpaper-startup-preview-data';
+  const STARTUP_PREVIEW_VERSION = 2;
+  const STARTUP_PREVIEW_RAW_MAX_CHARS = 900000;
+  const STARTUP_PREVIEW_TIERS = [
+    { maxEdge: 1600, quality: 0.8 },
+    { maxEdge: 1280, quality: 0.74 },
+    { maxEdge: 800, quality: 0.68 },
+    { maxEdge: 384, quality: 0.65 },
+  ];
   const PREVIEW_SIZE = 192;
   const THUMBNAIL_CACHE_LIMIT = 120;
   const ONLINE_CACHE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
@@ -20,6 +30,7 @@
   };
 
   let dbPromise;
+  let preloadedRecord = null;
   const libraryUpdates = typeof BroadcastChannel === 'function' ? new BroadcastChannel(DB_NAME) : null;
   const libraryListeners = new Set();
   const pendingThumbnails = new Map();
@@ -72,30 +83,92 @@
     };
   }
 
+  function clearStartupPreview() {
+    try {
+      localStorage.removeItem(STARTUP_PREVIEW_META_KEY);
+      localStorage.removeItem(STARTUP_PREVIEW_DATA_KEY);
+      localStorage.removeItem(STARTUP_PREVIEW_KEY);
+    } catch (_) {}
+  }
+
   function getStartupPreview(id) {
-    const preview = readCache(STARTUP_PREVIEW_KEY);
-    return id && preview?.id === id && isSafeImageDataUrl(preview.data)
-      ? preview.data
+    if (!id) return '';
+    const meta = readCache(STARTUP_PREVIEW_META_KEY);
+    if (meta?.id === id) {
+      try {
+        const raw = localStorage.getItem(STARTUP_PREVIEW_DATA_KEY) || '';
+        if (isSafeImageDataUrl(raw)) return raw;
+      } catch (_) {}
+    }
+    const legacy = readCache(STARTUP_PREVIEW_KEY);
+    return legacy?.id === id && isSafeImageDataUrl(legacy.data)
+      ? legacy.data
       : '';
   }
 
-  function makeThumbnail(image) {
-    const scale = Math.min(1, PREVIEW_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
+  function hasCurrentStartupPreview(id) {
+    if (!id) return false;
+    const meta = readCache(STARTUP_PREVIEW_META_KEY);
+    if (meta?.id !== id || meta?.v !== STARTUP_PREVIEW_VERSION) return false;
+    try {
+      return isSafeImageDataUrl(localStorage.getItem(STARTUP_PREVIEW_DATA_KEY) || '');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function makeScaledImageDataUrl(image, maxEdge, quality = 0.8) {
+    const scale = Math.min(1, maxEdge / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/webp', 0.8);
+    return canvas.toDataURL('image/webp', quality);
   }
 
-  function saveStartupPreview(id, image) {
+  function makeThumbnail(image) {
+    return makeScaledImageDataUrl(image, PREVIEW_SIZE, 0.8);
+  }
+
+  function tryWriteStartupPreview(meta, dataUrl) {
+    if (!isSafeImageDataUrl(dataUrl)) return false;
+    try {
+      localStorage.setItem(STARTUP_PREVIEW_DATA_KEY, dataUrl);
+      localStorage.setItem(STARTUP_PREVIEW_META_KEY, JSON.stringify(meta));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function saveStartupPreview(id, image, rawData = '') {
     try {
       const cached = readCache(STARTUP_LIBRARY_KEY);
       const matchesActive = cached?.activeStartupId === id || cached?.activeWallpaperId === id;
       if (cached?.bgMode !== 'wallpaper' || !matchesActive) return;
-      localStorage.setItem(STARTUP_PREVIEW_KEY, JSON.stringify({ id, data: makeThumbnail(image) }));
+
+      // Remove legacy combined JSON entry before writing tiered v2 entries so quota checks reflect real headroom.
+      localStorage.removeItem(STARTUP_PREVIEW_KEY);
+
+      const safeRaw = typeof rawData === 'string' ? rawData.trim() : '';
+      if (safeRaw.length > 0 && safeRaw.length <= STARTUP_PREVIEW_RAW_MAX_CHARS
+        && tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: true, maxEdge: 0 }, safeRaw)) {
+        return;
+      }
+
+      if (image) {
+        for (const { maxEdge, quality } of STARTUP_PREVIEW_TIERS) {
+          const encoded = makeScaledImageDataUrl(image, maxEdge, quality);
+          if (tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: false, maxEdge }, encoded)) {
+            return;
+          }
+        }
+      }
+
+      clearStartupPreview();
     } catch (_) {
       // The full image stays in IndexedDB if a preview cannot be stored.
+      clearStartupPreview();
     }
   }
 
@@ -275,11 +348,11 @@
         wallpapers: active ? [active] : [],
       });
       try {
-        const previewId = readCache(STARTUP_PREVIEW_KEY)?.id;
+        const previewId = readCache(STARTUP_PREVIEW_META_KEY)?.id || readCache(STARTUP_PREVIEW_KEY)?.id;
         const stillExists = state.wallpapers.some(({ id }) => id === previewId)
           || state.onlineWallpapers?.some(({ id }) => id === previewId);
         if (previewId && !stillExists) {
-          localStorage.removeItem(STARTUP_PREVIEW_KEY);
+          clearStartupPreview();
         }
         if (localStorage.getItem(STARTUP_LIBRARY_KEY) !== projection) {
           localStorage.setItem(STARTUP_LIBRARY_KEY, projection);
@@ -412,10 +485,28 @@
     return result;
   }
 
-  function get(id) {
+  function readRecord(id) {
     if (!id) return Promise.resolve(null);
     const storeName = isBingId(id) ? ONLINE_WALLPAPERS : WALLPAPERS;
     return transact([storeName], 'readonly', (tx) => resultOf(tx.objectStore(storeName).get(id)));
+  }
+
+  function preload(id) {
+    if (!id || typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (preloadedRecord && preloadedRecord.id === id) return preloadedRecord.promise;
+    const promise = readRecord(id).catch(() => null);
+    preloadedRecord = { id, promise };
+    return promise;
+  }
+
+  function get(id) {
+    if (!id) return Promise.resolve(null);
+    if (preloadedRecord && preloadedRecord.id === id) {
+      const { promise } = preloadedRecord;
+      preloadedRecord = null;
+      return promise.then((record) => record || readRecord(id));
+    }
+    return readRecord(id);
   }
 
   function getOnlineWallpaper(id) {
@@ -834,8 +925,10 @@
     getCachedThumbnail,
     readStartupLibrary,
     getStartupPreview,
+    hasCurrentStartupPreview,
     saveStartupPreview,
     makeThumbnail,
+    preload,
     get,
     getOnlineWallpaper,
     getThumbnail,

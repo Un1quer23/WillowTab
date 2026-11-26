@@ -1824,6 +1824,27 @@ async function main() {
       Number.isFinite(sandstoneState.backdropBrightness) && sandstoneState.backdropBrightness < 0.90,
       `Sandstone search backdrop brightness must gently dim (<0.90), got ${sandstoneState.backdropBrightness}`,
     );
+
+    // Startup preview v2 upgrade check (960x600 sandstone stores full/HD v2 preview and deletes v1 combined key)
+    const startupPreviewState = await sandstonePage.evaluate(async () => {
+      const meta = JSON.parse(localStorage.getItem('wallpaper-startup-preview-meta') || 'null');
+      const dataUrl = localStorage.getItem('wallpaper-startup-preview-data') || '';
+      const legacyRaw = localStorage.getItem('wallpaper-startup-preview');
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      return {
+        meta,
+        legacyRaw,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      };
+    });
+    assert.strictEqual(startupPreviewState.meta?.v, 2, 'Startup preview metadata must use v2');
+    assert.strictEqual(startupPreviewState.legacyRaw, null, 'Legacy v1 startup preview key must be removed');
+    assert(startupPreviewState.width >= 960, `Expected HD startup preview width >= 960px, got ${startupPreviewState.width}`);
+    await sandstonePage.reload({ waitUntil: 'networkidle' });
+    await sandstonePage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
     await maybeScreenshot(sandstonePage, 'vista-sandstone-readability.png');
 
     // 11. High-key snow wallpaper control test (must preserve dark ink typography & light panel tone)
