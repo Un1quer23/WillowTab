@@ -31,6 +31,7 @@ export function initWallpaperBing({
   const bingEnableToggle = document.getElementById('bing-enable-toggle');
   const bingPermissionDesc = document.getElementById('bing-permission-desc');
   const bingDisabledCard = document.getElementById('bing-disabled-card');
+  const bingEnabledOptions = document.getElementById('bing-enabled-options');
   const bingEnabledControls = document.getElementById('bing-enabled-controls');
   const bingAutoDailyToggle = document.getElementById('bing-auto-daily-toggle');
   const bingAttributionToggle = document.getElementById('bing-attribution-toggle');
@@ -367,11 +368,29 @@ export function initWallpaperBing({
 
     const saveBtn = card.querySelector('.bing-save-btn');
     if (saveBtn) {
+      const saveLabel = t(isSaved ? 'bing.savedLocal' : 'bing.saveToLocal');
       saveBtn.classList.toggle('saved', isSaved);
       saveBtn.setAttribute('aria-pressed', String(isSaved));
-      saveBtn.textContent = t(isSaved ? 'bing.savedLocal' : 'bing.saveToLocal');
+      saveBtn.setAttribute('aria-label', saveLabel);
+      saveBtn.title = saveLabel;
       saveBtn.disabled = false;
     }
+  }
+
+  function createBingSaveIcon() {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute(
+      'd',
+      'M12 3.2l2.68 5.43 5.99.87-4.33 4.22 1.02 5.96L12 16.86l-5.36 2.82 1.02-5.96L3.33 9.5l5.99-.87L12 3.2z',
+    );
+    svg.appendChild(path);
+    return svg;
   }
 
   function createBingCard(item) {
@@ -407,9 +426,10 @@ export function initWallpaperBing({
     mainBtn.append(visual, meta);
 
     const saveBtn = document.createElement('button');
-    saveBtn.className = 'action-btn small bing-save-btn';
+    saveBtn.className = 'bing-save-btn';
     saveBtn.type = 'button';
     saveBtn.dataset.bingAction = 'save';
+    saveBtn.appendChild(createBingSaveIcon());
 
     card.append(mainBtn, saveBtn);
     updateBingCard(card, item);
@@ -479,6 +499,7 @@ export function initWallpaperBing({
       bingEnableToggle.disabled = busy;
     }
     if (bingDisabledCard) bingDisabledCard.hidden = enabled;
+    if (bingEnabledOptions) bingEnabledOptions.hidden = !enabled;
     if (bingEnabledControls) bingEnabledControls.hidden = !enabled;
     if (bingAutoDailyToggle) bingAutoDailyToggle.checked = settings.bingAutoDaily !== false;
     if (bingAttributionToggle) bingAttributionToggle.checked = settings.showWallpaperAttribution !== false;

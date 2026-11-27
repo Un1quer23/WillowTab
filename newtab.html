@@ -231,30 +231,35 @@
           </section>
 
           <section id="wallpaper-bing-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-bing-tab" tabindex="0" hidden>
-            <div class="setting-row">
-              <label class="setting-toggle-row" for="bing-enable-toggle">
-                <span data-i18n="settings.bingEnable">启用必应每日壁纸</span>
-                <input type="checkbox" id="bing-enable-toggle" class="setting-switch">
-              </label>
-            </div>
+            <section class="setting-group setting-card bing-settings-card">
+              <div class="setting-row">
+                <label class="setting-toggle-row" for="bing-enable-toggle">
+                  <span data-i18n="settings.bingEnable">启用必应每日壁纸</span>
+                  <input type="checkbox" id="bing-enable-toggle" class="setting-switch">
+                </label>
+              </div>
 
-            <div id="bing-disabled-card" class="bing-disabled-card">
-              <p id="bing-permission-desc" class="bing-permission-desc" data-i18n="bing.permissionDescGeneric"></p>
-            </div>
+              <div id="bing-disabled-card" class="bing-disabled-card">
+                <p id="bing-permission-desc" class="bing-permission-desc" data-i18n="bing.permissionDescGeneric"></p>
+              </div>
+
+              <div id="bing-enabled-options" class="bing-enabled-options" hidden>
+                <div class="setting-row">
+                  <label class="setting-toggle-row" for="bing-auto-daily-toggle">
+                    <span data-i18n="settings.bingAutoDaily">每日自动更新</span>
+                    <input type="checkbox" id="bing-auto-daily-toggle" class="setting-switch" checked>
+                  </label>
+                </div>
+                <div class="setting-row">
+                  <label class="setting-toggle-row" for="bing-attribution-toggle">
+                    <span data-i18n="settings.bingShowAttribution">显示壁纸出处</span>
+                    <input type="checkbox" id="bing-attribution-toggle" class="setting-switch" checked>
+                  </label>
+                </div>
+              </div>
+            </section>
 
             <div id="bing-enabled-controls" hidden>
-              <div class="setting-row">
-                <label class="setting-toggle-row" for="bing-auto-daily-toggle">
-                  <span data-i18n="settings.bingAutoDaily">每日自动更新</span>
-                  <input type="checkbox" id="bing-auto-daily-toggle" class="setting-switch" checked>
-                </label>
-              </div>
-              <div class="setting-row">
-                <label class="setting-toggle-row" for="bing-attribution-toggle">
-                  <span data-i18n="settings.bingShowAttribution">显示壁纸出处</span>
-                  <input type="checkbox" id="bing-attribution-toggle" class="setting-switch" checked>
-                </label>
-              </div>
               <div class="bing-header">
                 <span id="bing-status-text" class="wallpaper-library-count"></span>
                 <button id="bing-refresh-btn" class="action-btn small" type="button" data-i18n="settings.bingRefresh">刷新</button>

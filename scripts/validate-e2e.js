@@ -808,8 +808,26 @@ async function main() {
     const panelRgb = parseRgb(darkWallpaperPanelBg);
     assert(panelRgb && panelRgb.r < 40 && panelRgb.g < 55 && panelRgb.b < 75, `Settings panel in dark+wallpaper must stay dark Aero glass, got ${darkWallpaperPanelBg}`);
 
-    // Verify management mode, disabled delete hover, enabled danger hover, batch delete focus trap & focus restore
+    // Verify management mode, clean icon grip handles, hidden library header, disabled delete hover, enabled danger hover, batch delete focus trap & focus restore
     await page.click('#wallpaper-select-mode-btn');
+    const manageUiState = await page.evaluate(() => {
+      const handle = document.querySelector('#wallpaper-gallery .wallpaper-reorder-handle');
+      const header = document.querySelector('.wallpaper-library-header');
+      const toolbar = document.getElementById('wallpaper-manage-toolbar');
+      return {
+        headerHidden: header ? header.hidden : false,
+        toolbarVisible: toolbar ? !toolbar.hidden : false,
+        handleHasSvg: Boolean(handle?.querySelector('svg')),
+        handleText: handle?.textContent?.trim() || '',
+        handleLabel: handle?.getAttribute('aria-label') || '',
+        handleTitle: handle?.getAttribute('title') || '',
+      };
+    });
+    assert.strictEqual(manageUiState.headerHidden, true, 'Manage mode must hide .wallpaper-library-header');
+    assert.strictEqual(manageUiState.toolbarVisible, true, 'Manage mode must reveal #wallpaper-manage-toolbar');
+    assert.strictEqual(manageUiState.handleHasSvg, true, 'Reorder handle must render grip SVG icon');
+    assert.strictEqual(manageUiState.handleText, '', 'Reorder handle must not repeat text labels on every card');
+    assert(manageUiState.handleLabel.length > 0 && manageUiState.handleTitle.length > 0, 'Reorder handle must preserve aria-label & title');
     const delBtn = page.locator('#wallpaper-delete-selected-btn');
     assert.strictEqual(await delBtn.isDisabled(), true);
     const beforeHover = await delBtn.evaluate((el) => getComputedStyle(el).color);
@@ -1257,10 +1275,29 @@ async function main() {
     await bingPage.click('#bing-attribution-toggle');
     await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution').hidden === false);
 
-    // Save Day 0 to local library -> check persistence & duplicate prevention
+    // Save Day 0 to local library via corner star-icon button -> check icon semantics, persistence & duplicate prevention
     const day0SaveBtn = bingPage.locator('#bing-gallery .bing-thumb').first().locator('.bing-save-btn');
+    const preSaveBtnMeta = await day0SaveBtn.evaluate((el) => ({
+      hasSvg: Boolean(el.querySelector('svg')),
+      text: el.textContent.trim(),
+      label: el.getAttribute('aria-label') || '',
+      title: el.getAttribute('title') || '',
+      pressed: el.getAttribute('aria-pressed'),
+    }));
+    assert.strictEqual(preSaveBtnMeta.hasSvg, true, 'Bing favorite button must render star SVG icon');
+    assert.strictEqual(preSaveBtnMeta.text, '', 'Bing favorite button must stay icon-only without repetitive card text');
+    assert(preSaveBtnMeta.label.length > 0 && preSaveBtnMeta.title === preSaveBtnMeta.label, 'Bing favorite button must expose tooltip & aria-label');
+    assert.strictEqual(preSaveBtnMeta.pressed, 'false');
     await day0SaveBtn.click();
     await bingPage.waitForFunction(() => document.querySelector('#bing-gallery .bing-thumb .bing-save-btn')?.classList.contains('saved'));
+    const postSaveBtnMeta = await day0SaveBtn.evaluate((el) => ({
+      text: el.textContent.trim(),
+      label: el.getAttribute('aria-label') || '',
+      pressed: el.getAttribute('aria-pressed'),
+    }));
+    assert.strictEqual(postSaveBtnMeta.text, '');
+    assert.strictEqual(postSaveBtnMeta.pressed, 'true');
+    assert.notStrictEqual(postSaveBtnMeta.label, preSaveBtnMeta.label, 'Saved state must update accessible label');
     const afterFirstSave = await bingPage.evaluate(async () => {
       const lib = await window.__wallpaperAssets.getLibrary();
       return { count: lib.wallpapers.length, source: lib.wallpaperSource, itemId: lib.onlineWallpapers[0].id };

@@ -157,7 +157,9 @@ export function initWallpaperGallery({
       if (button) button.disabled = wallpaperImportInProgress;
     });
     const libraryActions = wallpaperAddBtn ? wallpaperAddBtn.closest('.wallpaper-library-actions') : null;
+    const libraryHeader = wallpaperLibraryCount ? wallpaperLibraryCount.closest('.wallpaper-library-header') : null;
     if (libraryActions) libraryActions.hidden = wallpaperSelectionMode;
+    if (libraryHeader) libraryHeader.hidden = wallpaperSelectionMode;
     if (wallpaperManageToolbar) wallpaperManageToolbar.hidden = !wallpaperSelectionMode;
     if (wallpaperSelectedCount) {
       wallpaperSelectedCount.textContent = t('settings.wallpaperSelectedCount', { count: selectedWallpaperIds.size });
@@ -189,6 +191,8 @@ export function initWallpaperGallery({
         ? (isSelected ? 'wallpaper.unselect' : 'wallpaper.select')
         : 'wallpaper.use';
       mainButton.setAttribute('aria-label', t(labelKey, { name: wallpaper.name }));
+      if (wallpaper.name) mainButton.title = wallpaper.name;
+      else mainButton.removeAttribute('title');
     }
 
     const img = thumb.querySelector('img');
@@ -218,6 +222,26 @@ export function initWallpaperGallery({
         total,
       }));
     }
+  }
+
+  function createReorderGripIcon() {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const cy of [6, 12, 18]) {
+      for (const cx of [9, 15]) {
+        const dot = document.createElementNS(svgNS, 'circle');
+        dot.setAttribute('cx', String(cx));
+        dot.setAttribute('cy', String(cy));
+        dot.setAttribute('r', '1.65');
+        svg.appendChild(dot);
+      }
+    }
+    return svg;
   }
 
   function createThumbElement(wallpaper, index, total) {
@@ -252,10 +276,12 @@ export function initWallpaperGallery({
     reorderHandle.className = 'wallpaper-reorder-handle';
     reorderHandle.type = 'button';
     reorderHandle.dataset.wallpaperAction = 'reorder';
-    const reorderHandleLabel = document.createElement('span');
-    reorderHandleLabel.className = 'wallpaper-reorder-handle-label';
-    reorderHandleLabel.textContent = t('wallpaper.reorderHandle');
-    reorderHandle.appendChild(reorderHandleLabel);
+    reorderHandle.title = t('wallpaper.reorderHandle');
+    const reorderHandleIcon = document.createElement('span');
+    reorderHandleIcon.className = 'wallpaper-reorder-handle-icon';
+    reorderHandleIcon.setAttribute('aria-hidden', 'true');
+    reorderHandleIcon.appendChild(createReorderGripIcon());
+    reorderHandle.appendChild(reorderHandleIcon);
 
     visual.prepend(img);
     mainButton.append(visual, name);

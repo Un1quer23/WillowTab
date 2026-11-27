@@ -1965,7 +1965,16 @@
   }
 
   .setting-inline-action {
-    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 0;
+  }
+
+  .setting-inline-action .setting-hint-copy {
+    margin: 0;
   }
 
   .tab-title-input {
@@ -2283,6 +2292,7 @@
     min-width: 0;
   }
 
+  .wallpaper-library-header[hidden],
   .wallpaper-library-actions[hidden],
   .wallpaper-manage-toolbar[hidden] {
     display: none;
@@ -2294,6 +2304,8 @@
     justify-content: space-between;
     gap: 10px;
     width: 100%;
+    min-height: 40px;
+    margin-bottom: 14px;
   }
 
   .wallpaper-selected-count {
@@ -2358,13 +2370,16 @@
     gap: 12px;
   }
 
+  .wallpaper-empty,
   .wallpaper-gallery-empty {
     grid-column: 1 / -1;
     padding: 28px 16px;
     border: 1px dashed var(--border);
-    border-radius: 12px;
+    border-radius: var(--panel-card-radius);
+    background: color-mix(in srgb, var(--panel-card-surface) 80%, transparent);
     color: var(--text-secondary);
     font-size: 0.86rem;
+    line-height: 1.55;
     text-align: center;
   }
 
@@ -2418,19 +2433,28 @@
     text-overflow: ellipsis;
   }
 
-  .bing-disabled-card {
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--panel-card-radius);
-    background: color-mix(in srgb, var(--input-bg) 78%, transparent);
+  .bing-settings-card .bing-disabled-card {
+    padding: 12px 0 0;
+    margin-top: 6px;
+    border: 0;
+    border-top: 1px solid color-mix(in srgb, var(--panel-border) 35%, transparent);
+    border-radius: 0;
+    background: transparent;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
 
   .bing-disabled-card[hidden],
+  .bing-enabled-options[hidden],
   #bing-enabled-controls[hidden] {
     display: none;
+  }
+
+  .bing-enabled-options {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--panel-border) 28%, transparent);
   }
 
   .bing-permission-desc {
@@ -2450,9 +2474,7 @@
   }
 
   .bing-thumb {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    display: block;
   }
 
   .bing-thumb-visual.is-placeholder {
@@ -2486,7 +2508,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 4px 3px 0;
+    padding: 5px 4px 2px;
   }
 
   .bing-thumb-meta .bing-thumb-title {
@@ -2500,24 +2522,60 @@
   }
 
   .bing-save-btn {
-    width: 100%;
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
-    padding: 6px 12px;
-    min-height: 36px;
-    font-size: 0.78rem;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     border-radius: var(--radius-full);
+    border: 1px solid rgba(255, 255, 255, 0.34);
+    background: rgba(12, 20, 32, 0.48);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+    cursor: pointer;
+    transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  }
+
+  .bing-save-btn svg {
+    fill: transparent;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    transition: fill var(--duration-fast) ease, transform var(--duration-press) var(--ease-out);
+  }
+
+  .bing-save-btn:not(:disabled):hover {
+    background: rgba(12, 20, 32, 0.72);
+    border-color: rgba(255, 255, 255, 0.62);
+    color: #ffffff;
+    transform: scale(1.06);
+  }
+
+  .bing-save-btn:not(:disabled):active {
+    transform: scale(0.95);
   }
 
   .bing-save-btn.saved {
-    border-color: rgba(255, 255, 255, 0.86);
-    background: rgba(255, 255, 255, 0.88);
-    color: var(--panel-heading-text);
+    border-color: rgba(255, 214, 102, 0.68);
+    background: rgba(12, 20, 32, 0.68);
+    color: #ffd166;
   }
 
-  html[data-color-scheme="dark"] .bing-save-btn.saved {
-    border-color: rgba(255, 255, 255, 0.24);
-    background: rgba(255, 255, 255, 0.16);
-    color: #ffffff;
+  .bing-save-btn.saved svg {
+    fill: currentColor;
+  }
+
+  .bing-save-btn.saved:not(:disabled):hover {
+    border-color: rgba(255, 224, 130, 0.88);
+    background: rgba(12, 20, 32, 0.8);
+    color: #ffdd80;
   }
 
   .wallpaper-thumb-select {
@@ -2525,12 +2583,37 @@
     z-index: 4;
     top: 10px;
     right: 10px;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     margin: 0;
-    accent-color: var(--panel-accent);
+    appearance: none;
+    -webkit-appearance: none;
+    border-radius: var(--radius-full);
+    border: 1.5px solid rgba(255, 255, 255, 0.78);
+    background: rgba(12, 20, 32, 0.44);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
     pointer-events: none;
     opacity: 0;
+    transition: opacity var(--duration-fast) ease, background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
+  }
+
+  .wallpaper-thumb-select:checked {
+    background: #1f6feb;
+    border-color: #ffffff;
+  }
+
+  .wallpaper-thumb-select:checked::after {
+    content: '';
+    position: absolute;
+    left: 7px;
+    top: 3px;
+    width: 5px;
+    height: 10px;
+    border: solid #ffffff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
   }
 
   .wallpaper-gallery.selecting .wallpaper-thumb-select {
@@ -2554,34 +2637,41 @@
   .wallpaper-reorder-handle {
     position: absolute;
     z-index: 3;
-    right: 4px;
-    bottom: 28px;
+    right: 7px;
+    bottom: 29px;
     display: none;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-full);
     background: transparent;
-    color: #fff;
+    color: rgba(255, 255, 255, 0.94);
     line-height: 1;
     cursor: grab;
   }
 
-  .wallpaper-reorder-handle-label {
+  .wallpaper-reorder-handle-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 34px;
-    min-height: 22px;
-    padding: 3px 6px;
+    width: 30px;
+    height: 30px;
     border-radius: var(--radius-full);
-    background: rgba(19, 30, 44, 0.8);
-    font-family: var(--font-ui);
-    font-size: 0.66rem;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: rgba(12, 20, 32, 0.54);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+    transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, transform var(--duration-press) var(--ease-out);
+  }
+
+  .wallpaper-reorder-handle:hover .wallpaper-reorder-handle-icon {
+    background: rgba(12, 20, 32, 0.76);
+    border-color: rgba(255, 255, 255, 0.56);
+    transform: scale(1.06);
   }
 
   .wallpaper-gallery.selecting .wallpaper-reorder-handle {
@@ -2689,25 +2779,27 @@
 
   /* Canvas Font Options */
   .font-options {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .font-option {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 12px;
-    padding: 10px 14px;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 6px;
     border: 1px solid rgba(255, 255, 255, 0.56);
     border-radius: 16px;
     background: color-mix(in srgb, var(--input-bg) 56%, transparent);
     cursor: pointer;
     transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
-    text-align: left;
+    text-align: center;
     width: 100%;
-    color: var(--text-primary);
-    min-height: 48px;
+    color: var(--panel-control-text);
+    min-height: 76px;
     font-family: var(--font-ui);
   }
 
@@ -2739,12 +2831,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 34px;
-    border-radius: 10px;
-    background: var(--bg-secondary);
-    font-size: 1rem;
-    color: var(--panel-control-hover-text);
+    min-height: 24px;
+    font-size: 1.15rem;
+    line-height: 1;
+    color: var(--panel-heading-text);
     flex-shrink: 0;
   }
 
@@ -2761,9 +2851,10 @@
   }
 
   .font-name {
-    font-size: 0.94rem;
+    font-size: 0.82rem;
     font-family: var(--font-ui);
     letter-spacing: 0.01em;
+    white-space: nowrap;
   }
 
   /* Clock Style Grid */
@@ -2867,8 +2958,8 @@
     justify-content: center;
     padding: 4px 5px;
     border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--panel-bg);
+    border: 1px solid color-mix(in srgb, var(--panel-border) 70%, transparent);
+    background: color-mix(in srgb, var(--panel-input-bg) 82%, transparent);
     font-size: 0.74rem;
     font-weight: 700;
     font-family: var(--font-ui);
@@ -2879,8 +2970,9 @@
     white-space: nowrap;
   }
 
-  .clock-mode-options {
-    margin-bottom: 10px;
+  #clock-subtitle-custom-row:not([hidden]),
+  #search-motto-custom-row:not([hidden]) {
+    margin-top: 10px;
   }
 
   /* Embedded About Pane Card */
@@ -2888,6 +2980,16 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    padding: 18px;
+    border-radius: var(--panel-card-radius);
+    border: 1px solid rgba(255, 255, 255, 0.56);
+    background: var(--panel-card-surface);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
+
+  html[data-color-scheme="dark"] .about-card {
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
 
   .about-description p {
@@ -3264,6 +3366,19 @@
   @media (max-width: 360px) {
     .clock-style-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .font-options {
+      grid-template-columns: 1fr;
+    }
+
+    .font-option {
+      flex-direction: row;
+      justify-content: flex-start;
+      gap: 12px;
+      min-height: 46px;
+      padding: 8px 14px;
+      text-align: left;
     }
 
     .wallpaper-gallery {
@@ -3804,7 +3919,7 @@
     color: #ffffff;
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .setting-card {
+  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.setting-card, .about-card) {
     background: rgba(255, 255, 255, 0.08);
     border-color: rgba(255, 255, 255, 0.2);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -3822,7 +3937,7 @@
     color: #ffffff;
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary, .bing-save-btn.saved) {
+  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
     background: rgba(255, 255, 255, 0.28);
     background-image: none;
     border-color: rgba(255, 255, 255, 0.46);
@@ -3858,7 +3973,6 @@
   }
 
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .font-preview {
-    background: rgba(255, 255, 255, 0.14);
     color: #ffffff;
   }
 
@@ -3875,7 +3989,7 @@
     -webkit-backdrop-filter: blur(20px);
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.wallpaper-thumb, .bing-disabled-card) {
+  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .wallpaper-thumb {
     background: rgba(255, 255, 255, 0.1);
     border-color: rgba(255, 255, 255, 0.22);
   }
@@ -3940,7 +4054,7 @@
     color: #141920;
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel .setting-card {
+  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel :is(.setting-card, .about-card) {
     background: rgba(255, 255, 255, 0.34);
     border-color: rgba(255, 255, 255, 0.56);
   }
@@ -3951,7 +4065,7 @@
     box-shadow: inset 0 1px 2px rgba(15, 20, 28, 0.05);
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary, .bing-save-btn.saved) {
+  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
     background: rgba(255, 255, 255, 0.88);
     background-image: none;
     border-color: rgba(255, 255, 255, 0.94);
@@ -4033,7 +4147,7 @@
     color: #ffffff;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .setting-card {
+  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.setting-card, .about-card) {
     background: rgba(255, 255, 255, 0.055);
     border-color: rgba(255, 255, 255, 0.12);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
@@ -4051,7 +4165,7 @@
     color: #ffffff;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary, .bing-save-btn.saved) {
+  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
     background: rgba(255, 255, 255, 0.18);
     background-image: none;
     border-color: rgba(255, 255, 255, 0.28);
@@ -4087,7 +4201,6 @@
   }
 
   :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .font-preview {
-    background: rgba(255, 255, 255, 0.1);
     color: #ffffff;
   }
 
@@ -4104,7 +4217,7 @@
     -webkit-backdrop-filter: blur(20px);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.wallpaper-thumb, .bing-disabled-card) {
+  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .wallpaper-thumb {
     background: rgba(255, 255, 255, 0.06);
     border-color: rgba(255, 255, 255, 0.14);
   }
@@ -4221,12 +4334,23 @@
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--wallpaper-search-focus-stroke) 26%, transparent);
   }
 
-  .settings-panel button:not(.color-swatch):focus-visible,
+  .settings-panel button:not(.color-swatch):not(.bing-save-btn):not(.wallpaper-reorder-handle):focus-visible,
   .settings-panel input:not(.tab-title-input):not(.setting-switch):not(.range-slider):focus-visible,
   .wallpaper-confirm-dialog button:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus-ring-outer);
     outline-offset: calc(-1 * var(--focus-ring-width));
     box-shadow: inset 0 0 0 calc(var(--focus-ring-width) + 2px) var(--focus-ring-inner);
+  }
+
+  .settings-panel .bing-save-btn:focus-visible,
+  .settings-panel .wallpaper-reorder-handle:focus-visible .wallpaper-reorder-handle-icon {
+    outline: var(--focus-ring-width) solid var(--focus-ring-outer);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--focus-ring-inner);
+  }
+
+  .settings-panel .wallpaper-reorder-handle:focus-visible {
+    outline: none;
   }
 
   .settings-panel .color-swatch:focus-visible,
