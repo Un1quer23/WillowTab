@@ -445,11 +445,11 @@ function assertMinuteClock() {
     { filename: 'js/modules/clock.js' },
   );
 
-  // Minute alignment, greeting & visibility/BFCache lifecycle
+  // Minute alignment, default-hidden subtitle, greeting & visibility/BFCache lifecycle
   assert.strictEqual(scheduled.length, 1);
   assert(scheduled[0].delay > 0 && scheduled[0].delay <= 60025);
-  assert.strictEqual(greetingEl.hidden, false);
-  assert.strictEqual(greetingEl.textContent, 'greeting.早上好');
+  assert.strictEqual(greetingEl.hidden, true);
+  assert.strictEqual(greetingEl.textContent, '');
   assert.strictEqual(timeEl.textContent, '08:59');
   assert.strictEqual(timeEl.dateTime, '08:59');
   assert.strictEqual(typeof listeners['document:visibilitychange'], 'function');
@@ -465,7 +465,12 @@ function assertMinuteClock() {
   assert.strictEqual(scheduled.length, 2);
   assert.match(timeEl.textContent, /^\d{2}:\d{2}$/);
 
-  // Legacy showGreeting=false behaves as hidden subtitle without clockSubtitleMode
+  // Legacy showGreeting=true restores greeting and showGreeting=false hides subtitle without clockSubtitleMode
+  prefs.showGreeting = true;
+  listeners.preferences('showGreeting');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, 'greeting.早上好');
+
   prefs.showGreeting = false;
   listeners.preferences('showGreeting');
   assert.strictEqual(greetingEl.hidden, true);
@@ -522,9 +527,11 @@ function assertMinuteClock() {
   assert(scheduled.at(-1).delay > 1015 && scheduled.at(-1).delay <= 60025, 'showSeconds=false must restore minute alignment');
 
   // resolveClockSubtitleMode & all 4 subtitle modes (zh-CN + en)
-  assert.strictEqual(sandbox.resolveClockSubtitleMode({}), 'greeting');
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({}), 'none');
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: true }), 'greeting');
   assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: false }), 'none');
   assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: false, clockSubtitleMode: 'date' }), 'date');
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: true, clockSubtitleMode: 'none' }), 'none');
 
   prefs.clockSubtitleMode = 'none';
   listeners.preferences('clockSubtitleMode');

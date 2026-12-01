@@ -3613,10 +3613,8 @@
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .search-input-wrapper::before {
-    --wallpaper-blur-padding: calc(3 * var(--wallpaper-surface-blur));
-    box-sizing: content-box;
-    padding-bottom: var(--wallpaper-blur-padding);
-    clip-path: inset(0 0 var(--wallpaper-blur-padding) round var(--radius-ui));
+    box-sizing: border-box;
+    border-radius: var(--radius-ui);
     background-color: var(--wallpaper-input-bg);
     background-image: var(--search-glass-sheen);
     backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));

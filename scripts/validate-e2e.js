@@ -352,10 +352,14 @@ async function main() {
       searchInputRadius: parseFloat(getComputedStyle(document.getElementById('search-input')).borderTopLeftRadius),
       fontUiIsolated: getComputedStyle(document.getElementById('engine-dropdown')).fontFamily !== '',
       settingsFontFamily: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
+      greetingHidden: document.getElementById('greeting').hidden,
+      hasSubtitlePending: document.documentElement.hasAttribute('data-clock-subtitle-pending'),
     }));
     assert.strictEqual(defaultsState.scheme, 'light');
     assert.strictEqual(defaultsState.palette, 'sky-aero');
     assert.strictEqual(defaultsState.searchGlass, 'minimal');
+    assert.strictEqual(defaultsState.greetingHidden, true, 'Default clock subtitle must be hidden (none)');
+    assert.strictEqual(defaultsState.hasSubtitlePending, false, 'Default hidden subtitle must not reserve subtitle height');
     assert.strictEqual(defaultsState.hasAtmosphere, false, '#theme-atmosphere-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyGlass, false, '#glass-style-options must be removed');
     assert.strictEqual(defaultsState.hasRadiusOptions, false, '#radius-options must be removed');
@@ -584,6 +588,11 @@ async function main() {
     await openSettings(page);
     await page.click('#settings-tab-clock');
     await page.waitForSelector('#settings-pane-clock:not([hidden])');
+    assert.strictEqual(
+      await page.evaluate(() => document.querySelector('#clock-subtitle-mode-options [data-subtitle-mode="none"]')?.getAttribute('aria-checked')),
+      'true',
+      'Default clock subtitle mode must select none',
+    );
 
     await page.click('#clock-subtitle-mode-options [data-subtitle-mode="none"]');
     assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), true);
@@ -1848,6 +1857,7 @@ async function main() {
 
     const sandstoneState = await sandstonePage.evaluate(() => {
       const rootStyle = getComputedStyle(document.documentElement);
+      const wrapBefore = getComputedStyle(document.querySelector('.search-input-wrapper'), '::before');
       return {
         searchGlass: document.documentElement.dataset.searchGlass,
         timeTone: document.body.dataset.wallpaperTimeTone,
@@ -1856,6 +1866,14 @@ async function main() {
         submitColor: getComputedStyle(document.getElementById('search-submit')).color,
         inputColor: getComputedStyle(document.getElementById('search-input')).color,
         backdropBrightness: parseFloat(rootStyle.getPropertyValue('--wallpaper-search-backdrop-brightness')),
+        beforeRadii: [
+          wrapBefore.borderTopLeftRadius,
+          wrapBefore.borderTopRightRadius,
+          wrapBefore.borderBottomLeftRadius,
+          wrapBefore.borderBottomRightRadius,
+        ],
+        beforeClipPath: wrapBefore.clipPath,
+        beforePaddingBottom: wrapBefore.paddingBottom,
       };
     });
     assert.strictEqual(sandstoneState.searchGlass, 'minimal', 'Sandstone regression must verify default minimal style');
@@ -1869,6 +1887,27 @@ async function main() {
       Number.isFinite(sandstoneState.backdropBrightness) && sandstoneState.backdropBrightness < 0.90,
       `Sandstone search backdrop brightness must gently dim (<0.90), got ${sandstoneState.backdropBrightness}`,
     );
+    assert.deepStrictEqual(
+      sandstoneState.beforeRadii,
+      ['28px', '28px', '28px', '28px'],
+      `Wallpaper ::before glass must match 28px capsule border-radius, got ${JSON.stringify(sandstoneState.beforeRadii)}`,
+    );
+    assert.strictEqual(sandstoneState.beforeClipPath, 'none', 'Wallpaper ::before glass must not rely on clip-path over backdrop-filter');
+    assert.strictEqual(sandstoneState.beforePaddingBottom, '0px', 'Wallpaper ::before glass must not extend blur padding box');
+    if (SCREENSHOT_DIR) {
+      const wrapBox = await sandstonePage.locator('.search-input-wrapper').boundingBox();
+      if (wrapBox) {
+        await sandstonePage.screenshot({
+          path: path.join(SCREENSHOT_DIR, 'fix-search-corners.png'),
+          clip: {
+            x: Math.max(0, wrapBox.x - 12),
+            y: Math.max(0, wrapBox.y - 12),
+            width: wrapBox.width + 24,
+            height: wrapBox.height + 24,
+          },
+        });
+      }
+    }
 
     // Startup preview v3 + appearance snapshot + zero-flash reload check
     const startupPreviewState = await sandstonePage.evaluate(async () => {

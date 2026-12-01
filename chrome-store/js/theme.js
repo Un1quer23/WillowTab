@@ -120,7 +120,7 @@
     const rawSubtitleMode = prefs?.clockSubtitleMode;
     const subtitleMode = ['none', 'greeting', 'date', 'custom'].includes(rawSubtitleMode)
       ? rawSubtitleMode
-      : (prefs?.showGreeting === false ? 'none' : 'greeting');
+      : (prefs?.showGreeting === true ? 'greeting' : 'none');
     const subtitleText = String(prefs?.clockSubtitleText ?? '').trim().slice(0, 80);
     return { clockStyle, clockFormat, showSeconds, subtitleMode, subtitleText };
   }
