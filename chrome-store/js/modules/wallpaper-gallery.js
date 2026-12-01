@@ -1,0 +1,893 @@
+import {
+  closeAnimatedLayer,
+  enableRadioKeyboard,
+  focusWhenAvailable,
+  getFocusableElements,
+  openAnimatedLayer,
+  prefersReducedMotion,
+  syncRadioOptions,
+} from './modal.js';
+import { showToast } from './toast.js';
+import { analyzeWallpaperImage, compressImage } from './wallpaper-view.js';
+
+export function initWallpaperGallery({
+  settings,
+  t,
+  saveSetting,
+  ensureLibrary,
+  applyLibrary,
+  updateLibrary,
+  wallpaperView,
+  onSyncUI,
+  onSubViewChange,
+  panel,
+  closeBtn,
+}) {
+  const wallpaperAssets = window.__wallpaperAssets;
+  const wallpaperPolicy = window.__willowWallpaperPolicy;
+
+  const wallpaperPane = document.getElementById('settings-pane-wallpaper');
+  const wallpaperSummary = document.getElementById('wallpaper-summary');
+  const wallpaperTabs = document.getElementById('wallpaper-tabs');
+  const wallpaperLibraryPanel = document.getElementById('wallpaper-library-panel');
+  const wallpaperBingPanel = document.getElementById('wallpaper-bing-panel');
+  const wallpaperPreferencesPanel = document.getElementById('wallpaper-preferences-panel');
+  const wallpaperLibraryCount = document.getElementById('wallpaper-library-count');
+  const wallpaperAddBtn = document.getElementById('wallpaper-add-btn');
+  const wallpaperAddLabel = document.getElementById('wallpaper-add-label');
+  const wallpaperAddMenu = document.getElementById('wallpaper-add-menu');
+  const wallpaperPhotoBtn = document.getElementById('wallpaper-photo-btn');
+  const wallpaperPhotoInput = document.getElementById('wallpaper-photo-input');
+  const wallpaperFolderBtn = document.getElementById('wallpaper-folder-btn');
+  const wallpaperFolderInput = document.getElementById('wallpaper-folder-input');
+  const wallpaperGallery = document.getElementById('wallpaper-gallery');
+  const wallpaperReadabilityToggle = document.getElementById('wallpaper-readability-toggle');
+  const wallpaperSurfaceModeOptions = document.getElementById('wallpaper-surface-mode-options');
+  const wallpaperRotationOptions = document.getElementById('wallpaper-rotation-options');
+  const wallpaperRotationModeOptions = document.getElementById('wallpaper-rotation-mode-options');
+  const wallpaperSelectModeBtn = document.getElementById('wallpaper-select-mode-btn');
+  const wallpaperManageToolbar = document.getElementById('wallpaper-manage-toolbar');
+  const wallpaperSelectedCount = document.getElementById('wallpaper-selected-count');
+  const wallpaperSelectAllBtn = document.getElementById('wallpaper-select-all-btn');
+  const wallpaperDeleteSelectedBtn = document.getElementById('wallpaper-delete-selected-btn');
+  const wallpaperManageDoneBtn = document.getElementById('wallpaper-manage-done-btn');
+  const wallpaperReorderStatus = document.getElementById('wallpaper-reorder-status');
+  const wallpaperConfirmOverlay = document.getElementById('wallpaper-confirm-overlay');
+  const wallpaperConfirmDialog = document.getElementById('wallpaper-confirm-dialog');
+  const wallpaperConfirmTitle = document.getElementById('wallpaper-confirm-title');
+  const wallpaperConfirmMessage = document.getElementById('wallpaper-confirm-message');
+  const wallpaperConfirmCancel = document.getElementById('wallpaper-confirm-cancel');
+  const wallpaperConfirmSubmit = document.getElementById('wallpaper-confirm-submit');
+
+  let wallpaperSelectionMode = false;
+  let draggedWallpaperId = '';
+  let draggedWallpaperBoundary = -1;
+  let wallpaperSubView = 'library';
+  let wallpaperImportInProgress = false;
+  let wallpaperImportProgress = { current: 0, total: 0 };
+  let pendingWallpaperDeleteIds = [];
+  let wallpaperDeleteReturnFocus = null;
+  let wallpaperDeleteInProgress = false;
+  const selectedWallpaperIds = new Set();
+
+  function wallpaperLibraryVisible() {
+    return !panel.hidden && !panel.classList.contains('is-closing')
+      && !wallpaperPane?.hidden && wallpaperSubView === 'library';
+  }
+
+  const thumbnailObserver = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target: image } of entries) {
+      if (!isIntersecting || !image.isConnected || !wallpaperLibraryVisible()) continue;
+      thumbnailObserver.unobserve(image);
+      wallpaperAssets.getThumbnail(image.dataset.wallpaperId).then((data) => {
+        if (data && image.isConnected && wallpaperAssets.isSafeImageDataUrl(data)) {
+          image.src = data;
+        }
+      }).catch(() => {});
+    }
+  });
+
+  function reconcileState() {
+    if (!settings.wallpapers.length) wallpaperSelectionMode = false;
+    selectedWallpaperIds.forEach((id) => {
+      if (!settings.wallpapers.some((item) => item.id === id)) selectedWallpaperIds.delete(id);
+    });
+  }
+
+  function updateWallpaperSummary() {
+    if (!wallpaperSummary) return;
+    if (settings.wallpaperSource === 'bing' && settings.bingEnabled) {
+      const pieces = [t('settings.wallpaperBing')];
+      if (settings.wallpaperRotation !== 'off' && wallpaperView.hasEnoughWallpapersForRotation()) {
+        pieces.push(t('settings.rotationEnabled'));
+      }
+      wallpaperSummary.textContent = pieces.join(' · ');
+      return;
+    }
+    const count = settings.wallpapers.length;
+    const pieces = [t('settings.wallpaperCount', { count })];
+    if (settings.wallpaperRotation !== 'off' && wallpaperView.hasEnoughWallpapersForRotation()) {
+      pieces.push(t('settings.rotationEnabled'));
+    }
+    wallpaperSummary.textContent = pieces.join(' · ');
+  }
+
+  function syncWallpaperControls() {
+    reconcileState();
+    const canUseRotation = wallpaperView.hasEnoughWallpapersForRotation();
+    const wallpaperCount = settings.wallpapers.length;
+    const allSelected = wallpaperCount > 0 && selectedWallpaperIds.size === wallpaperCount;
+
+    if (wallpaperReadabilityToggle) {
+      wallpaperReadabilityToggle.checked = settings.wallpaperReadability;
+    }
+    if (wallpaperSurfaceModeOptions) {
+      syncRadioOptions(wallpaperSurfaceModeOptions, '.theme-option', 'surfaceMode', settings.wallpaperSurfaceMode);
+    }
+    if (wallpaperRotationOptions) {
+      wallpaperRotationOptions.querySelectorAll('.theme-option').forEach((opt) => {
+        opt.disabled = opt.dataset.rotation !== 'off' && !canUseRotation;
+      });
+      syncRadioOptions(wallpaperRotationOptions, '.theme-option', 'rotation', settings.wallpaperRotation);
+    }
+    if (wallpaperRotationModeOptions) {
+      const enabled = canUseRotation && settings.wallpaperRotation !== 'off';
+      wallpaperRotationModeOptions.querySelectorAll('.theme-option').forEach((opt) => {
+        opt.disabled = !enabled;
+      });
+      syncRadioOptions(wallpaperRotationModeOptions, '.theme-option', 'rotationMode', settings.wallpaperRotationMode);
+    }
+    if (wallpaperSelectModeBtn) {
+      wallpaperSelectModeBtn.disabled = !wallpaperCount || wallpaperImportInProgress;
+      wallpaperSelectModeBtn.hidden = wallpaperSelectionMode;
+      wallpaperSelectModeBtn.textContent = t('settings.wallpaperSelect');
+    }
+    if (wallpaperLibraryCount) {
+      wallpaperLibraryCount.textContent = t('settings.wallpaperCount', { count: wallpaperCount });
+    }
+    if (wallpaperAddBtn) {
+      wallpaperAddBtn.disabled = wallpaperImportInProgress || wallpaperSelectionMode;
+    }
+    if (wallpaperAddLabel) {
+      wallpaperAddLabel.textContent = wallpaperImportInProgress
+        ? t('settings.wallpaperImporting', wallpaperImportProgress)
+        : t('settings.addWallpaper');
+    }
+    [wallpaperPhotoBtn, wallpaperFolderBtn].forEach((button) => {
+      if (button) button.disabled = wallpaperImportInProgress;
+    });
+    const libraryActions = wallpaperAddBtn ? wallpaperAddBtn.closest('.wallpaper-library-actions') : null;
+    const libraryHeader = wallpaperLibraryCount ? wallpaperLibraryCount.closest('.wallpaper-library-header') : null;
+    if (libraryActions) libraryActions.hidden = wallpaperSelectionMode;
+    if (libraryHeader) libraryHeader.hidden = wallpaperSelectionMode;
+    if (wallpaperManageToolbar) wallpaperManageToolbar.hidden = !wallpaperSelectionMode;
+    if (wallpaperSelectedCount) {
+      wallpaperSelectedCount.textContent = t('settings.wallpaperSelectedCount', { count: selectedWallpaperIds.size });
+    }
+    if (wallpaperSelectAllBtn) {
+      wallpaperSelectAllBtn.disabled = !wallpaperSelectionMode || wallpaperImportInProgress || wallpaperDeleteInProgress;
+      wallpaperSelectAllBtn.textContent = t(allSelected ? 'settings.wallpaperUnselectAll' : 'settings.wallpaperSelectAll');
+    }
+    if (wallpaperDeleteSelectedBtn) {
+      wallpaperDeleteSelectedBtn.disabled = selectedWallpaperIds.size === 0 || wallpaperImportInProgress || wallpaperDeleteInProgress;
+    }
+    if (wallpaperManageDoneBtn) {
+      wallpaperManageDoneBtn.disabled = wallpaperImportInProgress || wallpaperDeleteInProgress;
+    }
+    updateWallpaperSummary();
+  }
+
+  function updateThumbElement(thumb, wallpaper, index, total) {
+    const isActive = settings.wallpaperSource !== 'bing' && wallpaper.id === settings.activeWallpaperId;
+    const isSelected = selectedWallpaperIds.has(wallpaper.id);
+    thumb.classList.toggle('active', isActive);
+    thumb.classList.toggle('selected', isSelected);
+
+    const mainButton = thumb.querySelector('.wallpaper-thumb-main');
+    if (mainButton) {
+      const pressed = wallpaperSelectionMode ? isSelected : isActive;
+      mainButton.setAttribute('aria-pressed', String(pressed));
+      const labelKey = wallpaperSelectionMode
+        ? (isSelected ? 'wallpaper.unselect' : 'wallpaper.select')
+        : 'wallpaper.use';
+      mainButton.setAttribute('aria-label', t(labelKey, { name: wallpaper.name }));
+      if (wallpaper.name) mainButton.title = wallpaper.name;
+      else mainButton.removeAttribute('title');
+    }
+
+    const img = thumb.querySelector('img');
+    if (img) {
+      const inlineData = wallpaperAssets.isSafeImageDataUrl(wallpaper.data) ? wallpaper.data : '';
+      const cached = inlineData || wallpaperAssets.getCachedThumbnail(wallpaper.id);
+      if (cached && img.getAttribute('src') !== cached) {
+        thumbnailObserver.unobserve(img);
+        img.src = cached;
+      }
+    }
+
+    const name = thumb.querySelector('.wallpaper-thumb-name');
+    if (name && name.textContent !== wallpaper.name) {
+      name.textContent = wallpaper.name;
+    }
+
+    const selectedMark = thumb.querySelector('.wallpaper-thumb-select');
+    if (selectedMark) selectedMark.checked = isSelected;
+
+    const reorderHandle = thumb.querySelector('.wallpaper-reorder-handle');
+    if (reorderHandle) {
+      reorderHandle.draggable = wallpaperSelectionMode;
+      reorderHandle.setAttribute('aria-label', t('wallpaper.reorder', {
+        name: wallpaper.name,
+        position: index + 1,
+        total,
+      }));
+    }
+  }
+
+  function createReorderGripIcon() {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const cy of [6, 12, 18]) {
+      for (const cx of [9, 15]) {
+        const dot = document.createElementNS(svgNS, 'circle');
+        dot.setAttribute('cx', String(cx));
+        dot.setAttribute('cy', String(cy));
+        dot.setAttribute('r', '1.65');
+        svg.appendChild(dot);
+      }
+    }
+    return svg;
+  }
+
+  function createThumbElement(wallpaper, index, total) {
+    const thumb = document.createElement('div');
+    thumb.className = 'wallpaper-thumb';
+    thumb.dataset.id = wallpaper.id;
+    thumb.setAttribute('role', 'listitem');
+
+    const mainButton = document.createElement('button');
+    mainButton.className = 'wallpaper-thumb-main';
+    mainButton.type = 'button';
+    mainButton.dataset.wallpaperAction = 'activate';
+
+    const visual = document.createElement('span');
+    visual.className = 'wallpaper-thumb-visual';
+
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.dataset.wallpaperId = wallpaper.id;
+
+    const name = document.createElement('span');
+    name.className = 'wallpaper-thumb-name';
+
+    const selectedMark = document.createElement('input');
+    selectedMark.type = 'checkbox';
+    selectedMark.className = 'wallpaper-thumb-select';
+    selectedMark.tabIndex = -1;
+    selectedMark.setAttribute('aria-hidden', 'true');
+
+    const reorderHandle = document.createElement('button');
+    reorderHandle.className = 'wallpaper-reorder-handle';
+    reorderHandle.type = 'button';
+    reorderHandle.dataset.wallpaperAction = 'reorder';
+    reorderHandle.title = t('wallpaper.reorderHandle');
+    const reorderHandleIcon = document.createElement('span');
+    reorderHandleIcon.className = 'wallpaper-reorder-handle-icon';
+    reorderHandleIcon.setAttribute('aria-hidden', 'true');
+    reorderHandleIcon.appendChild(createReorderGripIcon());
+    reorderHandle.appendChild(reorderHandleIcon);
+
+    visual.prepend(img);
+    mainButton.append(visual, name);
+    thumb.append(mainButton, selectedMark, reorderHandle);
+    updateThumbElement(thumb, wallpaper, index, total);
+    return { thumb, img };
+  }
+
+  function renderWallpaperGallery() {
+    if (!wallpaperGallery) return;
+    if (!wallpaperLibraryVisible()) {
+      thumbnailObserver.disconnect();
+      return;
+    }
+
+    wallpaperGallery.classList.toggle('selecting', wallpaperSelectionMode);
+
+    const total = settings.wallpapers.length;
+    if (!total) {
+      thumbnailObserver.disconnect();
+      if (!(wallpaperGallery.children.length === 1 && wallpaperGallery.firstElementChild?.classList.contains('wallpaper-empty'))) {
+        wallpaperGallery.innerHTML = '';
+        const empty = document.createElement('div');
+        empty.className = 'wallpaper-empty';
+        empty.textContent = t('wallpaper.empty');
+        wallpaperGallery.appendChild(empty);
+      }
+      return;
+    }
+
+    const existingThumbs = Array.from(wallpaperGallery.querySelectorAll('.wallpaper-thumb'));
+    const sameOrder = wallpaperGallery.children.length === total
+      && existingThumbs.length === total
+      && settings.wallpapers.every((item, index) => wallpaperGallery.children[index]?.dataset?.id === item.id);
+
+    if (sameOrder) {
+      settings.wallpapers.forEach((item, index) => {
+        updateThumbElement(existingThumbs[index], item, index, total);
+      });
+      return;
+    }
+
+    const validIds = new Set(settings.wallpapers.map((item) => item.id));
+    const existingById = new Map();
+    existingThumbs.forEach((thumb) => {
+      const id = thumb.dataset.id;
+      if (!id || !validIds.has(id) || existingById.has(id)) {
+        const img = thumb.querySelector('img');
+        if (img) thumbnailObserver.unobserve(img);
+        thumb.remove();
+      } else {
+        existingById.set(id, thumb);
+      }
+    });
+
+    Array.from(wallpaperGallery.children).forEach((child) => {
+      if (!child.classList.contains('wallpaper-thumb')) child.remove();
+    });
+
+    settings.wallpapers.forEach((wallpaper, index) => {
+      let thumb = existingById.get(wallpaper.id);
+      if (thumb) {
+        updateThumbElement(thumb, wallpaper, index, total);
+      } else {
+        const created = createThumbElement(wallpaper, index, total);
+        thumb = created.thumb;
+        const inlineData = wallpaperAssets.isSafeImageDataUrl(wallpaper.data);
+        const cached = wallpaperAssets.getCachedThumbnail(wallpaper.id);
+        if (!inlineData && !cached) thumbnailObserver.observe(created.img);
+      }
+      const currentAtPosition = wallpaperGallery.children[index];
+      if (currentAtPosition !== thumb) {
+        wallpaperGallery.insertBefore(thumb, currentAtPosition || null);
+      }
+    });
+  }
+
+  function closeWallpaperAddMenu(restoreFocus = false) {
+    if (!wallpaperAddMenu || !wallpaperAddBtn) return;
+    wallpaperAddMenu.hidden = true;
+    wallpaperAddBtn.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && !wallpaperAddBtn.disabled) wallpaperAddBtn.focus();
+  }
+
+  function openWallpaperAddMenu(focusIndex = 0) {
+    if (!wallpaperAddMenu || !wallpaperAddBtn || wallpaperAddBtn.disabled) return;
+    wallpaperAddMenu.hidden = false;
+    wallpaperAddBtn.setAttribute('aria-expanded', 'true');
+    const items = getFocusableElements(wallpaperAddMenu);
+    const target = items[Math.max(0, Math.min(focusIndex, items.length - 1))];
+    if (target) target.focus();
+  }
+
+  function setWallpaperSelectionMode(enabled) {
+    wallpaperSelectionMode = Boolean(enabled && settings.wallpapers.length > 0 && !wallpaperImportInProgress);
+    selectedWallpaperIds.clear();
+    closeWallpaperAddMenu(false);
+    renderWallpaperGallery();
+    syncWallpaperControls();
+  }
+
+  function setWallpaperSubView(view, focusTab = false) {
+    const nextView = view === 'preferences' || view === 'bing' ? view : 'library';
+    if (wallpaperSubView !== nextView) setWallpaperSelectionMode(false);
+    wallpaperSubView = nextView;
+    closeWallpaperAddMenu(false);
+    if (wallpaperLibraryPanel) wallpaperLibraryPanel.hidden = nextView !== 'library';
+    if (wallpaperBingPanel) wallpaperBingPanel.hidden = nextView !== 'bing';
+    if (wallpaperPreferencesPanel) wallpaperPreferencesPanel.hidden = nextView !== 'preferences';
+    if (wallpaperTabs) {
+      wallpaperTabs.querySelectorAll('[role="tab"]').forEach((tab) => {
+        const selected = tab.dataset.wallpaperTab === nextView;
+        tab.classList.toggle('active', selected);
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        if (selected && focusTab) tab.focus();
+      });
+    }
+    if (wallpaperPane) wallpaperPane.scrollTop = 0;
+    renderWallpaperGallery();
+    onSubViewChange?.(nextView);
+  }
+
+  function openWallpaperDeleteConfirm(ids, returnFocus = document.activeElement) {
+    const validIds = Array.from(new Set(ids)).filter((id) => settings.wallpapers.some((item) => item.id === id));
+    if (!validIds.length || wallpaperDeleteInProgress) return;
+    pendingWallpaperDeleteIds = validIds;
+    wallpaperDeleteReturnFocus = returnFocus;
+    panel.inert = true;
+    wallpaperConfirmTitle.textContent = t('wallpaper.confirmDeleteTitle');
+    wallpaperConfirmMessage.textContent = t('wallpaper.confirmDeleteMessage', { count: validIds.length });
+    wallpaperConfirmSubmit.textContent = t('wallpaper.confirmDeleteSubmit');
+    wallpaperConfirmCancel.disabled = false;
+    wallpaperConfirmSubmit.disabled = false;
+    openAnimatedLayer(wallpaperConfirmDialog, wallpaperConfirmOverlay, () => {
+      wallpaperConfirmCancel.focus();
+    });
+  }
+
+  function closeWallpaperDeleteConfirm(restoreFocus = true, fallbackTargets = null) {
+    if (wallpaperDeleteInProgress) return;
+    const timeout = prefersReducedMotion() ? 170 : 230;
+    closeAnimatedLayer(wallpaperConfirmDialog, wallpaperConfirmOverlay, timeout, () => {
+      panel.inert = false;
+      pendingWallpaperDeleteIds = [];
+      if (restoreFocus) {
+        const targets = fallbackTargets
+          ? [wallpaperDeleteReturnFocus, ...fallbackTargets]
+          : [wallpaperDeleteReturnFocus, wallpaperAddBtn, closeBtn];
+        focusWhenAvailable(targets);
+      }
+      wallpaperDeleteReturnFocus = null;
+    });
+  }
+
+  async function removeWallpapers(ids) {
+    const result = await updateLibrary(() => wallpaperAssets.removeWallpapers(ids), false);
+    return result
+      ? { deletedCount: result.deletedCount, failedCount: 0 }
+      : { deletedCount: 0, failedCount: ids.length };
+  }
+
+  async function executeWallpaperDelete() {
+    if (wallpaperDeleteInProgress || !pendingWallpaperDeleteIds.length) return;
+    wallpaperDeleteInProgress = true;
+    wallpaperConfirmCancel.disabled = true;
+    wallpaperConfirmSubmit.disabled = true;
+    wallpaperConfirmSubmit.textContent = t('wallpaper.deleting');
+    syncWallpaperControls();
+    const result = await removeWallpapers(pendingWallpaperDeleteIds);
+    wallpaperDeleteInProgress = false;
+    selectedWallpaperIds.clear();
+    wallpaperSelectionMode = settings.wallpapers.length > 0;
+    renderWallpaperGallery();
+    syncWallpaperControls();
+    wallpaperConfirmCancel.disabled = false;
+    wallpaperConfirmSubmit.disabled = false;
+    closeWallpaperDeleteConfirm(true, [
+      wallpaperManageDoneBtn,
+      wallpaperSelectAllBtn,
+      wallpaperAddBtn,
+      closeBtn,
+    ]);
+    showToast(t('toast.wallpaperDeleteResult', {
+      deleted: result.deletedCount,
+      failed: result.failedCount,
+    }));
+  }
+
+  function toggleWallpaperSelection(id) {
+    if (selectedWallpaperIds.has(id)) selectedWallpaperIds.delete(id);
+    else selectedWallpaperIds.add(id);
+    renderWallpaperGallery();
+    syncWallpaperControls();
+  }
+
+  function announceWallpaperPosition(id, position) {
+    if (!wallpaperReorderStatus) return;
+    const wallpaper = settings.wallpapers.find((item) => item.id === id);
+    if (!wallpaper) return;
+    wallpaperReorderStatus.textContent = '';
+    requestAnimationFrame(() => {
+      wallpaperReorderStatus.textContent = t('wallpaper.reorderPosition', {
+        name: wallpaper.name,
+        position: position + 1,
+        total: settings.wallpapers.length,
+      });
+    });
+  }
+
+  function focusWallpaperHandleAfterRender(id) {
+    requestAnimationFrame(() => {
+      const handle = wallpaperGallery.querySelector(`.wallpaper-thumb[data-id="${CSS.escape(id)}"] .wallpaper-reorder-handle`);
+      if (handle) handle.focus();
+    });
+  }
+
+  async function reorderWallpaperToIndex(id, targetIndex, restoreHandleFocus = false) {
+    const from = settings.wallpapers.findIndex((item) => item.id === id);
+    if (from < 0) return;
+    const to = Math.max(0, Math.min(targetIndex, settings.wallpapers.length - 1));
+    if (from === to) return;
+    const neighbor = settings.wallpapers[to].id;
+    const result = await updateLibrary(() => wallpaperAssets.reorder(id, neighbor, from < to));
+    if (result?.changed) announceWallpaperPosition(id, settings.wallpapers.findIndex((item) => item.id === id));
+    if (restoreHandleFocus) focusWallpaperHandleAfterRender(id);
+  }
+
+  function reorderWallpaperAtBoundary(id, boundaryIndex) {
+    const from = settings.wallpapers.findIndex((item) => item.id === id);
+    if (from < 0) return from;
+    let target = Math.max(0, Math.min(boundaryIndex, settings.wallpapers.length));
+    if (from < target) target -= 1;
+    return reorderWallpaperToIndex(id, target, false);
+  }
+
+  function clearWallpaperDragIndicators() {
+    wallpaperGallery.querySelectorAll('.dragging, .drag-before, .drag-after').forEach((thumb) => {
+      thumb.classList.remove('dragging', 'drag-before', 'drag-after');
+    });
+    draggedWallpaperBoundary = -1;
+  }
+
+  function isWallpaperFile(file) {
+    return /\.(jpg|jpeg|png|webp|gif|bmp|svg)$/i.test(file.name) || /^image\//i.test(file.type || '');
+  }
+
+  async function importWallpaperFiles(fileList, source) {
+    if (wallpaperImportInProgress) return;
+    const selectedFiles = Array.from(fileList || []);
+    if (!selectedFiles.length) return;
+    if (!wallpaperPolicy) {
+      showToast(t('error.wallpaperImportUnavailable'));
+      return;
+    }
+
+    const naturalSort = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    let files = selectedFiles.filter(isWallpaperFile);
+    if (source === 'folder') {
+      files = files.sort((a, b) => naturalSort.compare(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name));
+    }
+
+    const batchValidation = wallpaperPolicy.validateBatch(files);
+    if (!batchValidation.ok) {
+      showToast(t(batchValidation.reason === 'too_many_files'
+        ? 'error.wallpaperBatchCount'
+        : 'error.wallpaperBatchSize', {
+        limit: batchValidation.reason === 'too_many_files'
+          ? wallpaperPolicy.LIMITS.maxBatchFiles
+          : '1 GiB',
+      }));
+      return;
+    }
+
+    const activate = source === 'photo' && files.length === 1;
+    let added = 0;
+    let skipped = selectedFiles.length - files.length;
+    let limited = 0;
+    let failed = 0;
+    let latest;
+
+    wallpaperImportInProgress = true;
+    wallpaperImportProgress = { current: 0, total: files.length };
+    closeWallpaperAddMenu(false);
+    syncWallpaperControls();
+
+    try {
+      await ensureLibrary();
+      for (const [index, file] of files.entries()) {
+        wallpaperImportProgress = { current: index + 1, total: files.length };
+        syncWallpaperControls();
+        if (!wallpaperPolicy.validateFile(file).ok) {
+          limited += 1;
+          continue;
+        }
+
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+          });
+          const processed = await compressImage(dataUrl, 1920);
+          if (!wallpaperPolicy.validateFile(file, processed.sourceWidth, processed.sourceHeight).ok) {
+            limited += 1;
+            continue;
+          }
+          const { brightness, complexity, thumbnail } = await analyzeWallpaperImage(
+            processed.image || processed.data,
+            true,
+          );
+          if (brightness < 0) throw new Error('Failed to analyze wallpaper');
+          const result = await wallpaperAssets.addWallpaper({
+            id: crypto.randomUUID(),
+            data: processed.data,
+            name: file.name,
+            sourcePath: wallpaperPolicy.getImportPath(file, source),
+            brightness,
+            complexity,
+            createdAt: Date.now(),
+          }, thumbnail, activate);
+          latest = result.state;
+          if (result.duplicate) skipped += 1;
+          else added += 1;
+        } catch (_) {
+          failed += 1;
+        }
+      }
+    } catch (error) {
+      console.error('Wallpaper import failed', error);
+      failed += files.length;
+    } finally {
+      wallpaperImportInProgress = false;
+      wallpaperImportProgress = { current: 0, total: 0 };
+      applyLibrary(latest);
+      onSyncUI();
+    }
+
+    showToast(t('toast.wallpaperImportResult', { added, skipped, limited, failed }));
+  }
+
+  wallpaperAddBtn.addEventListener('click', () => {
+    if (wallpaperAddMenu.hidden) openWallpaperAddMenu(0);
+    else closeWallpaperAddMenu(true);
+  });
+
+  wallpaperAddBtn.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      openWallpaperAddMenu(0);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      openWallpaperAddMenu(getFocusableElements(wallpaperAddMenu).length - 1);
+    }
+  });
+
+  wallpaperAddMenu.addEventListener('keydown', (event) => {
+    const items = getFocusableElements(wallpaperAddMenu);
+    const currentIndex = items.indexOf(document.activeElement);
+    let nextIndex = currentIndex;
+    if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % items.length;
+    else if (event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + items.length) % items.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = items.length - 1;
+    else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeWallpaperAddMenu(true);
+      return;
+    } else if (event.key === 'Tab') {
+      closeWallpaperAddMenu(false);
+      return;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    if (items[nextIndex]) items[nextIndex].focus();
+  });
+
+  wallpaperPhotoBtn.addEventListener('click', () => {
+    closeWallpaperAddMenu(true);
+    wallpaperPhotoInput.click();
+  });
+
+  wallpaperPhotoInput.addEventListener('change', async () => {
+    const files = wallpaperPhotoInput.files;
+    if (files && files.length) await importWallpaperFiles(files, 'photo');
+    wallpaperPhotoInput.value = '';
+    focusWhenAvailable(wallpaperAddBtn, wallpaperSelectModeBtn);
+  });
+
+  wallpaperFolderBtn.addEventListener('click', () => {
+    closeWallpaperAddMenu(true);
+    wallpaperFolderInput.click();
+  });
+
+  wallpaperFolderInput.addEventListener('change', async () => {
+    const files = wallpaperFolderInput.files;
+    if (files && files.length) await importWallpaperFiles(files, 'folder');
+    wallpaperFolderInput.value = '';
+    focusWhenAvailable(wallpaperAddBtn, wallpaperSelectModeBtn);
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!wallpaperAddMenu.hidden && !event.target.closest('.wallpaper-add-menu-wrap')) {
+      closeWallpaperAddMenu(false);
+    }
+  });
+
+  wallpaperGallery.addEventListener('click', (e) => {
+    const thumb = e.target.closest('.wallpaper-thumb');
+    if (!thumb) return;
+    const id = thumb.dataset.id;
+    const action = e.target.closest('[data-wallpaper-action]')?.dataset.wallpaperAction;
+    if (action !== 'activate') return;
+
+    if (wallpaperSelectionMode) {
+      toggleWallpaperSelection(id);
+      return;
+    }
+    updateLibrary(() => wallpaperAssets.activate(id));
+  });
+
+  wallpaperGallery.addEventListener('keydown', (event) => {
+    const handle = event.target.closest('.wallpaper-reorder-handle');
+    if (!handle || !wallpaperSelectionMode) return;
+    const thumb = handle.closest('.wallpaper-thumb');
+    const id = thumb ? thumb.dataset.id : '';
+    const from = settings.wallpapers.findIndex((item) => item.id === id);
+    if (from < 0) return;
+    let target = from;
+    if (['ArrowLeft', 'ArrowUp'].includes(event.key)) target = Math.max(0, from - 1);
+    else if (['ArrowRight', 'ArrowDown'].includes(event.key)) target = Math.min(settings.wallpapers.length - 1, from + 1);
+    else if (event.key === 'Home') target = 0;
+    else if (event.key === 'End') target = settings.wallpapers.length - 1;
+    else return;
+    event.preventDefault();
+    reorderWallpaperToIndex(id, target, true);
+  });
+
+  wallpaperGallery.addEventListener('dragstart', (e) => {
+    const handle = e.target.closest('.wallpaper-reorder-handle');
+    const thumb = handle ? handle.closest('.wallpaper-thumb') : null;
+    if (!thumb || !wallpaperSelectionMode || wallpaperImportInProgress) {
+      e.preventDefault();
+      return;
+    }
+    draggedWallpaperId = thumb.dataset.id;
+    thumb.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', draggedWallpaperId);
+  });
+
+  wallpaperGallery.addEventListener('dragover', (e) => {
+    const thumb = e.target.closest('.wallpaper-thumb');
+    if (!thumb || !draggedWallpaperId || thumb.dataset.id === draggedWallpaperId) return;
+    e.preventDefault();
+    wallpaperGallery.querySelectorAll('.drag-before, .drag-after').forEach((item) => item.classList.remove('drag-before', 'drag-after'));
+    const rect = thumb.getBoundingClientRect();
+    const columns = getComputedStyle(wallpaperGallery).gridTemplateColumns.split(/\s+/).length;
+    const after = columns === 1 ? e.clientY >= rect.top + rect.height / 2 : e.clientX >= rect.left + rect.width / 2;
+    thumb.classList.add(after ? 'drag-after' : 'drag-before');
+    const targetIndex = settings.wallpapers.findIndex((item) => item.id === thumb.dataset.id);
+    draggedWallpaperBoundary = targetIndex + (after ? 1 : 0);
+    e.dataTransfer.dropEffect = 'move';
+  });
+
+  wallpaperGallery.addEventListener('dragleave', (e) => {
+    const thumb = e.target.closest('.wallpaper-thumb');
+    if (thumb && !thumb.contains(e.relatedTarget)) thumb.classList.remove('drag-before', 'drag-after');
+  });
+
+  wallpaperGallery.addEventListener('drop', (e) => {
+    if (!draggedWallpaperId || draggedWallpaperBoundary < 0) return;
+    e.preventDefault();
+    const movedId = draggedWallpaperId;
+    const boundary = draggedWallpaperBoundary;
+    draggedWallpaperId = '';
+    clearWallpaperDragIndicators();
+    reorderWallpaperAtBoundary(movedId, boundary);
+  });
+
+  wallpaperGallery.addEventListener('dragend', () => {
+    draggedWallpaperId = '';
+    clearWallpaperDragIndicators();
+  });
+
+  if (wallpaperReadabilityToggle) {
+    wallpaperReadabilityToggle.addEventListener('change', () => {
+      settings.wallpaperReadability = wallpaperReadabilityToggle.checked;
+      saveSetting('wallpaperReadability');
+      wallpaperView.updateWallpaperPresentation();
+    });
+  }
+
+  if (wallpaperSurfaceModeOptions) {
+    wallpaperSurfaceModeOptions.addEventListener('click', (e) => {
+      const opt = e.target.closest('.theme-option');
+      if (!opt) return;
+      settings.wallpaperSurfaceMode = opt.dataset.surfaceMode;
+      saveSetting('wallpaperSurfaceMode');
+      wallpaperView.updateWallpaperPresentation();
+      onSyncUI();
+    });
+    enableRadioKeyboard(wallpaperSurfaceModeOptions, '.theme-option');
+  }
+
+  if (wallpaperRotationOptions) {
+    wallpaperRotationOptions.addEventListener('click', (e) => {
+      const opt = e.target.closest('.theme-option');
+      if (!opt || opt.disabled) return;
+      updateLibrary(() => wallpaperAssets.setRotation({ wallpaperRotation: opt.dataset.rotation }));
+    });
+    enableRadioKeyboard(wallpaperRotationOptions, '.theme-option');
+  }
+
+  if (wallpaperRotationModeOptions) {
+    wallpaperRotationModeOptions.addEventListener('click', (e) => {
+      const opt = e.target.closest('.theme-option');
+      if (!opt || opt.disabled) return;
+      updateLibrary(() => wallpaperAssets.setRotation({ wallpaperRotationMode: opt.dataset.rotationMode }));
+    });
+    enableRadioKeyboard(wallpaperRotationModeOptions, '.theme-option');
+  }
+
+  if (wallpaperSelectModeBtn) {
+    wallpaperSelectModeBtn.addEventListener('click', () => {
+      setWallpaperSelectionMode(true);
+    });
+  }
+
+  if (wallpaperSelectAllBtn) {
+    wallpaperSelectAllBtn.addEventListener('click', () => {
+      const allSelected = settings.wallpapers.length > 0 && selectedWallpaperIds.size === settings.wallpapers.length;
+      selectedWallpaperIds.clear();
+      if (!allSelected) settings.wallpapers.forEach((item) => selectedWallpaperIds.add(item.id));
+      renderWallpaperGallery();
+      syncWallpaperControls();
+    });
+  }
+
+  if (wallpaperDeleteSelectedBtn) {
+    wallpaperDeleteSelectedBtn.addEventListener('click', () => {
+      openWallpaperDeleteConfirm(Array.from(selectedWallpaperIds), wallpaperDeleteSelectedBtn);
+    });
+  }
+
+  if (wallpaperManageDoneBtn) {
+    wallpaperManageDoneBtn.addEventListener('click', () => {
+      setWallpaperSelectionMode(false);
+      focusWhenAvailable(wallpaperSelectModeBtn, wallpaperAddBtn);
+    });
+  }
+
+  if (wallpaperTabs) {
+    wallpaperTabs.addEventListener('click', (event) => {
+      const tab = event.target.closest('[role="tab"]');
+      if (tab) setWallpaperSubView(tab.dataset.wallpaperTab, false);
+    });
+    wallpaperTabs.addEventListener('keydown', (event) => {
+      const tabs = Array.from(wallpaperTabs.querySelectorAll('[role="tab"]'));
+      const currentIndex = tabs.indexOf(event.target.closest('[role="tab"]'));
+      if (currentIndex < 0) return;
+      let nextIndex = currentIndex;
+      if (['ArrowRight', 'ArrowDown'].includes(event.key)) nextIndex = (currentIndex + 1) % tabs.length;
+      else if (['ArrowLeft', 'ArrowUp'].includes(event.key)) nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+      else if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      setWallpaperSubView(tabs[nextIndex].dataset.wallpaperTab, true);
+    });
+  }
+
+  wallpaperConfirmCancel.addEventListener('click', () => closeWallpaperDeleteConfirm(true));
+  wallpaperConfirmSubmit.addEventListener('click', executeWallpaperDelete);
+  wallpaperConfirmOverlay.addEventListener('click', () => closeWallpaperDeleteConfirm(true));
+
+  function handleEscape() {
+    if (!wallpaperConfirmDialog.hasAttribute('hidden')) {
+      closeWallpaperDeleteConfirm(true);
+      return true;
+    }
+    if (!wallpaperAddMenu.hidden) {
+      closeWallpaperAddMenu(true);
+      return true;
+    }
+    if (wallpaperSelectionMode) {
+      setWallpaperSelectionMode(false);
+      focusWhenAvailable(wallpaperSelectModeBtn, wallpaperAddBtn);
+      return true;
+    }
+    return false;
+  }
+
+  return {
+    reconcileState,
+    renderWallpaperGallery,
+    syncWallpaperControls,
+    updateWallpaperSummary,
+    setWallpaperSubView,
+    setWallpaperSelectionMode,
+    closeWallpaperAddMenu,
+    handleEscape,
+    isConfirmOpen: () => !wallpaperConfirmDialog.hasAttribute('hidden'),
+    confirmDialog: wallpaperConfirmDialog,
+  };
+}

@@ -3,9 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>WillowTab 隐私政策</title>
 <style>
-  body { font-family: system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif; max-width: 720px; margin: 48px auto; padding: 0 24px; line-height: 1.8; color: #333; }
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif; max-width: 720px; margin: 48px auto; padding: 0 24px; line-height: 1.8; color: #333; background: #fff; }
   h1 { font-size: 26px; border-bottom: 2px solid #1a73e8; padding-bottom: 10px; }
   h2 { font-size: 18px; margin-top: 36px; }
   h3 { font-size: 15px; margin-top: 20px; color: #555; }
@@ -14,6 +16,14 @@
   a { color: #1a73e8; }
   .update-date { color: #666; font-size: 14px; }
   .update-date time { white-space: nowrap; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #141311; color: #d8d3c8; }
+    h1 { border-bottom-color: #e49c5a; }
+    h2 { color: #e8e3d9; }
+    h3 { color: #b8b3a8; }
+    a { color: #e49c5a; }
+    .update-date { color: #9b978e; }
+  }
 </style>
 </head>
 <body>
@@ -22,7 +32,7 @@
 <p class="update-date">
   <span data-i18n="privacy.effectiveLabel">生效日期：</span><time datetime="2026-05-08" data-i18n="privacy.effectiveValue">2026年5月8日</time>
   <span aria-hidden="true">　|　</span>
-  <span data-i18n="privacy.updatedLabel">最后更新：</span><time datetime="2026-08-11" data-i18n="privacy.updatedValue">2026年8月11日</time>
+  <span data-i18n="privacy.updatedLabel">最后更新：</span><time datetime="2026-11-19" data-i18n="privacy.updatedValue">2026年11月19日</time>
 </p>
 
 <h2 data-i18n="privacy.section1.title">一、引言</h2>
@@ -38,12 +48,13 @@
 <p data-i18n-html="privacy.section2_2.p1">以下数据通过浏览器本地存储空间（localStorage 与 IndexedDB）<strong>仅保存在你的设备上</strong>，不会上传至 WillowTab 运营的服务器：</p>
 <ul>
   <li data-i18n="privacy.section2_2.li1">背景模式偏好（纯色 / 壁纸）</li>
-  <li data-i18n="privacy.section2_2.li2">自定义背景颜色值</li>
+  <li data-i18n="privacy.section2_2.li2">精选主题配色偏好</li>
   <li data-i18n="privacy.section2_2.li3">壁纸图片文件，以及名称、相对路径、ID、亮度、复杂度和创建时间等本地元数据</li>
-  <li data-i18n="privacy.section2_2.li4">字体、圆角、阴影、遮罩强度、设置按钮位置和自定义标签页标题等界面偏好</li>
+  <li data-i18n="privacy.section2_2.li4">字体、阴影、遮罩强度、搜索框玻璃风格、标签页标题、时钟样式与副标题、搜索框标语及引导状态等界面偏好</li>
   <li data-i18n="privacy.section2_2.li5">显示模式偏好（跟随系统 / 深色 / 浅色）</li>
   <li data-i18n="privacy.section2_2.li6">当前选择的搜索引擎和搜索联想开关</li>
   <li data-i18n="privacy.section2_2.li7">当前壁纸、可读性保护、搜索框样式和壁纸轮播设置</li>
+  <li data-i18n="privacy.section2_2.li8">必应每日壁纸开关、最近缓存图片（未收藏至本地库时最多保留 14 天）以及标题和出处元数据</li>
 </ul>
 <p data-i18n="privacy.section2_2.p2">你可以通过卸载本扩展，或使用浏览器提供的扩展数据或网站数据清理功能，删除上述本地信息；具体可用方式取决于你使用的浏览器。</p>
 
@@ -53,11 +64,14 @@
 <h3 data-i18n="privacy.section3_1.title">3.1 搜索建议</h3>
 <p data-i18n="privacy.section3_1.p">当搜索联想开启时，你在搜索框中输入的关键词会直接发送到当前选择的搜索引擎（Google、百度、Bing 或 DuckDuckGo）以获取自动补全建议。通用版默认开启搜索联想，可在设置中关闭；Chrome Web Store 版默认关闭，只有在你主动开启并授权相应主机权限后才会请求建议接口。提交搜索时，支持“浏览器默认”的版本会通过浏览器的默认搜索服务提交查询；手动选择其他搜索引擎时，关键词会直接发送到该搜索服务。WillowTab 不会主动附加账户标识或设备 ID；所选搜索服务仍会接收查询词以及完成 HTTPS 请求所需的常规网络信息（例如 IP 地址和浏览器请求头），并按照其自身的隐私政策处理这些信息。</p>
 
+<h3 data-i18n="privacy.section3_2.title">3.2 必应每日壁纸</h3>
+<p data-i18n="privacy.section3_2.p">必应每日壁纸功能在所有版本中默认关闭；未开启时不会发起任何必应壁纸网络请求。当你主动开启该功能（Chrome Web Store 版还需授权 www.bing.com 可选主机权限）后，扩展会直接向 https://www.bing.com 请求最近 8 天的壁纸元数据及图片并缓存在本地 IndexedDB（开启每日自动更新时每个本地自然日最多自动同步一次，或在你点击“刷新”时拉取）。必应服务器会接收完成 HTTPS 请求所需的常规网络信息（如 IP 地址、请求头与语言区域 mkt 参数），其处理适用微软必应的隐私政策。WillowTab 不经过任何开发者中转服务器；关闭该功能后不再发起请求，Chrome Web Store 版还会自动撤销 www.bing.com 权限。</p>
+
 <h2 data-i18n="privacy.section4.title">四、权限说明</h2>
 <p data-i18n="privacy.section4.p">本扩展在浏览器中声明了以下权限，均仅用于实现核心功能：</p>
 <ul>
   <li data-i18n-html="privacy.section4.li1"><strong>新标签页覆盖（newtab）</strong>：用于替换浏览器默认新标签页，显示 WillowTab 界面。</li>
-  <li data-i18n-html="privacy.section4.li2"><strong>主机权限（host_permissions / optional_host_permissions）</strong>：用于向所选搜索引擎发送搜索建议请求。通用版使用固定主机权限，并提供搜索联想开关；Chrome Web Store 版使用可选主机权限，仅在开启搜索联想时请求，关闭后会撤销。</li>
+  <li data-i18n-html="privacy.section4.li2"><strong>主机权限（host_permissions / optional_host_permissions）</strong>：用于在用户开启对应功能时请求搜索引擎的搜索建议接口以及必应（www.bing.com）每日壁纸。通用版在清单中声明对应主机权限并通过设置开关控制；Chrome Web Store 版使用可选主机权限，仅在主动开启对应功能时请求，关闭后会立即撤销。</li>
   <li data-i18n-html="privacy.section4.li3"><strong>搜索权限（search，仅 Chrome Web Store 版）</strong>：用于通过浏览器的搜索 API 将查询词提交给当前配置的默认搜索服务，并在当前标签页打开结果。</li>
 </ul>
 
@@ -65,6 +79,7 @@
 <ul>
   <li data-i18n-html="privacy.section5.li1">本扩展<strong>不集成</strong>任何第三方统计分析 SDK、广告联盟、用户画像或行为跟踪服务。</li>
   <li data-i18n="privacy.section5.li2">搜索建议请求直接发往各搜索引擎的公开 API 接口，各搜索引擎的隐私政策请参见其官方网站。</li>
+  <li data-i18n-html="privacy.section5.li3">开启必应每日壁纸时，壁纸图片与出处信息直接来自微软必应公开接口（<code>www.bing.com</code>），图片版权归其各自版权方所有。</li>
 </ul>
 
 <h2 data-i18n="privacy.section6.title">六、信息安全</h2>

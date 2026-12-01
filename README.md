@@ -14,9 +14,10 @@ Use the centered search box to start searching quickly. WillowTab supports Googl
 
 ### Personal Backgrounds
 
-Use a solid color background or local images, manage multiple wallpapers, and switch them manually or automatically. Solid color mode
-offers several soft presets and can also be adjusted manually. The search area adapts its accent color to the background; in wallpaper
-mode, WillowTab adapts text, controls, and the search surface to the selected image.
+Use a solid color background or wallpapers:
+
+- **Solid color mode** offers **6 curated light palettes** and **4 curated dark palettes** defined as layered semantic tokens; legacy custom HEX colors migrate deterministically in OKLCH space to the nearest light preset on load.
+- **Wallpaper mode** supports local images/folders with batch management, drag reordering, and automatic rotation, plus opt-in **Bing Daily Wallpapers** (8-day local cache, attribution link, and one-click save to local library). WillowTab adapts text, controls, and the search surface to the active wallpaper.
 
 ### Light and Dark Themes
 
@@ -24,11 +25,16 @@ Choose light mode, dark mode, or follow the system appearance so the page stays 
 
 ### Appearance Customization
 
-Adjust fonts, corner radius, shadow strength, settings button placement, and the browser tab title so the interface better matches your habits.
+Open the split-stage live-preview settings panel from the **search engine menu → Settings** or with **`Alt + ,`** (with a first-run onboarding guide). Customize:
+
+- **3 search bar glass styles** (`crystal`, `classic`, `minimal`) and shadow strength
+- **3 canvas fonts** (system sans, serif, monospace) isolated from the settings UI font
+- **6 clock styles** (`mono`, `serif`, `sans`, `stacked`, `analog`, `flip`), 12/24-hour format, seconds toggle, 4 subtitle modes, and custom search motto
+- Custom browser tab title
 
 ### Privacy-Friendly
 
-WillowTab does not collect, track, or sell personal data.
+WillowTab does not collect, track, or sell personal data. Optional network features (search suggestions and Bing Daily Wallpapers) respect your settings and only query their respective services when enabled.
 
 WillowTab is for people who want a new tab page that stays simple, beautiful, and efficient without adding distracting information.
 
@@ -42,42 +48,38 @@ one fixed dark color.
 ```mermaid
 flowchart TD
     A["Background and presentation state"] --> B{"Background mode"}
-    B -->|Solid color| C["color.js<br/>OKLCH palette generation"]
-    C --> D["Surface range<br/>Canvas, gradients, input and hover"]
+    B -->|Solid color| C["css/style.css<br/>Layered 6 light + 4 dark semantic palettes"]
+    C --> D["color.js<br/>OKLCH contrast solver and legacy HEX migration"]
     B -->|Wallpaper| E["wallpaper-color.js<br/>Actual cover crop at viewport and DPR"]
     E --> F["Final surface composition<br/>Overlay, readability, glass blur and SVG masks"]
-    D --> G["Role-specific contrast solver"]
+    D --> G["Role-specific contrast checks"]
     F --> G
-    H["Targets by role and mode<br/><br/>Dark theme<br/>Clock and input text: 9.0:1<br/>Search icons and engine-menu text: 7.0:1<br/><br/>Light, solid and wallpaper modes<br/>Clock and search controls: 6.0:1"] --> G
+    H["Targets by role and mode<br/><br/>Static light & dark palettes<br/>Clock: >= 6.0:1 | Flip cards: >= 9.0:1<br/>Input text: >= 7.0:1 | Controls & body: >= 4.5:1<br/><br/>Wallpaper mode<br/>Clock and paired search controls: 4.5:1"] --> G
     G --> I["Semantic CSS variables"]
     I --> J["Clock, text and search controls"]
     K["Versioned cache keys and generation tokens"] -. Guard asynchronous analysis .-> E
 ```
 
-- [`css/style.css`](css/style.css) exposes semantic tokens for canvas text, search surfaces and controls, panels, accents, danger states,
-  and wallpaper glass. Components consume these roles instead of sharing raw light/dark color values. The fixed dark theme uses stronger
-  role-specific targets than the light theme: `9.0:1` for the clock and search input text, `7.0:1` for the two search icons and
-  engine-menu text, `5.0:1` for the greeting, and `3.8:1` for the decorative motto. The input text has its own semantic token so
-  raising its contrast does not also brighten the placeholder, motto, search suggestions, or other secondary copy.
-- [`js/color.js`](js/color.js) generates solid-background palettes in OKLCH and evaluates each role against every surface it may occupy,
-  including the base canvas, gradient endpoints, input surfaces, and selected or hover states. Body and search text plus search controls
-  use separate targets; custom solid colors target `4.5:1` for ordinary text and `6.0:1` for the clock and two search icons. The solver
-  tightens successful colors toward the limiting surface so they remain warm rather than jumping directly to pure black or white.
-  Custom solid colors are limited to OKLCH lightness `0.32–1.00` and chroma `0–0.14`; previously saved out-of-range colors are projected
-  to the nearest safe value on load. Chromatic backgrounds choose a search accent from the background hue and its `±25°` neighbors,
-  while low-chroma backgrounds retain the warm brand accent; the settings panel and search area use separate `brandAccent` and
-  `searchAccent` roles.
+- [`css/style.css`](css/style.css) uses `@layer reset, tokens, base, components, modes, states, utilities;` and defines semantic tokens
+  for **6 light presets** and **4 dark presets**, UI panels, three search glass styles, and wallpaper glass. Components consume these
+  semantic roles instead of sharing raw light/dark color values. Across both light and dark static palettes, contrast targets are `>= 6.0:1`
+  for the clock over primary/tertiary canvas backgrounds, `>= 9.0:1` inside flip clock cards, `>= 7.0:1` for search input text, `>= 4.5:1`
+  for primary/secondary canvas text, placeholders, search controls, and accents, and `>= 3.8:1` for the decorative motto; panel chrome enforces
+  `>= 4.5:1` in light mode, `>= 6.0:1` in dark mode, `>= 7.0:1` on toasts, and `>= 10.0:1` self-contrast on the double focus ring.
+- [`js/color.js`](js/color.js) exports the curated `LIGHT_PRESETS` and `DARK_PRESETS` tables, OKLCH / WCAG contrast helpers (`readableColor`,
+  `minimumContrast`), and `findNearestLightPalette` for deterministic migration of legacy palette IDs and custom HEX colors into the nearest
+  light preset.
 - [`js/wallpaper-color.js`](js/wallpaper-color.js) samples the actual `cover` crop at the current viewport and DPR, composites the global
-  overlay and readability layer, reproduces the glass blur, and masks the exact SVG control shapes. The control solver first tries one
-  warm candidate for each icon region, then uses the candidate that maximizes the lower of the two final-surface contrast values. The
-  engine and submit icons therefore stay exactly the same color in each normal/hover state. Their wallpaper target is `6.0:1`; when a
-  mixed surface makes that impossible, diagnostics record the best attainable shared result.
+  overlay and readability layer, reproduces the glass blur, and masks the exact SVG control shapes. `solveControlPair` evaluates `#132336`
+  and `#f4f8fc` Aero endpoints without injecting local scrims (`scrimAlpha = 0`), picks the shared color that maximizes the lower final-surface
+  contrast of the engine and submit icons (`4.5:1` target for controls and clock text), locks normal-state polarity across hover states, and
+  records best-effort diagnostics when a split surface cannot meet the target.
 - Wallpaper analysis cache keys include the image, viewport, overlay, readability settings, blur, solver version, and element geometry.
-  [`js/settings.js`](js/settings.js) also uses generation tokens so an older asynchronous analysis cannot overwrite a newer wallpaper or
-  resized viewport result.
-- [`scripts/validate-colors.js`](scripts/validate-colors.js) checks a 4,096-color RGB grid, 12 representative colors, fixed theme roles,
-  light/dark/split/high-complexity wallpaper surfaces, strict shared-color controls, maximin candidate selection, best-effort diagnostics,
-  deterministic safe-gamut projection, neighboring-hue search accents, soft presets, and one-step color boundaries.
+  [`js/modules/wallpaper-view.js`](js/modules/wallpaper-view.js) guards async image application and surface analysis with incrementing
+  `wallpaperApplyToken` and `wallpaperSurfaceAnalysisToken` counters so stale work cannot overwrite newer wallpapers or resized viewports.
+- [`scripts/validate-colors.js`](scripts/validate-colors.js) verifies the `@layer` architecture, removal of legacy unrestricted color inputs
+  and unused tokens, all 6 light + 4 dark static palettes, light/dark panel, toast, and double focus ring contrast, light/dark/split/high-complexity
+  wallpaper solvers, paired shared-color controls with hover polarity lock and zero-scrim diagnostics, and worst-case wallpaper flip clock contrast.
 
 ## Install
 
@@ -120,19 +122,35 @@ WillowTab/
 ├── manifest.json
 ├── newtab.html
 ├── privacy-policy.html
+├── _locales/
+│   ├── en/messages.json
+│   └── zh_CN/messages.json
 ├── css/
 │   └── style.css
 ├── js/
 │   ├── assets.js
-│   ├── clock.js
 │   ├── color.js
 │   ├── i18n.js
+│   ├── main.js
 │   ├── preferences.js
-│   ├── search.js
-│   ├── settings.js
 │   ├── theme.js
 │   ├── wallpaper-color.js
-│   └── wallpaper-policy.js
+│   ├── wallpaper-policy.js
+│   └── modules/
+│       ├── clock-renderers.js
+│       ├── clock-settings.js
+│       ├── clock.js
+│       ├── modal.js
+│       ├── onboarding.js
+│       ├── search.js
+│       ├── settings-panel.js
+│       ├── theme-picker.js
+│       ├── toast.js
+│       ├── wallpaper-bing.js
+│       ├── wallpaper-gallery.js
+│       ├── wallpaper-view.js
+│       └── wallpaper-providers/
+│           └── bing.js
 ├── icons/
 └── chrome-store/
 ```

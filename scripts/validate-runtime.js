@@ -41,24 +41,77 @@ function assertPolicyBoundaries() {
 }
 
 function assertRuntimeWiring() {
-  const expectedPresetColors = [
-    '#BFBB98', '#E7E1D3', '#C9D5CF', '#C8D4E3', '#D7CEDC', '#DDBFB2',
-  ];
-  let genericPresetBlock = '';
+  assert.deepStrictEqual(
+    color.LIGHT_PRESETS.map((preset) => preset.id),
+    ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach'],
+    'Light preset order changed unexpectedly',
+  );
+  assert.deepStrictEqual(
+    color.DARK_PRESETS.map((preset) => preset.id),
+    ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass'],
+    'Dark preset order changed unexpectedly',
+  );
+
   for (const prefix of ['', 'chrome-store/']) {
+    const label = prefix || 'generic';
     const html = fs.readFileSync(path.join(root, prefix, 'newtab.html'), 'utf8');
     assert.match(html, /id="toast-region"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
-    assert.match(html, /<script src="js\/wallpaper-policy\.js"><\/script>/);
-    assert.match(html, /<script src="js\/color\.js"><\/script>\s*<script src="js\/preferences\.js"><\/script>\s*<script src="js\/assets\.js"><\/script>\s*<script src="js\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
+    assert.match(html, /<head>[\s\S]*?<script src="js\/preferences\.js"><\/script>\s*<script src="js\/assets\.js"><\/script>\s*<script src="js\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
+    assert.doesNotMatch(html.match(/<head>[\s\S]*?<\/head>/)[0], /js\/color\.js/, `${label} <head> must not block on color.js`);
+    assert.match(html, /<script src="js\/i18n\.js"><\/script>\s*<script src="js\/color\.js"><\/script>\s*<script src="js\/wallpaper-policy\.js"><\/script>\s*<script src="js\/wallpaper-color\.js"><\/script>\s*<script type="module" src="js\/main\.js"><\/script>/);
     assert.match(html, /id="search-submit"[^>]*data-i18n-aria="search\.submit"[^>]*data-i18n-title="search\.submit"/);
-    assert.doesNotMatch(html, /type="color"/);
-    assert.match(html, /id="custom-color-hue"[^>]*min="0"[^>]*max="359"/);
-    assert.match(html, /id="custom-color-chroma"[^>]*min="0"[^>]*max="140"/);
-    assert.match(html, /id="custom-color-lightness"[^>]*min="320"[^>]*max="1000"/);
-    assert.match(html, /id="custom-color-error"[^>]*role="status"[^>]*aria-live="polite"/);
-    assert.match(html, /id="custom-color-hex"[^>]*placeholder="#BFBB98"/);
+    assert.match(html, /id="clock-section"[^>]*data-clock-style="mono"/);
+    assert.match(html, /id="clock-stage"/);
+    assert.match(html, /id="settings-panel"/);
+    assert.match(html, /id="settings-nav"[^>]*role="tablist"/);
+    for (const tab of ['appearance', 'wallpaper', 'clock', 'general', 'about']) {
+      assert.match(html, new RegExp(`id="settings-tab-${tab}"[^>]*data-settings-tab="${tab}"`), `${label} missing settings tab ${tab}`);
+      assert.match(html, new RegExp(`id="settings-pane-${tab}"`), `${label} missing settings pane ${tab}`);
+    }
+    assert.doesNotMatch(html, /id="theme-atmosphere-options"/, `${label} #theme-atmosphere-options must be removed`);
+    assert.doesNotMatch(html, /id="glass-style-options"/, `${label} panel-level #glass-style-options must be removed`);
+    assert.doesNotMatch(html, /id="radius-options"/, `${label} #radius-options must be removed`);
+    assert.match(html, /id="search-glass-options"/);
+    for (const style of ['crystal', 'classic', 'minimal']) {
+      assert.match(html, new RegExp(`data-search-glass="${style}"`), `${label} missing search glass style ${style}`);
+    }
+    assert.match(html, /id="clock-seconds-toggle"/);
+    assert.match(html, /id="clock-subtitle-mode-options"/);
+    assert.match(html, /id="search-motto-mode-options"/);
+    assert.match(html, /id="onboarding-replay-btn"/);
+    assert.match(html, /id="onboarding-backdrop"/);
+    assert.match(html, /id="onboarding-card"/);
+    for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
+      assert.match(html, new RegExp(`data-clock-style="${style}"`), `${label} missing clock style ${style}`);
+    }
+    assert.doesNotMatch(html, /id="settings-btn"/, `${label} bottom #settings-btn footer must be removed`);
+    assert.doesNotMatch(html, /id="about-panel"/, `${label} standalone #about-panel modal must be merged into settings`);
+    assert.doesNotMatch(html, /id="btn-pos-options"/, `${label} #btn-pos-options must be removed`);
+    assert.doesNotMatch(html, /id="settings-btn-position-options"/, `${label} #settings-btn-position-options must be removed`);
+    assert.doesNotMatch(html, /id="settings-back"/, `${label} #settings-back secondary drawer button must be removed`);
+    assert.doesNotMatch(html, /id="wallpaper-open-btn"|id="clock-open-btn"/, `${label} legacy secondary view buttons must be removed`);
+    assert.doesNotMatch(html, /id="greeting-toggle"/, `${label} legacy #greeting-toggle must be removed`);
+    assert.doesNotMatch(html, /id="search-motto"[^>]*data-i18n=/, `${label} #search-motto must not use data-i18n overwrite`);
+    assert.match(html, /id="wallpaper-bing-tab"/);
+    assert.match(html, /id="wallpaper-bing-panel"/);
+    assert.match(html, /id="bing-enable-toggle"/);
+    assert.doesNotMatch(html, /id="bing-enable-btn"/, `${label} duplicate #bing-enable-btn must be removed`);
+    assert.match(html, /id="wallpaper-attribution"/);
+    assert.match(html, /id="wallpaper-attribution-link"[^>]*rel="noopener noreferrer"/);
+    assert.match(html, /id="color-presets"[^>]*role="radiogroup"/);
 
-    const search = fs.readFileSync(path.join(root, prefix, 'js', 'search.js'), 'utf8');
+    const assets = fs.readFileSync(path.join(root, prefix, 'js', 'assets.js'), 'utf8');
+    assert.match(assets, /const DB_VERSION = 3;/);
+    assert.match(assets, /if \(!db\.objectStoreNames\.contains\(LIBRARY\)\) db\.createObjectStore\(LIBRARY\);/);
+    assert.match(assets, /if \(!db\.objectStoreNames\.contains\(THUMBNAILS\)\) db\.createObjectStore\(THUMBNAILS\);/);
+    assert.match(assets, /if \(!db\.objectStoreNames\.contains\(ONLINE_WALLPAPERS\)\)/);
+    assert.doesNotMatch(html, /type="color"|custom-color-hue|custom-color-hex|custom-color-error/);
+
+    for (const removed of ['js/clock.js', 'js/search.js', 'js/settings.js']) {
+      assert.strictEqual(fs.existsSync(path.join(root, prefix, removed)), false, `${label}/${removed} should be removed`);
+    }
+
+    const search = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'search.js'), 'utf8');
     assert.match(search, /requestId === suggestionRequestId/);
     assert.match(search, /ENGINES\[activeIndex\]\.id === engineId/);
     assert.match(search, /if \(!isCurrentRequest\(\)\) return;/);
@@ -67,43 +120,46 @@ function assertRuntimeWiring() {
     assert.match(search, /hasPermission\(\[suggestionOrigin\(engine\)\]\)/);
     assert.match(search, /onRemoved\?\.addListener\(refreshAvailability\)/);
     assert.match(search, /addEventListener\('compositionend'/);
-    assert.match(search, /document\.documentElement\.dataset\.settingsBtnPosition === 'dropdown'/);
+    assert.match(search, /data-action="settings"|'settings'/);
+    assert.doesNotMatch(search, /settingsBtnPosition/);
+    assert.match(search, /addEventListener\('storage'/);
+    assert.match(search, /suggestionsEl\.addEventListener\('mousedown', \(event\) => \{\s*event\.preventDefault\(\);/);
+    assert.match(search, /search\.toggleEngineCurrent/);
 
     const theme = fs.readFileSync(path.join(root, prefix, 'js', 'theme.js'), 'utf8');
-    assert.match(theme, /const DEFAULT_BACKGROUND_COLOR = '#BFBB98'/);
-    assert.match(theme, /wallpaperAssets\.readStartupLibrary\(\)/);
-    assert.match(theme, /setSettingsButtonPosition\(settings\.settingsBtnPosition\)/);
-    assert.match(theme, /applySolidPalette\(color\)/);
-    const settings = fs.readFileSync(path.join(root, prefix, 'js', 'settings.js'), 'utf8');
-    assert.match(settings, /const DEFAULTS = \{[\s\S]*?bgColor: window\.__theme\.defaultBackgroundColor/);
-    const presetStart = settings.indexOf('  const PRESET_COLORS = [');
-    const presetEnd = settings.indexOf('  let settings = { ...DEFAULTS };', presetStart);
-    assert(presetStart >= 0 && presetEnd > presetStart, `${prefix || 'generic'} preset block was not found`);
-    const presetBlock = settings.slice(presetStart, presetEnd);
-    assert.doesNotMatch(presetBlock, /#F5F5DC/i, 'Beige must not remain in the preset list');
-    assert.deepStrictEqual(
-      [...presetBlock.matchAll(/value:\s*'(#[0-9A-F]{6})'/g)].map((match) => match[1]),
-      expectedPresetColors,
-      `${prefix || 'generic'} preset color order changed unexpectedly`,
-    );
-    if (!prefix) genericPresetBlock = presetBlock;
-    else assert.strictEqual(presetBlock, genericPresetBlock, 'Chrome preset colors drifted from the generic build');
-    assert.match(settings, /wallpaperAssets\.initialize\(/);
-    assert.doesNotMatch(settings, /reconcileWallpaperStorage|serializeSettings/);
-    assert.match(settings, /sourcePath: wallpaperPolicy\.getImportPath/);
-    assert.match(settings, /wallpaperAssets\.getThumbnail\(/);
-    assert.match(settings, /preferences\.write\(field, value\)/);
-    assert.match(settings, /activeColorPalette = window\.__theme\.applySolidPalette\(bgColor\)/);
-    assert.match(theme, /--search-control-hover-surface/);
-    assert.match(theme, /--search-control-focus-ring/);
-    assert.match(theme, /colors\.searchSelectedText/);
-    assert.match(settings, /function normalizeLoadedCustomColor\(\)/);
-    assert.match(settings, /constrainSolidBackground\(settings\.bgColor\)/);
-    assert.match(settings, /if \(normalizeLoadedCustomColor\(\)\) saveSetting\('bgColor'\);/);
-    assert.match(settings, /showToast\(t\(customColorMigrationNotice\)\)/);
-    assert.match(settings, /setCustomColorValidation\(inspection\.violations\)/);
-    assert.match(settings, /\[customColorHue, customColorChroma, customColorLightness\]/);
-    assert.doesNotMatch(settings, /useSuggestedColor|customColorPicker/);
+    assert.match(theme, /const DEFAULT_LIGHT_PALETTE = 'sky-aero'/);
+    assert.match(theme, /const DEFAULT_DARK_PALETTE = 'midnight-aero'/);
+    assert.match(theme, /const DEFAULT_SEARCH_GLASS_STYLE = 'minimal'/);
+    assert.match(theme, /wallpaperAssets\?\.readStartupLibrary\(\)/);
+    assert.match(theme, /setSearchGlassStyle\(/);
+    assert.doesNotMatch(theme, /setThemeAtmosphere|setGlassStyle|setSettingsButtonPosition|defaultRadius|--radius-ui/);
+    assert.match(theme, /syncPalette\(/);
+    assert.match(theme, /addEventListener\('storage'/);
+    assert.doesNotMatch(theme, /applySolidPalette/);
+
+    const wallpaperView = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-view.js'), 'utf8');
+    assert.match(wallpaperView, /isSafeImageDataUrl/);
+    assert.match(wallpaperView, /url\("\$\{rawData\}"\)/);
+    assert.match(wallpaperView, /image:\s*activeWallpaperImage/);
+
+    const gallery = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-gallery.js'), 'utf8');
+    assert.match(gallery, /wallpaperAssets\.getCachedThumbnail\(/);
+    assert.match(gallery, /focusWhenAvailable\(/);
+    assert.match(gallery, /sourcePath: wallpaperPolicy\.getImportPath/);
+
+    const settingsPanel = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'settings-panel.js'), 'utf8');
+    assert.match(settingsPanel, /wallpaperAssets\.initialize\(/);
+    assert.match(settingsPanel, /preferences\.write\(field, value\)/);
+    assert.match(settingsPanel, /savedPreferences\.showGreeting === false/);
+    assert.match(settingsPanel, /setSettingsCategory/);
+    assert.match(settingsPanel, /onboarding-replay-btn/);
+    assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML|clock-open-btn|radiusOptions|applyRadius/);
+
+    const wallpaperBing = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-bing.js'), 'utf8');
+    assert.doesNotMatch(wallpaperBing, /bingEnableBtn|bing-enable-btn/, `${label} wallpaper-bing must not reference removed #bing-enable-btn`);
+
+    const i18nSource = fs.readFileSync(path.join(root, prefix, 'js', 'i18n.js'), 'utf8');
+    assert.match(i18nSource, /\blist\s*\(\s*key\s*\)/, `${label} js/i18n.js must expose list(key)`);
   }
 }
 
@@ -114,15 +170,19 @@ function assertPrivacyDisclosure() {
     const html = fs.readFileSync(path.join(root, prefix, 'newtab.html'), 'utf8');
     const i18n = fs.readFileSync(path.join(root, prefix, 'js', 'i18n.js'), 'utf8');
 
-    assert.match(privacy, /datetime="2026-08-11"/, `${label} privacy date is stale`);
+    assert.match(privacy, /datetime="2026-11-19"/, `${label} privacy date is stale`);
+    assert.match(privacy, /privacy\.section3_2/, `${label} privacy policy omits Bing wallpaper section`);
     assert.match(privacy, /privacy\.section4\.li3/, `${label} privacy policy omits the search permission`);
+    assert.match(privacy, /prefers-color-scheme:\s*dark/, `${label} privacy policy lacks dark mode styling`);
     assert.match(privacy, /搜索联想开关/, `${label} privacy policy omits the local suggestions setting`);
     assert.match(privacy, /IP 地址和浏览器请求头/, `${label} privacy policy omits routine network information`);
     assert.doesNotMatch(privacy, /不收集、不存储、不传输|不存在服务器端数据泄露的风险/);
 
     assert.match(html, /settings\.suggestionsDesc">开启后，输入的关键词会发送到当前选择的搜索引擎/);
+    assert.match(i18n, /'privacy\.section3_2\.title':/);
     assert.match(i18n, /'privacy\.section4\.li3':/);
-    assert.match(i18n, /August 11, 2026/);
+    assert.match(i18n, /November 19, 2026/);
+    assert.match(i18n, /www\.bing\.com/);
     assert.match(i18n, /such as an IP address and browser request headers/);
     assert.doesNotMatch(i18n, /completely offline|no risk of server-side data breaches/);
   }
@@ -133,83 +193,242 @@ function assertPrivacyDisclosure() {
   assert.strictEqual(chromeManifest.permissions?.includes('search'), true);
 }
 
-function runCustomColorMigration(settingsSource, bgColor) {
-  const start = settingsSource.indexOf('  function normalizeLoadedCustomColor() {');
-  const end = settingsSource.indexOf('  function loadSettings() {', start);
-  assert(start >= 0 && end > start, 'Custom-color migration function was not found');
-  const functionSource = settingsSource.slice(start, end);
+function runLegacyMigration(settingsInput) {
+  const source = fs.readFileSync(path.join(root, 'js', 'modules', 'theme-picker.js'), 'utf8')
+    .replace(/^import .*?;\r?\n/gm, '')
+    .replace(/\bexport\s+/g, '');
+  const savedFields = [];
   const sandbox = {
-    DEFAULTS: { bgColor: '#BFBB98' },
-    settings: { bgColor },
-    window: { __willowColor: color },
-    customColorMigrationNotice: '',
-    migrationChanged: null,
+    settings: { ...settingsInput },
+    window: {
+      __willowColor: color,
+      __theme: {
+        defaultLightPalette: 'sky-aero',
+        lightPalettes: color.LIGHT_PRESETS.map((preset) => preset.id),
+      },
+    },
+    document: { documentElement: { getAttribute() { return 'light'; } } },
+    saveField(field) { savedFields.push(field); },
+    notice: null,
   };
   vm.runInNewContext(
-    `${functionSource}\nmigrationChanged = normalizeLoadedCustomColor();`,
+    `${source}\nnotice = migrateLegacyPalette(settings, saveField);`,
     sandbox,
-    { filename: 'custom-color-migration.js' },
+    { filename: 'legacy-palette-migration.js' },
   );
-  return {
-    changed: sandbox.migrationChanged,
-    bgColor: sandbox.settings.bgColor,
-    notice: sandbox.customColorMigrationNotice,
-  };
+  return JSON.parse(JSON.stringify({
+    lightPalette: sandbox.settings.lightPalette,
+    savedFields,
+    notice: sandbox.notice,
+  }));
 }
 
-function assertCustomColorMigration() {
-  const source = fs.readFileSync(path.join(root, 'js', 'settings.js'), 'utf8');
-  assert.deepStrictEqual(runCustomColorMigration(source, '#5577AA'), {
-    changed: false,
-    bgColor: '#5577AA',
+function assertLegacyPaletteMigration() {
+  assert.deepStrictEqual(color.findNearestLightPalette('#CFDCE8'), { id: 'sky-aero', exact: true });
+  assert.deepStrictEqual(color.findNearestLightPalette('#B8E2FB'), { id: 'sky-aero', exact: true });
+  assert.deepStrictEqual(color.findNearestLightPalette('#BFBB98'), { id: 'meadow-breeze', exact: true });
+  assert.deepStrictEqual(color.findNearestLightPalette('#E7E1D3'), { id: 'morning-pearl', exact: true });
+  const blueMatch = color.findNearestLightPalette('#5577AA');
+  assert(blueMatch && color.LIGHT_PRESETS.some((preset) => preset.id === blueMatch.id) && blueMatch.exact === false);
+  const beigeMatch = color.findNearestLightPalette('#F5F5DC');
+  assert(beigeMatch && color.LIGHT_PRESETS.some((preset) => preset.id === beigeMatch.id) && beigeMatch.exact === false);
+  const blackMatch = color.findNearestLightPalette('#000000');
+  assert(color.LIGHT_PRESETS.some((preset) => preset.id === blackMatch.id) && blackMatch.exact === false);
+  for (const invalid of ['not-a-color', 42, null]) {
+    assert.strictEqual(color.findNearestLightPalette(invalid), null);
+  }
+
+  // Already migrated Aero settings should stay untouched.
+  assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'aqua-mint', bgColor: '#5577AA' }), {
+    lightPalette: 'aqua-mint',
+    savedFields: [],
     notice: '',
   });
-  assert.deepStrictEqual(runCustomColorMigration(source, '#000000'), {
-    changed: true,
-    bgColor: '#333333',
-    notice: 'notice.customColorAdjusted',
+
+  // Phase 1 palette ID maps silently to its Aero equivalent.
+  assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'sage', bgColor: '#5577AA' }), {
+    lightPalette: 'meadow-breeze',
+    savedFields: ['lightPalette'],
+    notice: '',
   });
+  assert.deepStrictEqual(runLegacyMigration({ lightPalette: 'warm-oat' }), {
+    lightPalette: 'morning-pearl',
+    savedFields: ['lightPalette'],
+    notice: '',
+  });
+
+  // Exact new, Phase 4.0, & Phase 1 preset HEX values migrate silently.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#CFDCE8' }), {
+    lightPalette: 'sky-aero',
+    savedFields: ['lightPalette'],
+    notice: '',
+  });
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#B8E2FB' }), {
+    lightPalette: 'sky-aero',
+    savedFields: ['lightPalette'],
+    notice: '',
+  });
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#E7E1D3' }), {
+    lightPalette: 'morning-pearl',
+    savedFields: ['lightPalette'],
+    notice: '',
+  });
+
+  // Custom HEX migrates to nearest OKLCH Morandi light palette with one-time notice.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '#5577AA' }), {
+    lightPalette: blueMatch.id,
+    savedFields: ['lightPalette'],
+    notice: { key: 'notice.paletteMigrated', paletteId: blueMatch.id },
+  });
+
+  // Invalid legacy value resets to default sky-aero palette.
   for (const invalid of ['not-a-color', 42, null]) {
-    assert.deepStrictEqual(runCustomColorMigration(source, invalid), {
-      changed: true,
-      bgColor: '#BFBB98',
-      notice: 'notice.customColorReset',
+    assert.deepStrictEqual(runLegacyMigration({ bgColor: invalid }), {
+      lightPalette: 'sky-aero',
+      savedFields: ['lightPalette'],
+      notice: 'notice.paletteReset',
     });
   }
-  assert.deepStrictEqual(runCustomColorMigration(source, ''), {
-    changed: true,
-    bgColor: '#BFBB98',
+
+  // Empty/unset legacy value silently defaults to sky-aero.
+  assert.deepStrictEqual(runLegacyMigration({ bgColor: '' }), {
+    lightPalette: 'sky-aero',
+    savedFields: ['lightPalette'],
     notice: '',
   });
+  assert.deepStrictEqual(runLegacyMigration({}), {
+    lightPalette: 'sky-aero',
+    savedFields: [],
+    notice: '',
+  });
+}
+
+function createMockElement(tagName, { id = '', className = '' } = {}) {
+  const classes = new Set(className ? className.split(/\s+/).filter(Boolean) : []);
+  const el = {
+    tagName: tagName.toUpperCase(),
+    id,
+    className,
+    dataset: {},
+    attributes: {},
+    children: [],
+    listeners: {},
+    hidden: false,
+    dateTime: '',
+    offsetWidth: 0,
+    _text: '',
+    get textContent() {
+      if (this.children.length > 0) {
+        return this.children.filter((c) => !c.hidden).map((c) => c.textContent).join('');
+      }
+      return this._text;
+    },
+    set textContent(value) {
+      this.children = [];
+      this._text = String(value ?? '');
+    },
+    classList: {
+      add(...names) { names.forEach((n) => classes.add(n)); el.className = Array.from(classes).join(' '); },
+      remove(...names) { names.forEach((n) => classes.delete(n)); el.className = Array.from(classes).join(' '); },
+      contains(name) { return classes.has(name); },
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+      if (name === 'class') {
+        classes.clear();
+        String(value).split(/\s+/).filter(Boolean).forEach((n) => classes.add(n));
+        this.className = String(value);
+      }
+    },
+    removeAttribute(name) { delete this.attributes[name]; },
+    getAttribute(name) { return this.attributes[name] ?? null; },
+    addEventListener(type, listener) {
+      if (!this.listeners[type]) this.listeners[type] = [];
+      this.listeners[type].push(listener);
+    },
+    prepend(node) { this.children.unshift(node); node.parentNode = this; },
+    appendChild(node) { this.append(node); return node; },
+    append(...nodes) {
+      nodes.forEach((node) => {
+        if (node.parentNode) node.remove();
+        this.children.push(node);
+        node.parentNode = this;
+      });
+    },
+    remove() {
+      if (!this.parentNode) return;
+      this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+      this.parentNode = null;
+    },
+    querySelector(selector) {
+      if (selector === '#time') {
+        if (this.id === 'time') return this;
+        for (const child of this.children) {
+          const found = child.querySelector(selector);
+          if (found) return found;
+        }
+      }
+      return null;
+    },
+  };
+  return el;
+}
+
+function countByClass(node, className) {
+  let count = String(node.className || '').split(/\s+/).includes(className) ? 1 : 0;
+  for (const child of node.children || []) {
+    count += countByClass(child, className);
+  }
+  return count;
 }
 
 function assertMinuteClock() {
-  const source = fs.readFileSync(path.join(root, 'js', 'clock.js'), 'utf8');
-  assert.doesNotMatch(source, /setInterval\s*\(/);
+  const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  const clockSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  assert.doesNotMatch(clockSource, /setInterval\s*\(/);
 
   const scheduled = [];
   const cleared = [];
   const listeners = {};
-  let now = new Date(2026, 0, 1, 8, 59).getTime();
-  let showGreeting;
+  let now = new Date(2026, 0, 1, 8, 59, 0).getTime();
+  const prefs = {};
+
+  const timeEl = createMockElement('time', { id: 'time', className: 'time-display' });
+  const stageEl = createMockElement('div', { id: 'clock-stage', className: 'clock-stage' });
+  stageEl.append(timeEl);
+  const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
+  sectionEl.append(stageEl);
+  const greetingEl = createMockElement('p', { id: 'greeting', className: 'greeting' });
+  greetingEl.hidden = true;
+
   const elements = {
-    time: { textContent: '', dateTime: '' },
-    greeting: { textContent: '', hidden: true },
+    'clock-section': sectionEl,
+    'clock-stage': stageEl,
+    time: timeEl,
+    greeting: greetingEl,
   };
+  const i18n = { lang: 'zh-CN', t(key) { return key; } };
   const sandbox = {
     Date: class extends Date {
-      constructor() { super(now); }
+      constructor(...args) { super(...(args.length ? args : [now])); }
       static now() { return now; }
     },
     document: {
       hidden: false,
-      getElementById(id) { return elements[id]; },
+      documentElement: { dataset: {}, lang: 'zh-CN' },
+      getElementById(id) { return elements[id] || null; },
+      createElement(tag) { return createMockElement(tag); },
+      createElementNS(_ns, tag) { return createMockElement(tag); },
       addEventListener(type, listener) { listeners[`document:${type}`] = listener; },
     },
     window: {
-      __i18n: { t(key) { return key; } },
+      matchMedia() { return { matches: false }; },
+      __i18n: i18n,
       __willowPreferences: {
-        readEntry() { return { value: showGreeting }; },
+        readEntry(key) { return { value: prefs[key] }; },
         subscribe(listener) { listeners.preferences = listener; },
       },
       addEventListener(type, listener) { listeners[`window:${type}`] = listener; },
@@ -220,11 +439,19 @@ function assertMinuteClock() {
     },
     clearTimeout(timer) { cleared.push(timer); },
   };
-  vm.runInNewContext(source, sandbox, { filename: 'js/clock.js' });
+  const clockApi = vm.runInNewContext(
+    `${renderersSource}\n${clockSource}\nconst __clockApi = initClock(); __clockApi;`,
+    sandbox,
+    { filename: 'js/modules/clock.js' },
+  );
+
+  // Minute alignment, greeting & visibility/BFCache lifecycle
   assert.strictEqual(scheduled.length, 1);
   assert(scheduled[0].delay > 0 && scheduled[0].delay <= 60025);
-  assert.strictEqual(elements.greeting.hidden, false);
-  assert.strictEqual(elements.greeting.textContent, 'greeting.早上好');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, 'greeting.早上好');
+  assert.strictEqual(timeEl.textContent, '08:59');
+  assert.strictEqual(timeEl.dateTime, '08:59');
   assert.strictEqual(typeof listeners['document:visibilitychange'], 'function');
   assert.strictEqual(typeof listeners['window:pagehide'], 'function');
 
@@ -236,29 +463,685 @@ function assertMinuteClock() {
   sandbox.document.hidden = false;
   listeners['document:visibilitychange']();
   assert.strictEqual(scheduled.length, 2);
-  assert.match(elements.time.textContent, /^\d{2}:\d{2}$/);
+  assert.match(timeEl.textContent, /^\d{2}:\d{2}$/);
 
-  showGreeting = false;
+  // Legacy showGreeting=false behaves as hidden subtitle without clockSubtitleMode
+  prefs.showGreeting = false;
   listeners.preferences('showGreeting');
-  assert.strictEqual(elements.greeting.hidden, true);
+  assert.strictEqual(greetingEl.hidden, true);
   now += 60000;
   scheduled.at(-1).callback();
-  assert.strictEqual(elements.time.textContent, '09:00');
-  assert.strictEqual(elements.greeting.hidden, true);
+  assert.strictEqual(timeEl.textContent, '09:00');
+  assert.strictEqual(greetingEl.hidden, true);
 
-  showGreeting = true;
+  prefs.showGreeting = true;
   listeners.preferences('showGreeting');
-  assert.strictEqual(elements.greeting.hidden, false);
-  assert.strictEqual(elements.greeting.textContent, 'greeting.上午好');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, 'greeting.上午好');
 
   const clearsBeforePageHide = cleared.length;
   listeners['window:pagehide']();
   assert.strictEqual(cleared.length, clearsBeforePageHide + 1);
+
+  const scheduledBeforePageShow = scheduled.length;
+  listeners['window:pageshow']({ persisted: false });
+  assert.strictEqual(scheduled.length, scheduledBeforePageShow);
+  listeners['window:pageshow']({ persisted: true });
+  assert.strictEqual(scheduled.length, scheduledBeforePageShow + 1);
+
+  // 12h formatting & seconds scheduling
+  assert.deepStrictEqual(
+    JSON.parse(JSON.stringify(sandbox.formatClockParts(new Date(2026, 0, 1, 0, 5, 0), { clockFormat: '12h', showSeconds: false }))),
+    {
+      hours24: 0,
+      minutes: 5,
+      seconds: 0,
+      hoursStr: '12',
+      minutesStr: '05',
+      secondsStr: '00',
+      period: 'AM',
+      text: '12:05',
+      dateTime: '00:05',
+    },
+  );
+  assert.strictEqual(
+    sandbox.formatClockParts(new Date(2026, 0, 1, 12, 30, 0), { clockFormat: '12h', showSeconds: false }).period,
+    'PM',
+  );
+  const afternoon12h = sandbox.formatClockParts(new Date(2026, 0, 1, 15, 8, 9), { clockFormat: '12h', showSeconds: true });
+  assert.strictEqual(afternoon12h.text, '03:08:09');
+  assert.strictEqual(afternoon12h.period, 'PM');
+  assert.strictEqual(afternoon12h.dateTime, '15:08:09');
+
+  prefs.showSeconds = true;
+  listeners.preferences('showSeconds');
+  assert(scheduled.at(-1).delay > 0 && scheduled.at(-1).delay <= 1015, 'showSeconds=true must schedule 1s ticks');
+  assert.strictEqual(timeEl.dateTime, '09:00:00');
+  prefs.showSeconds = false;
+  listeners.preferences('showSeconds');
+  assert(scheduled.at(-1).delay > 1015 && scheduled.at(-1).delay <= 60025, 'showSeconds=false must restore minute alignment');
+
+  // resolveClockSubtitleMode & all 4 subtitle modes (zh-CN + en)
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({}), 'greeting');
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: false }), 'none');
+  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: false, clockSubtitleMode: 'date' }), 'date');
+
+  prefs.clockSubtitleMode = 'none';
+  listeners.preferences('clockSubtitleMode');
+  assert.strictEqual(greetingEl.hidden, true);
+
+  prefs.clockSubtitleMode = 'date';
+  listeners.preferences('clockSubtitleMode');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, '1月1日 星期四');
+
+  i18n.lang = 'en';
+  clockApi.refreshAndSchedule();
+  assert.strictEqual(greetingEl.textContent, 'Thursday, January 1');
+
+  prefs.clockSubtitleMode = 'custom';
+  prefs.clockSubtitleText = '  Deep Focus  ';
+  listeners.preferences('clockSubtitleMode');
+  assert.strictEqual(greetingEl.hidden, false);
+  assert.strictEqual(greetingEl.textContent, 'Deep Focus');
+
+  prefs.clockSubtitleText = '   ';
+  listeners.preferences('clockSubtitleText');
+  assert.strictEqual(greetingEl.hidden, true);
+
+  // All 6 render styles preserve #time and render expected structure
+  prefs.clockFormat = '12h';
+  for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
+    prefs.showSeconds = false;
+    prefs.clockStyle = style;
+    listeners.preferences('clockStyle');
+    assert.strictEqual(sectionEl.dataset.clockStyle, style);
+    assert.strictEqual(sandbox.document.documentElement.dataset.clockStyle, style);
+    assert(stageEl.querySelector('#time') === timeEl, `${style} must preserve #time inside #clock-stage`);
+  }
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 4);
+  prefs.showSeconds = true;
+  listeners.preferences('showSeconds');
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 6);
 }
 
-assertPolicyBoundaries();
-assertRuntimeWiring();
-assertPrivacyDisclosure();
-assertCustomColorMigration();
-assertMinuteClock();
-console.log('Runtime validation passed.');
+function assertRichGreetings() {
+  const i18nSource = fs.readFileSync(path.join(root, 'js', 'i18n.js'), 'utf8');
+  const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  const clockSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+
+  const storage = new Map();
+  let now = new Date(2026, 10, 18, 3, 15, 0).getTime(); // Wednesday 03:15 (dawn)
+  const prefs = { clockSubtitleMode: 'greeting' };
+  const listeners = {};
+  const scheduled = [];
+
+  const timeEl = createMockElement('time', { id: 'time', className: 'time-display' });
+  const stageEl = createMockElement('div', { id: 'clock-stage', className: 'clock-stage' });
+  stageEl.append(timeEl);
+  const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
+  sectionEl.append(stageEl);
+  const greetingEl = createMockElement('p', { id: 'greeting', className: 'greeting' });
+  greetingEl.hidden = true;
+
+  const elements = {
+    'clock-section': sectionEl,
+    'clock-stage': stageEl,
+    time: timeEl,
+    greeting: greetingEl,
+  };
+  const sandbox = {
+    Math,
+    Intl,
+    navigator: { language: 'zh-CN' },
+    localStorage: {
+      getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+      setItem(k, v) { storage.set(k, String(v)); },
+    },
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    },
+    document: {
+      readyState: 'complete',
+      hidden: false,
+      documentElement: { dataset: {}, lang: 'zh-CN', getAttribute() { return null; } },
+      getElementById(id) { return elements[id] || null; },
+      querySelectorAll() { return []; },
+      createElement(tag) { return createMockElement(tag); },
+      createElementNS(_ns, tag) { return createMockElement(tag); },
+      addEventListener(type, listener) { listeners[`document:${type}`] = listener; },
+    },
+    window: {
+      matchMedia() { return { matches: false }; },
+      __willowPreferences: {
+        readEntry(key) { return { value: prefs[key] }; },
+        subscribe(listener) { listeners.preferences = listener; },
+      },
+      addEventListener(type, listener) { listeners[`window:${type}`] = listener; },
+    },
+    setTimeout(callback, delay) {
+      scheduled.push({ callback, delay });
+      return scheduled.length;
+    },
+    clearTimeout() {},
+  };
+  sandbox.window.window = sandbox.window;
+  sandbox.window.localStorage = sandbox.localStorage;
+  sandbox.window.document = sandbox.document;
+  sandbox.window.navigator = sandbox.navigator;
+
+  vm.runInNewContext(i18nSource, sandbox, { filename: 'js/i18n.js' });
+  vm.runInNewContext(
+    `${renderersSource}\n${clockSource}\nconst __clockApi = initClock(); __clockApi;`,
+    sandbox,
+    { filename: 'js/modules/clock.js' },
+  );
+
+  const i18n = sandbox.window.__i18n;
+  assert.strictEqual(i18n.t('bing.cachingCount', { count: 8, cached: 3 }), '近 8 天壁纸 · 已缓存 3/8');
+  assert.strictEqual(i18n.list('greetings.dawn').includes(greetingEl.textContent), true, 'Dawn slot must render rich greeting');
+  assert.strictEqual(greetingEl.dataset.interactive, 'true');
+  assert.strictEqual(greetingEl.attributes.title, '点击换一句问候语');
+
+  const initialGreeting = greetingEl.textContent;
+  now += 60000;
+  scheduled.at(-1).callback();
+  assert.strictEqual(greetingEl.textContent, initialGreeting, 'Minute tick within same slot must not randomly swap greeting');
+
+  assert.strictEqual(typeof greetingEl.listeners.click?.[0], 'function', 'Greeting element must attach click handler');
+  greetingEl.listeners.click[0]();
+  const rotatedGreeting = greetingEl.textContent;
+  assert.notStrictEqual(rotatedGreeting, initialGreeting, 'Clicking greeting must switch to another message');
+  assert.strictEqual(i18n.list('greetings.dawn').includes(rotatedGreeting), true);
+  assert.strictEqual(storage.get('willowtab-last-greeting'), rotatedGreeting);
+
+  const friSlot = sandbox.getGreetingSlot(new Date(2026, 10, 20, 15, 0, 0));
+  assert.strictEqual(friSlot.bonusKey, 'greetings.fridayBonus');
+  const satSlot = sandbox.getGreetingSlot(new Date(2026, 10, 21, 10, 0, 0));
+  assert.strictEqual(satSlot.bonusKey, 'greetings.weekendBonus');
+
+  prefs.clockSubtitleMode = 'date';
+  listeners.preferences('clockSubtitleMode');
+  assert.strictEqual(greetingEl.dataset.interactive, undefined);
+  assert.strictEqual(greetingEl.attributes.title, undefined);
+}
+
+function assertBingProviderSecurity() {
+  const source = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-providers', 'bing.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  const sandbox = {
+    URL,
+    window: { __willowPreferences: { isChromeStore: false } },
+    compressImage: async () => { throw new Error('unused'); },
+    analyzeWallpaperImage: async () => { throw new Error('unused'); },
+  };
+  vm.runInNewContext(source, sandbox, { filename: 'js/modules/wallpaper-providers/bing.js' });
+
+  assert.strictEqual(sandbox.resolveBingUrl('/th?id=OHR.Test.jpg'), 'https://www.bing.com/th?id=OHR.Test.jpg');
+  assert.strictEqual(sandbox.resolveBingUrl('https://www.bing.com/az/hprichbg/rb/a.jpg'), 'https://www.bing.com/az/hprichbg/rb/a.jpg');
+  for (const unsafe of [
+    '',
+    null,
+    'http://www.bing.com/th?id=a.jpg',
+    'https://evil.example/th?id=a.jpg',
+    '//evil.example/th?id=a.jpg',
+    'javascript:alert(1)',
+    'data:image/png;base64,AAAA',
+  ]) {
+    assert.strictEqual(sandbox.resolveBingUrl(unsafe), '', `Unsafe URL must be rejected: ${unsafe}`);
+  }
+
+  const normalized = sandbox.normalizeBingImageItem({
+    enddate: '20261119',
+    url: '/th?id=OHR.Mountain.jpg',
+    title: 'Mountain Dawn',
+    copyright: 'Mountain Dawn (© Photographer)',
+    copyrightlink: 'https://www.bing.com/search?q=Mountain',
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(normalized)), {
+    id: 'bing:20261119',
+    provider: 'bing',
+    dateKey: '20261119',
+    title: 'Mountain Dawn',
+    copyright: 'Mountain Dawn (© Photographer)',
+    copyrightLink: 'https://www.bing.com/search?q=Mountain',
+    imageUrl: 'https://www.bing.com/th?id=OHR.Mountain.jpg',
+    uhdImageUrl: '',
+  });
+  const withUrlBase = sandbox.normalizeBingImageItem({
+    enddate: '20261120',
+    urlbase: '/th?id=OHR.Peak',
+    copyright: 'Alpine Peak (© Photographer)',
+  });
+  assert.strictEqual(withUrlBase.imageUrl, 'https://www.bing.com/th?id=OHR.Peak_1920x1080.jpg');
+  assert.strictEqual(withUrlBase.uhdImageUrl, 'https://www.bing.com/th?id=OHR.Peak_UHD.jpg');
+  assert.strictEqual(sandbox.normalizeBingImageItem({
+    enddate: '20261120',
+    urlbase: 'https://evil.example/OHR.Peak',
+  }), null);
+  assert.strictEqual(sandbox.normalizeBingImageItem({
+    enddate: '20261119',
+    url: 'https://evil.example/a.jpg',
+  }), null);
+  assert.strictEqual(sandbox.normalizeBingImageItem({
+    enddate: 'bad-date',
+    url: '/th?id=a.jpg',
+  }), null);
+  assert.strictEqual(sandbox.getLocalDateKey(new Date(2026, 10, 19)), '20261119');
+}
+
+function assertOnboardingLogic() {
+  const source = fs.readFileSync(path.join(root, 'js', 'modules', 'onboarding.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+
+  function checkFooterStep(userAgent, isChromeStore) {
+    const sandbox = {
+      navigator: { userAgent },
+      window: { __willowPreferences: { isChromeStore } },
+      localStorage: { getItem() { return null; }, setItem() {} },
+      document: { getElementById() { return null; } },
+    };
+    vm.runInNewContext(source, sandbox, { filename: 'js/modules/onboarding.js' });
+    return sandbox.shouldShowChromeFooterStep();
+  }
+
+  assert.strictEqual(
+    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', false),
+    true,
+    'Chrome desktop must include Chrome footer onboarding step',
+  );
+  assert.strictEqual(
+    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 HeadlessChrome/131.0.0.0 Safari/537.36', false),
+    true,
+    'HeadlessChrome must include Chrome footer onboarding step',
+  );
+  assert.strictEqual(
+    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', false),
+    false,
+    'Edge must skip Chrome footer onboarding step',
+  );
+  assert.strictEqual(
+    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', true),
+    true,
+    'Chrome Web Store build must include Chrome footer onboarding step',
+  );
+}
+
+function assertWallpaperHoverPolarityLock() {
+  const wallpaperColor = require(path.join(root, 'js', 'wallpaper-color.js'));
+  const skyBlue = { r: 56, g: 112, b: 176 };
+  const skyBlueWithWhiteMistHover = { r: 108, g: 148, b: 194 };
+  const pair = wallpaperColor.solveControlPair(
+    { normal: { surfaces: [skyBlue] }, hover: { surfaces: [skyBlueWithWhiteMistHover] } },
+    { normal: { surfaces: [skyBlue] }, hover: { surfaces: [skyBlueWithWhiteMistHover] } },
+    '#f4f8fc',
+    4.5,
+  );
+  assert.strictEqual(pair.diagnostics.normal.selectedPolarity, 'light');
+  assert.strictEqual(
+    pair.diagnostics.hover.selectedPolarity,
+    'light',
+    'Hover over brighter sky-blue glass must lock to normal light polarity and never flip to dark',
+  );
+  assert.strictEqual(pair.engine.hover.color, '#f4f8fc');
+}
+
+async function assertBingLibraryRotation() {
+  const assetsSource = fs.readFileSync(path.join(root, 'js', 'assets.js'), 'utf8');
+  const localStore = new Map();
+  const dbStores = new Map();
+  let dbVersionCreated = false;
+
+  function makeStoreHandle(storeObj) {
+    const req = (value) => {
+      const r = { onsuccess: null, onerror: null, result: value };
+      queueMicrotask(() => r.onsuccess?.());
+      return r;
+    };
+    return {
+      get(key) { return req(storeObj.records.get(key)); },
+      getAll() { return req(Array.from(storeObj.records.values())); },
+      getKey(key) { return req(storeObj.records.has(key) ? key : undefined); },
+      add(val) {
+        const key = storeObj.keyPath ? val[storeObj.keyPath] : val.id;
+        storeObj.records.set(key, structuredClone(val));
+        return req(key);
+      },
+      put(val, explicitKey) {
+        const key = storeObj.keyPath ? val[storeObj.keyPath] : explicitKey;
+        storeObj.records.set(key, structuredClone(val));
+        return req(key);
+      },
+      delete(key) {
+        storeObj.records.delete(key);
+        return req(undefined);
+      },
+    };
+  }
+
+  const mockIndexedDB = {
+    open(_name, _version) {
+      const request = { onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null, result: null };
+      const db = {
+        objectStoreNames: { contains(name) { return dbStores.has(name); } },
+        createObjectStore(name, opts) {
+          if (!dbStores.has(name)) {
+            dbStores.set(name, { keyPath: opts?.keyPath || null, records: new Map() });
+          }
+          return dbStores.get(name);
+        },
+        close() {},
+        transaction(names) {
+          const tx = { oncomplete: null, onabort: null, error: null, _aborted: false };
+          tx.objectStore = (name) => makeStoreHandle(dbStores.get(name));
+          tx.abort = () => {
+            tx._aborted = true;
+            queueMicrotask(() => tx.onabort?.());
+          };
+          setTimeout(() => { if (!tx._aborted) tx.oncomplete?.(); }, 0);
+          return tx;
+        },
+      };
+      request.result = db;
+      queueMicrotask(() => {
+        if (!dbVersionCreated) {
+          dbVersionCreated = true;
+          request.onupgradeneeded?.();
+        }
+        request.onsuccess?.();
+      });
+      return request;
+    },
+  };
+
+  function createSandbox() {
+    const sb = {
+      Date,
+      Math,
+      JSON,
+      crypto: { randomUUID: () => 'uuid-test' },
+      indexedDB: mockIndexedDB,
+      localStorage: {
+        getItem(k) { return localStore.has(k) ? localStore.get(k) : null; },
+        setItem(k, v) { localStore.set(k, String(v)); },
+        removeItem(k) { localStore.delete(k); },
+      },
+      window: {
+        __willowPreferences: {
+          readLegacy() { return {}; },
+          clearMigratedWallpaperData() {},
+        },
+      },
+      setTimeout,
+      clearTimeout,
+      queueMicrotask,
+      Promise,
+    };
+    vm.runInNewContext(assetsSource, sb, { filename: 'js/assets.js' });
+    return sb.window.__wallpaperAssets;
+  }
+
+  let assets = createSandbox();
+  await assets.initialize('旧壁纸');
+  await assets.upsertOnlineWallpapers([
+    {
+      id: 'bing:20261122',
+      provider: 'bing',
+      dateKey: '20261122',
+      title: 'Day 0',
+      copyright: 'Day 0',
+      imageUrl: 'https://www.bing.com/d0.jpg',
+      uhdImageUrl: 'https://www.bing.com/d0_uhd.jpg',
+    },
+    {
+      id: 'bing:20261121',
+      provider: 'bing',
+      dateKey: '20261121',
+      title: 'Day 1',
+      copyright: 'Day 1',
+      imageUrl: 'https://www.bing.com/d1.jpg',
+      uhdImageUrl: 'https://www.bing.com/d1_uhd.jpg',
+    },
+    {
+      id: 'bing:20261120',
+      provider: 'bing',
+      dateKey: '20261120',
+      title: 'Day 2',
+      copyright: 'Day 2',
+      imageUrl: 'https://www.bing.com/d2.jpg',
+      uhdImageUrl: 'https://www.bing.com/d2_uhd.jpg',
+    },
+  ], { activateSource: true, activateDateKey: '20261122' });
+
+  for (const dk of ['20261122', '20261121', '20261120']) {
+    await assets.setOnlineWallpaperAsset(`bing:${dk}`, {
+      data: 'data:image/png;base64,AAAA',
+      thumbnail: 'data:image/png;base64,AAAA',
+      brightness: 0.5,
+      complexity: 0.2,
+    });
+  }
+  await assets.setRotation({ wallpaperRotation: '30m', wallpaperRotationMode: 'sequence' });
+
+  // Inject an expired 20-day orphan record in onlineWallpapers store to verify initialize() prunes it cleanly
+  dbStores.get('onlineWallpapers').records.set('bing:20260101', {
+    id: 'bing:20260101',
+    dateKey: '20260101',
+    fetchedAt: Date.now() - 20 * 24 * 60 * 60 * 1000,
+    data: 'data:image/png;base64,AAAA',
+  });
+
+  // Simulate reopening extension: 0 local wallpapers must preserve Bing rotation config & prune expired orphan cache
+  assets = createSandbox();
+  const reopened = await assets.initialize('旧壁纸');
+  assert.strictEqual(reopened.wallpapers.length, 0);
+  assert.strictEqual(reopened.wallpaperRotation, '30m', 'Zero local wallpapers must preserve enabled Bing rotation across reopen');
+  assert.strictEqual(dbStores.get('onlineWallpapers').records.has('bing:20260101'), false, 'Expired >14d orphan Bing record must be pruned on startup');
+
+  // Rotate sequentially through cached Bing items
+  const seq1 = await assets.rotateIfDue(Date.now() + 31 * 60 * 1000);
+  assert.strictEqual(seq1.changed, true);
+  assert.strictEqual(seq1.state.activeBingDateKey, '20261121');
+
+  const seq2 = await assets.rotateIfDue(Date.now() + 62 * 60 * 1000);
+  assert.strictEqual(seq2.changed, true);
+  assert.strictEqual(seq2.state.activeBingDateKey, '20261120');
+
+  // Switch to random mode and confirm active key advances to another cached candidate
+  await assets.setRotation({ wallpaperRotationMode: 'random' });
+  const randRes = await assets.rotateIfDue(Date.now() + 93 * 60 * 1000);
+  assert.strictEqual(randRes.changed, true);
+  assert.notStrictEqual(randRes.state.activeBingDateKey, '20261120');
+}
+
+async function assertStartupPreviewAndPreload() {
+  const assetsSource = fs.readFileSync(path.join(root, 'js', 'assets.js'), 'utf8');
+  const localStore = new Map();
+  let quotaLimit = 10_000_000;
+  let totalStoredBytes = () => Array.from(localStore.values()).reduce((sum, val) => sum + String(val).length, 0);
+  const recordedCanvasMaxEdges = [];
+  let txReads = 0;
+
+  const wallpaperRecord = { id: 'wall-hd-1', data: 'data:image/webp;base64,FULLDATA', brightness: 0.5, complexity: 0.2 };
+  const mockDb = {
+    objectStoreNames: { contains: () => true },
+    close() {},
+    transaction() {
+      const tx = { oncomplete: null, onabort: null, abort() {} };
+      tx.objectStore = () => ({
+        get(key) {
+          txReads += 1;
+          const req = { onsuccess: null, onerror: null, result: key === 'wall-hd-1' ? wallpaperRecord : null };
+          queueMicrotask(() => req.onsuccess?.());
+          return req;
+        },
+      });
+      setTimeout(() => tx.oncomplete?.(), 0);
+      return tx;
+    },
+  };
+
+  let oversize960 = false;
+  const sandbox = {
+    Date,
+    Math,
+    JSON,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+    indexedDB: {
+      open() {
+        const req = { onupgradeneeded: null, onsuccess: null, onerror: null, result: mockDb };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      },
+    },
+    localStorage: {
+      getItem(k) { return localStore.has(k) ? localStore.get(k) : null; },
+      setItem(k, v) {
+        const prev = localStore.get(k);
+        localStore.set(k, String(v));
+        if (totalStoredBytes() > quotaLimit) {
+          if (prev === undefined) localStore.delete(k);
+          else localStore.set(k, prev);
+          throw new Error('QuotaExceededError');
+        }
+      },
+      removeItem(k) { localStore.delete(k); },
+    },
+    document: {
+      createElement() {
+        return {
+          width: 0,
+          height: 0,
+          getContext() { return { drawImage() {} }; },
+          toDataURL(_mime, quality) {
+            recordedCanvasMaxEdges.push({ w: this.width, h: this.height, quality });
+            if (this.width >= 960) {
+              return `data:image/webp;base64,${(oversize960 ? 'D' : 'B').repeat(oversize960 ? 130000 : 90000)}`;
+            }
+            if (this.width >= 768) return `data:image/webp;base64,${'E'.repeat(75000)}`;
+            return `data:image/webp;base64,${'C'.repeat(35000)}`;
+          },
+        };
+      },
+    },
+    window: {
+      __willowPreferences: { readLegacy() { return {}; }, clearMigratedWallpaperData() {} },
+    },
+  };
+
+  vm.runInNewContext(assetsSource, sandbox, { filename: 'js/assets.js' });
+  const assets = sandbox.window.__wallpaperAssets;
+
+  // 1. Legacy v1 preview remains readable via getStartupPreview(), yet hasCurrentStartupPreview() flags upgrade needed
+  localStore.set('wallpaper-startup-library', JSON.stringify({
+    revision: 1,
+    bgMode: 'wallpaper',
+    activeStartupId: 'wall-hd-1',
+    activeWallpaperId: 'wall-hd-1',
+    wallpapers: [{ id: 'wall-hd-1' }],
+  }));
+  localStore.set('wallpaper-startup-preview', JSON.stringify({ id: 'wall-hd-1', data: 'data:image/webp;base64,OLD192' }));
+  assert.strictEqual(assets.getStartupPreview('wall-hd-1'), 'data:image/webp;base64,OLD192');
+  assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), false, 'Legacy v1 preview must request silent upgrade');
+
+  // 2. Compact rawData (<= 110KB) with natural edge <= 1280px saves directly as v3 isFull & removes legacy key
+  const smallImg = { naturalWidth: 960, naturalHeight: 600 };
+  const compactRaw = `data:image/webp;base64,${'R'.repeat(1200)}`;
+  assets.saveStartupPreview('wall-hd-1', smallImg, compactRaw);
+  assert.strictEqual(localStore.has('wallpaper-startup-preview'), false, 'Legacy v1 key must be removed after v3 upgrade');
+  assert.strictEqual(assets.getStartupPreview('wall-hd-1'), compactRaw);
+  assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
+  assert.strictEqual(JSON.parse(localStore.get('wallpaper-startup-preview-meta')).v, 3);
+  assert.strictEqual(JSON.parse(localStore.get('wallpaper-startup-preview-meta')).isFull, true);
+
+  // 3. Hi-res image (> 1280px) downscales via tiers even if rawData <= 110KB, selecting 960px (90KB)
+  const mockImg = { naturalWidth: 2560, naturalHeight: 1440 };
+  assets.saveStartupPreview('wall-hd-1', mockImg, compactRaw);
+  const downscaledMeta = JSON.parse(localStore.get('wallpaper-startup-preview-meta'));
+  assert.strictEqual(downscaledMeta.v, 3);
+  assert.strictEqual(downscaledMeta.isFull, false);
+  assert.strictEqual(downscaledMeta.maxEdge, 960, 'Hi-res raw (>1280px) must scale to <= 960px for Frame-0 decode speed');
+  assert(assets.getStartupPreview('wall-hd-1').length <= 110000);
+
+  // 4. Oversized 960px encode (> 110k chars) picks first WebP tier fitting under 110k chars (768px, 75KB)
+  oversize960 = true;
+  const hugeRaw = `data:image/webp;base64,${'H'.repeat(220000)}`;
+  assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  const tieredMeta = JSON.parse(localStore.get('wallpaper-startup-preview-meta'));
+  assert.strictEqual(tieredMeta.v, 3);
+  assert.strictEqual(tieredMeta.isFull, false);
+  assert.strictEqual(tieredMeta.maxEdge, 768, 'Must skip 960px (130KB > 110KB) and select 768px (75KB)');
+  assert(assets.getStartupPreview('wall-hd-1').length <= 110000, 'Startup preview data URL must remain <= 110k chars');
+  assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
+
+  // 5. Exhaustive quota failure leaves storage clean instead of throwing
+  quotaLimit = 100;
+  assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  assert.strictEqual(assets.getStartupPreview('wall-hd-1'), '');
+
+  // 6. Startup appearance snapshot save/read/clear lifecycle
+  quotaLimit = 10_000_000;
+  const appKey = assets.getStartupAppearanceKey({
+    id: 'wall-hd-1',
+    overlayStrength: 25,
+    readability: true,
+    surfaceMode: 'light',
+  });
+  assert.strictEqual(appKey, 'wall-hd-1|25|1|light');
+  assets.saveStartupAppearance(appKey, {
+    surface: 'light',
+    readable: true,
+    timeTone: 'light',
+    searchTone: 'light',
+    bgColor: '#485a6c',
+    vars: { '--wallpaper-search-backdrop-brightness': '0.780', '--wallpaper-input-bg': 'rgba(248,252,255,0.200)' },
+  });
+  const loadedApp = assets.getStartupAppearance(appKey);
+  assert.strictEqual(loadedApp.bgColor, '#485a6c');
+  assert.strictEqual(loadedApp.vars['--wallpaper-search-backdrop-brightness'], '0.780');
+  assert.strictEqual(assets.getStartupAppearance('other-key'), null);
+  assets.clearStartupAppearance();
+  assert.strictEqual(assets.getStartupAppearance(appKey), null);
+
+  // 5. preload(id) reuses single IDB read inside get(id)
+  await assets.preload('wall-hd-1');
+  const readsBeforeGet = txReads;
+  const fetched = await assets.get('wall-hd-1');
+  assert.strictEqual(fetched.id, 'wall-hd-1');
+  assert.strictEqual(txReads, readsBeforeGet, 'get(id) must reuse preloaded record without duplicate IDB transaction');
+
+  // 6. Calling get(id) with unknown preloaded id returns null cleanly on preload then falls back to readRecord
+  await assets.preload('missing-id');
+  const missingRes = await assets.get('missing-id');
+  assert.strictEqual(missingRes, null);
+  assert.strictEqual(txReads, readsBeforeGet + 2);
+}
+
+async function main() {
+  assertPolicyBoundaries();
+  assertRuntimeWiring();
+  assertPrivacyDisclosure();
+  assertLegacyPaletteMigration();
+  assertMinuteClock();
+  assertRichGreetings();
+  assertBingProviderSecurity();
+  await assertBingLibraryRotation();
+  await assertStartupPreviewAndPreload();
+  assertOnboardingLogic();
+  assertWallpaperHoverPolarityLock();
+  console.log('Runtime validation passed.');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

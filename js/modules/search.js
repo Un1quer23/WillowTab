@@ -1,6 +1,8 @@
-(() => {
+export function initSearch({ openSettings } = {}) {
   const preferences = window.__willowPreferences;
   const { isChromeStore } = preferences;
+  const t = (key, vars) => (window.__i18n ? window.__i18n.t(key, vars) : key);
+
   const ENGINES = [
     {
       id: 'google',
@@ -15,7 +17,7 @@
     },
     {
       id: 'baidu',
-      get name() { return (window.__i18n && window.__i18n.t('engine.baidu')) || '百度'; },
+      get name() { return t('engine.baidu') === 'engine.baidu' ? '百度' : t('engine.baidu'); },
       url: 'https://www.baidu.com/s?wd=',
       suggestUrl: 'https://www.baidu.com/sugrec?prod=pc&wd=',
       iconClass: 'engine-icon-baidu',
@@ -51,14 +53,16 @@
     },
   ];
 
-  if (isChromeStore) ENGINES.unshift({
+  if (isChromeStore) {
+    ENGINES.unshift({
       id: 'default',
-      get name() { return (window.__i18n && window.__i18n.t('engine.default')) || '浏览器默认'; },
+      get name() { return t('engine.default') === 'engine.default' ? '浏览器默认' : t('engine.default'); },
       url: '',
       suggestUrl: '',
       iconClass: 'engine-icon-default',
       logo: '<svg viewBox="1 1 22 22" fill="none"><g transform="translate(3.05 3.05) scale(0.746)" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></g></svg>',
     });
+  }
 
   const STORAGE_KEY = 'search-engine';
   const permissionApi = isChromeStore ? globalThis.chrome?.permissions : null;
@@ -71,6 +75,7 @@
   const form = document.getElementById('search-form');
   const input = document.getElementById('search-input');
   const motto = document.getElementById('search-motto');
+  const stage = document.getElementById('newtab-stage');
   const wrapper = document.querySelector('.search-input-wrapper');
 
   let activeIndex = 0;
@@ -79,6 +84,7 @@
   let abortController = null;
   let suggestionRequestId = 0;
   let debounceTimer = null;
+  let dropdownFocusTimer = null;
   let composing = false;
   let displayedSuggestions = null;
   let suggestionsEnabled = false;
@@ -86,11 +92,18 @@
   let permissionRequestPending = false;
   let closingSuggestions = false;
 
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved) {
-    const idx = ENGINES.findIndex((e) => e.id === saved);
-    if (idx !== -1) activeIndex = idx;
+  function readSavedEngineIndex() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const idx = ENGINES.findIndex((e) => e.id === saved);
+        if (idx !== -1) return idx;
+      }
+    } catch (_) {}
+    return 0;
   }
+
+  activeIndex = readSavedEngineIndex();
 
   function renderEngineDropdown() {
     const items = ENGINES.map((engine, i) => `
@@ -101,14 +114,17 @@
       </li>
     `).join('');
 
-    const suffix = document.documentElement.dataset.settingsBtnPosition === 'dropdown' ? `
+    const settingsLabel = t('search.settings') === 'search.settings' ? '设置' : t('search.settings');
+    const gearIcon = '<svg class="engine-dropdown-icon" aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+    const suffix = `
       <li class="engine-dropdown-separator" role="separator"></li>
       <li role="none">
         <button type="button" class="engine-dropdown-item engine-dropdown-settings" data-action="settings" role="menuitem" tabindex="-1">
-          <span class="engine-dropdown-name">${(window.__i18n && window.__i18n.t('search.settings')) || '设置'}</span>
+          ${gearIcon}
+          <span class="engine-dropdown-name">${settingsLabel}</span>
         </button>
       </li>
-    ` : '';
+    `;
 
     engineDropdown.innerHTML = items + suffix;
   }
@@ -129,17 +145,22 @@
 
   function openEngineDropdown(source = 'pointer', focusIndex = activeIndex) {
     cancelSuggestions();
+    clearTimeout(dropdownFocusTimer);
+    dropdownFocusTimer = null;
     selectedMenuIndex = focusIndex;
     renderEngineDropdown();
     engineDropdown.dataset.openSource = source;
     engineDropdown.classList.add('visible');
     toggle.setAttribute('aria-expanded', 'true');
-    setTimeout(() => {
+    dropdownFocusTimer = setTimeout(() => {
+      dropdownFocusTimer = null;
       if (engineDropdown.classList.contains('visible')) focusEngineMenuItem(selectedMenuIndex);
     }, source === 'keyboard' ? 0 : 50);
   }
 
   function closeEngineDropdown() {
+    clearTimeout(dropdownFocusTimer);
+    dropdownFocusTimer = null;
     engineDropdown.classList.remove('visible');
     toggle.setAttribute('aria-expanded', 'false');
     getEngineMenuItems().forEach((item) => { item.tabIndex = -1; });
@@ -147,6 +168,10 @@
 
   function updateToggleIcon() {
     const engine = ENGINES[activeIndex];
+    if (!engine) return;
+    const label = t('search.toggleEngineCurrent', { name: engine.name });
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('title', label);
     if (!engine.logo) return;
     toggle.innerHTML = `<span class="search-control-visual" aria-hidden="true">${engine.logo}</span>`;
     const svg = toggle.querySelector('svg');
@@ -158,7 +183,9 @@
   function selectEngine(index) {
     cancelSuggestions();
     activeIndex = index;
-    localStorage.setItem(STORAGE_KEY, ENGINES[index].id);
+    try {
+      localStorage.setItem(STORAGE_KEY, ENGINES[index].id);
+    } catch (_) {}
     updateToggleIcon();
     closeEngineDropdown();
     input.focus();
@@ -167,23 +194,38 @@
 
   function closeSuggestions() {
     suggestionsEl.hidden = true;
+    suggestionsEl.scrollTop = 0;
     suggestionsEl.innerHTML = '';
     displayedSuggestions = null;
     selectedSuggestIndex = -1;
     wrapper.classList.remove('has-suggestions');
+    wrapper.style.removeProperty('--suggestions-max-height');
     wrapper.style.removeProperty('--suggestions-height');
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
   }
 
+  function syncSuggestionBounds() {
+    if (suggestionsEl.hidden) return;
+    const wrapperRect = wrapper.getBoundingClientRect();
+    const stageRect = stage ? stage.getBoundingClientRect() : null;
+    const scale = stage && stage.clientHeight > 0 && stageRect && stageRect.height > 0
+      ? stageRect.height / stage.clientHeight
+      : 1;
+    const bottomEdge = stageRect ? Math.min(stageRect.bottom, window.innerHeight) : window.innerHeight;
+    const available = Math.floor((bottomEdge - wrapperRect.bottom) / scale - 16);
+    wrapper.style.setProperty('--suggestions-max-height', `${Math.max(44, available)}px`);
+  }
+
   function syncSuggestionHeight() {
     if (suggestionsEl.hidden) return;
-    wrapper.style.setProperty('--suggestions-height', `${suggestionsEl.getBoundingClientRect().height}px`);
+    wrapper.style.setProperty('--suggestions-height', `${suggestionsEl.offsetHeight}px`);
   }
 
   function showSuggestions() {
     suggestionsEl.hidden = false;
     wrapper.classList.add('has-suggestions');
+    syncSuggestionBounds();
     syncSuggestionHeight();
     input.setAttribute('aria-expanded', 'true');
   }
@@ -199,6 +241,12 @@
     window.location.href = ENGINES[activeIndex].url + encodeURIComponent(q);
   }
 
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
   function renderSuggestions(suggestions, query, engine) {
     selectedSuggestIndex = -1;
     if (!suggestions || suggestions.length === 0) {
@@ -207,20 +255,15 @@
     }
     suggestionsEl.innerHTML = suggestions.map((text, i) => `
       <li id="suggestion-${i}" class="suggest-item ${i === selectedSuggestIndex ? 'active' : ''}" data-index="${i}" role="option" aria-selected="${i === selectedSuggestIndex}">
-        <svg class="suggest-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <svg class="suggest-icon" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
         </svg>
         <span class="suggest-text">${escapeHtml(text)}</span>
       </li>
     `).join('');
+    suggestionsEl.scrollTop = 0;
     displayedSuggestions = { query, engineId: engine.id };
     showSuggestions();
-  }
-
-  function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
   }
 
   function suggestionOrigin(engine) {
@@ -335,8 +378,33 @@
     }
   }
 
+  function readMottoConfig() {
+    let mode = 'default';
+    let text = '';
+    try {
+      const modeEntry = preferences.readEntry('searchMottoMode').value;
+      if (modeEntry === 'default' || modeEntry === 'custom' || modeEntry === 'none') {
+        mode = modeEntry;
+      }
+      text = String(preferences.readEntry('searchMottoText').value ?? '').trim().slice(0, 60);
+    } catch (_) {
+      mode = 'default';
+      text = '';
+    }
+    return { mode, text };
+  }
+
   function syncMottoVisibility() {
-    if (motto) motto.hidden = input.value.length > 0;
+    if (!motto) return;
+    const { mode, text } = readMottoConfig();
+    let display = '';
+    if (mode === 'custom') {
+      display = text;
+    } else if (mode === 'default') {
+      display = t('search.motto');
+    }
+    motto.textContent = display;
+    motto.hidden = !display || input.value.length > 0;
   }
 
   function onInput(event) {
@@ -371,7 +439,8 @@
     if (settingsItem) {
       closeEngineDropdown();
       toggle.focus();
-      if (window.__settingsPanel) window.__settingsPanel.open(toggle);
+      if (typeof openSettings === 'function') openSettings(toggle);
+      else window.__settingsPanel?.open(toggle);
       return;
     }
     const item = e.target.closest('.engine-dropdown-item');
@@ -400,6 +469,7 @@
       document.activeElement.click();
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       closeEngineDropdown();
       toggle.focus();
     } else if (e.key === 'Tab') {
@@ -408,7 +478,7 @@
   });
 
   suggestionsEl.addEventListener('mousedown', (event) => {
-    if (event.target.closest('.suggest-item')) event.preventDefault();
+    event.preventDefault();
   });
 
   suggestionsEl.addEventListener('click', (e) => {
@@ -439,15 +509,49 @@
     onInput();
   });
   window.addEventListener('blur', cancelSuggestions);
-  window.addEventListener('pagehide', cancelSuggestions);
+  window.addEventListener('pagehide', () => {
+    clearTimeout(dropdownFocusTimer);
+    dropdownFocusTimer = null;
+    cancelSuggestions();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) cancelSuggestions();
   });
 
+  function updateSuggestHighlight(items) {
+    items.forEach((item, i) => {
+      const selected = i === selectedSuggestIndex;
+      item.classList.toggle('active', selected);
+      item.setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
+    if (selectedSuggestIndex >= 0 && items[selectedSuggestIndex]) {
+      const selected = items[selectedSuggestIndex];
+      input.setAttribute('aria-activedescendant', selected.id);
+      if (selectedSuggestIndex === 0) {
+        if (suggestionsEl.scrollTop > 0) suggestionsEl.scrollTop = 0;
+      } else if (selectedSuggestIndex === items.length - 1) {
+        const maxScroll = Math.max(0, suggestionsEl.scrollHeight - suggestionsEl.clientHeight);
+        if (suggestionsEl.scrollTop < maxScroll) suggestionsEl.scrollTop = maxScroll;
+      } else {
+        const itemTop = selected.offsetTop;
+        const itemBottom = itemTop + selected.offsetHeight;
+        if (itemTop < suggestionsEl.scrollTop) suggestionsEl.scrollTop = itemTop;
+        else if (itemBottom > suggestionsEl.scrollTop + suggestionsEl.clientHeight) {
+          suggestionsEl.scrollTop = itemBottom - suggestionsEl.clientHeight;
+        }
+      }
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
+  }
+
   input.addEventListener('keydown', (event) => {
     if (composing || event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
-      if (!suggestionsEl.hidden) event.preventDefault();
+      if (!suggestionsEl.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       cancelSuggestions();
       return;
     }
@@ -467,24 +571,6 @@
     }
   });
 
-  function updateSuggestHighlight(items) {
-    items.forEach((item, i) => {
-      const selected = i === selectedSuggestIndex;
-      item.classList.toggle('active', selected);
-      item.setAttribute('aria-selected', selected ? 'true' : 'false');
-    });
-    if (selectedSuggestIndex >= 0 && items[selectedSuggestIndex]) {
-      const selected = items[selectedSuggestIndex];
-      input.setAttribute('aria-activedescendant', selected.id);
-      const item = selected.getBoundingClientRect();
-      const viewport = suggestionsEl.getBoundingClientRect();
-      if (item.top < viewport.top) suggestionsEl.scrollTop += item.top - viewport.top;
-      else if (item.bottom > viewport.bottom) suggestionsEl.scrollTop += item.bottom - viewport.bottom;
-    } else {
-      input.removeAttribute('aria-activedescendant');
-    }
-  }
-
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!composing) doSearch(input.value);
@@ -492,17 +578,52 @@
 
   preferences.subscribe((field) => {
     if (field === 'enableSuggestions' || field === null) refreshAvailability();
+    if (field === 'searchMottoMode' || field === 'searchMottoText' || field === null) {
+      syncMottoVisibility();
+    }
   });
+
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea !== localStorage) return;
+    if (event.key === STORAGE_KEY || event.key === null) {
+      const nextIndex = readSavedEngineIndex();
+      if (nextIndex !== activeIndex) {
+        activeIndex = nextIndex;
+        updateToggleIcon();
+        renderEngineDropdown();
+        refreshAvailability();
+      }
+    }
+  });
+
   permissionApi?.onAdded?.addListener(refreshAvailability);
   permissionApi?.onRemoved?.addListener(refreshAvailability);
-  window.__willowSearch = {
+
+  const api = {
     get suggestionsEnabled() { return suggestionsEnabled; },
     toggleSuggestions,
     subscribe(listener) { availabilityListeners.add(listener); },
+    renderEngineDropdown,
+    hasOpenPopup() {
+      return engineDropdown.classList.contains('visible') || !suggestionsEl.hidden;
+    },
+    closePopups() {
+      closeEngineDropdown();
+      cancelSuggestions();
+    },
   };
+  window.__willowSearch = api;
+
+  window.addEventListener('resize', () => {
+    if (!suggestionsEl.hidden) {
+      syncSuggestionBounds();
+      syncSuggestionHeight();
+    }
+  });
   new ResizeObserver(syncSuggestionHeight).observe(suggestionsEl, { box: 'border-box' });
   renderEngineDropdown();
   updateToggleIcon();
   syncMottoVisibility();
   refreshAvailability();
-})();
+  return api;
+}

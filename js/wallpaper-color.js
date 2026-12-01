@@ -1,8 +1,8 @@
 (() => {
   const ANALYSIS_CACHE_LIMIT = 32;
-  const SOLVER_VERSION = 'paired-6-shared-warm-controls-no-scrim-time-6-warm-no-scrim-v9';
-  const CONTROL_DARK_ENDPOINT = '#272016';
-  const CONTROL_LIGHT_ENDPOINT = '#f3eddf';
+  const SOLVER_VERSION = 'paired-4.5-polarity-locked-minimal-v12';
+  const CONTROL_DARK_ENDPOINT = '#132336';
+  const CONTROL_LIGHT_ENDPOINT = '#f4f8fc';
   const analysisCache = new Map();
 
   function colorApi() {
@@ -64,12 +64,19 @@
     });
   }
 
+  let supportsFilterCache = null;
+
   function canvasSupportsFilter() {
+    if (supportsFilterCache !== null) return supportsFilterCache;
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
-    if (!context || !('filter' in context)) return false;
+    if (!context || !('filter' in context)) {
+      supportsFilterCache = false;
+      return false;
+    }
     context.filter = 'blur(1px)';
-    return context.filter === 'blur(1px)';
+    supportsFilterCache = context.filter === 'blur(1px)';
+    return supportsFilterCache;
   }
 
   function boxBlurAxis(source, width, height, radius, horizontal) {
@@ -204,9 +211,7 @@
   }
 
   function surfaceLimits(imageData, mask, surfaceOverlays, lowChannelAdjustment = 0) {
-    let low = null;
-    let high = null;
-    let coveredPixels = 0;
+    const samples = [];
     const api = colorApi();
     for (let index = 0; index < imageData.data.length; index += 4) {
       if (mask && mask[index + 3] < 8) continue;
@@ -218,14 +223,22 @@
       surfaceOverlays.forEach((surfaceOverlay) => {
         color = composite(color, surfaceOverlay);
       });
-      const luminance = api.relativeLuminance(color);
-      if (!low || luminance < low.luminance) low = { color, luminance };
-      if (!high || luminance > high.luminance) high = { color, luminance };
-      coveredPixels += 1;
+      samples.push({ color, luminance: api.relativeLuminance(color) });
     }
     const fallback = { color: { r: 127, g: 127, b: 127 }, luminance: 0.212 };
-    const lowLimit = low || fallback;
-    const highLimit = high || fallback;
+    let lowLimit = fallback;
+    let highLimit = fallback;
+    let medianLimit = fallback;
+    if (samples.length) {
+      samples.sort((a, b) => a.luminance - b.luminance);
+      const last = samples.length - 1;
+      const lowIdx = samples.length >= 16 ? Math.floor(last * 0.1) : 0;
+      const highIdx = samples.length >= 16 ? Math.ceil(last * 0.9) : last;
+      const midIdx = Math.floor(last * 0.5);
+      lowLimit = samples[lowIdx];
+      highLimit = samples[highIdx];
+      medianLimit = samples[midIdx];
+    }
     const adjustedLow = lowChannelAdjustment
       ? {
         r: clamp(lowLimit.color.r - lowChannelAdjustment, 0, 255),
@@ -236,15 +249,51 @@
     return {
       surfaces: [adjustedLow, highLimit.color],
       minLuminance: colorApi().relativeLuminance(adjustedLow),
-      maxLuminance: (high || fallback).luminance,
-      coveredPixels,
+      maxLuminance: highLimit.luminance,
+      medianLuminance: medianLimit.luminance,
+      coveredPixels: samples.length,
       rawMinLuminance: lowLimit.luminance,
+    };
+  }
+
+  function getStageRect(element) {
+    if (!element?.getBoundingClientRect) return null;
+    const rect = element.getBoundingClientRect();
+    const stage = element.closest?.('#newtab-stage');
+    if (!stage) return rect;
+    const stageRect = stage.getBoundingClientRect();
+    const baseWidth = stage.offsetWidth || stageRect.width;
+    const baseHeight = stage.offsetHeight || stageRect.height;
+    if (!stageRect.width || !stageRect.height || !baseWidth || !baseHeight) return rect;
+    const scaleX = baseWidth / stageRect.width;
+    const scaleY = baseHeight / stageRect.height;
+    if (
+      Math.abs(scaleX - 1) <= 1e-4
+      && Math.abs(scaleY - 1) <= 1e-4
+      && Math.abs(stageRect.left) <= 0.5
+      && Math.abs(stageRect.top) <= 0.5
+    ) {
+      return rect;
+    }
+    const left = (rect.left - stageRect.left) * scaleX;
+    const top = (rect.top - stageRect.top) * scaleY;
+    const width = rect.width * scaleX;
+    const height = rect.height * scaleY;
+    return {
+      x: left,
+      y: top,
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
     };
   }
 
   function cacheKey(context) {
     const controls = Object.entries(context.controls || {}).map(([name, control]) => {
-      const visualRect = control.visual.getBoundingClientRect();
+      const visualRect = getStageRect(control.visual);
       return [name, visualRect.left, visualRect.top, visualRect.width, visualRect.height, control.svg?.outerHTML || ''];
     });
     return JSON.stringify([
@@ -259,6 +308,7 @@
       context.inputColor,
       context.hoverColor,
       context.blurRadius,
+      context.backdropBrightness ?? 1,
       context.targetContrast,
       context.solverVersion || SOLVER_VERSION,
       controls,
@@ -266,10 +316,13 @@
   }
 
   async function analyzeControlSurface(context) {
-    if (typeof document === 'undefined' || !context?.wallpaperUrl) return null;
+    if (typeof document === 'undefined' || (!context?.wallpaperUrl && !context?.image)) return null;
     const key = cacheKey(context);
     if (analysisCache.has(key)) return analysisCache.get(key);
-    const image = await loadImage(context.wallpaperUrl);
+    const image = context.image?.complete && context.image.naturalWidth > 0 && context.image.naturalHeight > 0
+      ? context.image
+      : await loadImage(context.wallpaperUrl);
+    if (!image || !image.naturalWidth || !image.naturalHeight) return null;
     const dpr = clamp(context.viewport?.dpr || window.devicePixelRatio || 1, 1, 4);
     const viewport = {
       width: context.viewport?.width || window.innerWidth,
@@ -287,8 +340,8 @@
     let usedBlurFallback = false;
 
     for (const [name, control] of Object.entries(context.controls || {})) {
-      const visualRect = control.visual.getBoundingClientRect();
-      const svgRect = control.svg?.getBoundingClientRect();
+      const visualRect = getStageRect(control.visual);
+      const svgRect = getStageRect(control.svg);
       if (!svgRect || !visualRect.width || !visualRect.height) continue;
       const expanded = {
         left: visualRect.left - halo,
@@ -331,6 +384,15 @@
         height,
       );
       const pixels = cropContext.getImageData(0, 0, width, height);
+      const backdropBrightness = Number.isFinite(context.backdropBrightness) ? context.backdropBrightness : 1;
+      if (backdropBrightness !== 1) {
+        const data = pixels.data;
+        for (let index = 0; index < data.length; index += 4) {
+          data[index] = clamp(Math.round(data[index] * backdropBrightness), 0, 255);
+          data[index + 1] = clamp(Math.round(data[index + 1] * backdropBrightness), 0, 255);
+          data[index + 2] = clamp(Math.round(data[index + 2] * backdropBrightness), 0, 255);
+        }
+      }
       const mask = await svgMask(control.svg, visualRect, svgRect, width, height, dpr);
       results[name] = {
         normal: surfaceLimits(
@@ -358,7 +420,7 @@
         dpr,
         halo,
         usedBlurFallback,
-        hoverLowChannelAdjustment: 2,
+        hoverLowChannelAdjustment: 1,
       },
     };
     api.lastAnalysis = analysis;
@@ -383,9 +445,9 @@
   }
 
   async function analyzeTextSurface(context) {
-    if (typeof document === 'undefined' || !context?.wallpaperUrl || !context?.element) return null;
-    const rect = context.element.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
+    if (typeof document === 'undefined' || (!context?.wallpaperUrl && !context?.image) || !context?.element) return null;
+    const rect = getStageRect(context.element);
+    if (!rect || !rect.width || !rect.height) return null;
     const dpr = clamp(context.viewport?.dpr || window.devicePixelRatio || 1, 1, 4);
     const viewport = {
       width: context.viewport?.width || window.innerWidth,
@@ -396,7 +458,10 @@
     const key = textCacheKey(normalizedContext, rect);
     if (analysisCache.has(key)) return analysisCache.get(key);
 
-    const image = await loadImage(context.wallpaperUrl);
+    const image = context.image?.complete && context.image.naturalWidth > 0 && context.image.naturalHeight > 0
+      ? context.image
+      : await loadImage(context.wallpaperUrl);
+    if (!image || !image.naturalWidth || !image.naturalHeight) return null;
     const scale = Math.max(viewport.width / image.naturalWidth, viewport.height / image.naturalHeight);
     const drawnWidth = image.naturalWidth * scale;
     const drawnHeight = image.naturalHeight * scale;
@@ -436,51 +501,39 @@
     return colorApi().minimumContrast(candidate, surfaces);
   }
 
-  function tightenToTarget(candidate, surfaces, target) {
+  function solveState(state, desiredColor, target, preferredPolarity = null) {
     const api = colorApi();
-    let resolved = api.parseHex(candidate);
-    let ratio = minimumContrast(resolved, surfaces);
-    if (ratio <= target + 0.1) return { color: api.toHex(resolved), ratio };
-    let limiting = surfaces[0];
-    surfaces.forEach((surface) => {
-      if (api.contrast(resolved, surface) < api.contrast(resolved, limiting)) limiting = surface;
-    });
-    let low = 0;
-    let high = 1;
-    for (let iteration = 0; iteration < 24; iteration += 1) {
-      const middle = (low + high) / 2;
-      const mixed = api.mix(resolved, limiting, middle);
-      if (minimumContrast(mixed, surfaces) >= target) low = middle;
-      else high = middle;
-    }
-    let hex = api.toHex(api.mix(resolved, limiting, low));
-    ratio = minimumContrast(api.parseHex(hex), surfaces);
-    if (ratio < target) {
-      for (let step = 1; step <= 255; step += 1) {
-        const amount = Math.max(0, low - step / 65535);
-        hex = api.toHex(api.mix(resolved, limiting, amount));
-        ratio = minimumContrast(api.parseHex(hex), surfaces);
-        if (ratio >= target) break;
-      }
-    }
-    return { color: hex, ratio };
-  }
-
-  function solveState(state, desiredColor, target) {
-    const api = colorApi();
-    const desired = api.parseHex(desiredColor) || api.parseHex('#9f5300');
+    const desired = api.parseHex(desiredColor) || api.parseHex('#1b5d99');
     const darkEndpoint = api.parseHex(CONTROL_DARK_ENDPOINT);
     const lightEndpoint = api.parseHex(CONTROL_LIGHT_ENDPOINT);
     const surfaces = state.surfaces;
-    const endpoints = [darkEndpoint, lightEndpoint].map((endpoint) => ({
-      endpoint,
-      ratio: minimumContrast(endpoint, surfaces),
-    })).sort((a, b) => b.ratio - a.ratio);
-    const endpoint = endpoints[0].endpoint;
+    let endpoint;
+    if (preferredPolarity === 'light') {
+      endpoint = lightEndpoint;
+    } else if (preferredPolarity === 'dark') {
+      endpoint = darkEndpoint;
+    } else {
+      const darkRatio = minimumContrast(darkEndpoint, surfaces);
+      const lightRatio = minimumContrast(lightEndpoint, surfaces);
+      if (
+        Number.isFinite(state.medianLuminance)
+        && darkRatio < target
+        && lightRatio < target
+      ) {
+        endpoint = state.medianLuminance < 0.42 ? lightEndpoint : darkEndpoint;
+      } else {
+        endpoint = darkRatio >= lightRatio ? darkEndpoint : lightEndpoint;
+      }
+    }
     const readable = api.readableColor(surfaces, desired, endpoint, target);
-    const resolved = readable.ratio >= target
-      ? tightenToTarget(readable.hex, surfaces, target)
-      : { color: api.toHex(endpoint), ratio: endpoints[0].ratio };
+    const endpointHex = api.toHex(endpoint);
+    const endpointRatio = minimumContrast(endpoint, surfaces);
+    let resolved = readable.ratio >= target
+      ? { color: readable.hex, ratio: readable.ratio }
+      : { color: endpointHex, ratio: endpointRatio };
+    if (preferredPolarity && controlPolarity(resolved.color) !== preferredPolarity) {
+      resolved = { color: endpointHex, ratio: endpointRatio };
+    }
     const meetsTarget = resolved.ratio >= target;
     return {
       color: resolved.color,
@@ -512,7 +565,7 @@
 
   function oklchDistance(first, second) {
     const api = colorApi();
-    const fallback = api.parseHex('#9f5300');
+    const fallback = api.parseHex('#1b5d99');
     const resolve = (value) => (typeof value === 'string' ? api.parseHex(value) : value) || fallback;
     const a = api.rgbToOklch(resolve(first));
     const b = api.rgbToOklch(resolve(second));
@@ -544,9 +597,9 @@
     };
   }
 
-  function solvePairedState(engineState, submitState, desiredColor, target) {
-    const engineCandidate = solveState(engineState, desiredColor, target);
-    const submitCandidate = solveState(submitState, desiredColor, target);
+  function solvePairedState(engineState, submitState, desiredColor, target, preferredPolarity = null) {
+    const engineCandidate = solveState(engineState, desiredColor, target, preferredPolarity);
+    const submitCandidate = solveState(submitState, desiredColor, target, preferredPolarity);
     const candidates = engineCandidate.color === submitCandidate.color
       ? [{ source: 'identical', color: engineCandidate.color }]
       : [
@@ -616,6 +669,7 @@
       submitAnalysis.hover,
       desiredColor,
       target,
+      normal.diagnostics.selectedPolarity,
     );
     return {
       engine: { normal: normal.engine, hover: hover.engine },
@@ -640,32 +694,37 @@
   function solveTextStyle(analysis, desiredColor, target = 6.0) {
     if (!analysis?.surfaces?.length) return null;
     const color = colorApi();
-    const black = color.parseHex('#000000');
-    const white = color.parseHex('#ffffff');
-    const endpoint = [black, white].sort((first, second) => (
-      minimumContrast(second, analysis.surfaces) - minimumContrast(first, analysis.surfaces)
-    ))[0];
+    const darkEndpoint = color.parseHex(CONTROL_DARK_ENDPOINT);
+    const lightEndpoint = color.parseHex(CONTROL_LIGHT_ENDPOINT);
+    const darkRatio = minimumContrast(darkEndpoint, analysis.surfaces);
+    const lightRatio = minimumContrast(lightEndpoint, analysis.surfaces);
+    let endpoint;
+    if (
+      Number.isFinite(analysis.medianLuminance)
+      && darkRatio < target
+      && lightRatio < target
+    ) {
+      endpoint = analysis.medianLuminance < 0.42 ? lightEndpoint : darkEndpoint;
+    } else {
+      endpoint = darkRatio >= lightRatio ? darkEndpoint : lightEndpoint;
+    }
     const readable = color.readableColor(analysis.surfaces, desiredColor, endpoint, target);
-    const tightened = readable.ratio >= target
-      ? tightenToTarget(readable.hex, analysis.surfaces, target)
-      : ['#241f18', '#f6efe2']
-        .map((candidate) => ({
-          color: candidate,
-          ratio: minimumContrast(color.parseHex(candidate), analysis.surfaces),
-        }))
-        .sort((first, second) => second.ratio - first.ratio)[0];
+    const resolved = readable.ratio >= target
+      ? { color: readable.hex, ratio: readable.ratio }
+      : { color: color.toHex(endpoint), ratio: minimumContrast(endpoint, analysis.surfaces) };
     return {
-      color: tightened.color,
+      color: resolved.color,
       scrim: 'rgba(0, 0, 0, 0.0000)',
       scrimAlpha: 0,
-      minimumContrast: tightened.ratio,
+      minimumContrast: resolved.ratio,
       fallback: false,
-      meetsTarget: tightened.ratio >= target,
+      meetsTarget: resolved.ratio >= target,
       surfaces: analysis.surfaces,
     };
   }
 
   const api = {
+    getStageRect,
     analyzeControlSurface,
     analyzeTextSurface,
     solveControlPair,

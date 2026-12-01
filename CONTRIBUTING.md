@@ -4,14 +4,32 @@ Thanks for helping improve WillowTab. This repository is a small public browser 
 
 ## Development
 
-Open `newtab.html` in a Chromium-based browser or load the repository as an unpacked extension from `chrome://extensions`.
+Because the app scripts use native ES modules (`<script type="module" src="js/main.js">`), load the repository as an unpacked extension from `chrome://extensions`, or serve the repository root over a local HTTP server (for example `python -m http.server`) rather than opening `file://newtab.html` directly.
 
-Before submitting code changes, run:
+Before submitting code changes, check every JS file individually (`node --check` only validates its first argument) and run the validation scripts:
 
 ```bash
-node --check js/assets.js js/clock.js js/color.js js/i18n.js js/preferences.js js/search.js js/settings.js js/theme.js js/wallpaper-color.js js/wallpaper-policy.js pack-zip.js scripts/build-chrome-store.js scripts/validate-colors.js scripts/validate-release.js scripts/validate-runtime.js
+(
+  status=0
+  for file in js/*.js js/modules/*.js js/modules/wallpaper-providers/*.js chrome-store/js/i18n.js pack-zip.js scripts/*.js; do
+    node --check "$file" || status=1
+  done
+  exit "$status"
+)
 node scripts/validate-runtime.js
 node scripts/validate-colors.js
+node scripts/validate-e2e.js
+```
+
+On Windows PowerShell, the equivalent syntax check loop is:
+
+```powershell
+$failed = $false
+Get-ChildItem js/*.js, js/modules/*.js, js/modules/wallpaper-providers/*.js, chrome-store/js/i18n.js, pack-zip.js, scripts/*.js | ForEach-Object {
+  node --check $_.FullName
+  if ($LASTEXITCODE -ne 0) { $failed = $true }
+}
+if ($failed) { exit 1 }
 ```
 
 ## Release Validation
