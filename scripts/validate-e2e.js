@@ -830,11 +830,18 @@ async function main() {
     assert(manageUiState.handleLabel.length > 0 && manageUiState.handleTitle.length > 0, 'Reorder handle must preserve aria-label & title');
     const delBtn = page.locator('#wallpaper-delete-selected-btn');
     assert.strictEqual(await delBtn.isDisabled(), true);
-    const beforeHover = await delBtn.evaluate((el) => getComputedStyle(el).color);
+    const beforeHover = await delBtn.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { color: cs.color, transform: cs.transform };
+    });
     await delBtn.hover();
     await page.waitForTimeout(200);
-    const afterDisabledHover = await delBtn.evaluate((el) => getComputedStyle(el).color);
-    assert.strictEqual(afterDisabledHover, beforeHover, 'Disabled delete button must not change color on hover');
+    const afterDisabledHover = await delBtn.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { color: cs.color, transform: cs.transform };
+    });
+    assert.strictEqual(afterDisabledHover.color, beforeHover.color, 'Disabled delete button must not change color on hover');
+    assert.strictEqual(afterDisabledHover.transform, 'none', 'Disabled delete button must not lift on hover');
 
     // Select tall.png for delete -> test enabled danger hover + confirm dialog focus trap + post-delete focus
     await page.locator('.wallpaper-thumb', { hasText: 'tall.png' }).locator('.wallpaper-thumb-main').click();
@@ -865,6 +872,7 @@ async function main() {
       inPanel: document.getElementById('settings-panel').contains(document.activeElement),
     }));
     assert.strictEqual(postDeleteFocus.inPanel, true, 'Post-delete focus must remain inside Settings panel');
+    assert.strictEqual(postDeleteFocus.id, 'wallpaper-manage-done-btn', 'Deleting one of two wallpapers must return focus to Done button');
     assert.notStrictEqual(postDeleteFocus.tag, 'BODY', 'Post-delete focus must never fall back to BODY');
     assert.strictEqual(postDeleteFocus.disabled, false, 'Post-delete focus must never target a disabled button');
 
@@ -2056,8 +2064,227 @@ async function main() {
       await clockContext.close();
     }
 
+    // 13. Issue #7 regression: 1280x800 wallpaper mode 8-item suggestions stay unclipped & disabled suggestions stay silent after reload
+    const eightSuggestionsWallPng = encodePng(960, 600, (x, y) => [
+      Math.round(32 + (x / 960) * 60),
+      Math.round(78 + (y / 600) * 70),
+      148,
+      255,
+    ]);
+    for (const variant of [
+      { label: 'generic', pagePath: 'newtab.html', isChromeStore: false },
+      { label: 'chrome-store', pagePath: 'chrome-store/newtab.html', isChromeStore: true },
+    ]) {
+      const sugContext = await setupContext(browser, {
+        viewport: { width: 1280, height: 800 },
+        colorScheme: 'light',
+        locale: 'zh-CN',
+      });
+      if (variant.isChromeStore) {
+        await sugContext.addInitScript(() => {
+          const storageKey = 'willow-e2e-granted-origins';
+          const readGranted = () => {
+            try {
+              return new Set(JSON.parse(sessionStorage.getItem(storageKey) || '[]'));
+            } catch (_) {
+              return new Set();
+            }
+          };
+          const writeGranted = (set) => {
+            try {
+              sessionStorage.setItem(storageKey, JSON.stringify(Array.from(set)));
+            } catch (_) {}
+          };
+          const addedListeners = new Set();
+          const removedListeners = new Set();
+          window.chrome = window.chrome || {};
+          window.chrome.permissions = {
+            async contains({ origins = [] }) {
+              const granted = readGranted();
+              return origins.every((o) => granted.has(o));
+            },
+            async request({ origins = [] }) {
+              const granted = readGranted();
+              origins.forEach((o) => granted.add(o));
+              writeGranted(granted);
+              addedListeners.forEach((fn) => fn({ origins }));
+              return true;
+            },
+            async remove({ origins = [] }) {
+              const granted = readGranted();
+              origins.forEach((o) => granted.delete(o));
+              writeGranted(granted);
+              removedListeners.forEach((fn) => fn({ origins }));
+              return true;
+            },
+            onAdded: { addListener(fn) { addedListeners.add(fn); } },
+            onRemoved: { addListener(fn) { removedListeners.add(fn); } },
+          };
+        });
+      }
+      const sugPage = await sugContext.newPage();
+      sugPage.on('pageerror', (err) => errors.push(`${variant.label}-suggestions pageerror: ${err.message}`));
+      sugPage.on('console', (msg) => {
+        if (msg.type() === 'error') errors.push(`${variant.label}-suggestions console.error: ${msg.text()}`);
+      });
+
+      let suggestRequestCount = 0;
+      const submittedSearchUrls = [];
+      await sugPage.route(/^https:\/\/(suggestqueries\.google\.com|www\.google\.com)\//, async (route) => {
+        const url = route.request().url();
+        if (url.startsWith('https://suggestqueries.google.com/')) {
+          suggestRequestCount += 1;
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: { 'access-control-allow-origin': '*' },
+            body: JSON.stringify([
+              'willow',
+              ['willow 1', 'willow 2', 'willow 3', 'willow 4', 'willow 5', 'willow 6', 'willow 7', 'willow 8'],
+            ]),
+          });
+          return;
+        }
+        submittedSearchUrls.push(url);
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: '<!doctype html><title>Mock Google Search</title>',
+        });
+      });
+
+      await sugPage.goto(`${baseUrl}/${variant.pagePath}`, { waitUntil: 'networkidle' });
+      await openSettings(sugPage);
+      if (variant.isChromeStore) {
+        await sugPage.click('#settings-tab-general');
+        await sugPage.click('#suggestions-toggle');
+        await sugPage.waitForFunction(() => document.getElementById('suggestions-toggle').dataset.enabled === 'true');
+        await sugPage.click('#settings-tab-appearance');
+      }
+      await sugPage.click('#mode-toggle [data-mode="wallpaper"]');
+      await sugPage.click('#settings-tab-wallpaper');
+      await sugPage.setInputFiles('#wallpaper-photo-input', {
+        name: 'issue7-wall.png',
+        mimeType: 'image/png',
+        buffer: eightSuggestionsWallPng,
+      });
+      await sugPage.waitForSelector('.wallpaper-thumb[data-id]');
+      await sugPage.locator('.wallpaper-thumb[data-id]').first().locator('.wallpaper-thumb-main').click();
+      await sugPage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
+      await sugPage.click('#settings-close');
+      await sugPage.waitForTimeout(320);
+
+      if (variant.isChromeStore) {
+        await sugPage.click('#engine-toggle');
+        await sugPage.waitForSelector('#engine-dropdown.visible');
+        await sugPage.locator('#engine-dropdown .engine-dropdown-item', { hasText: 'Google' }).click();
+        await sugPage.waitForTimeout(120);
+      }
+
+      await sugPage.click('#search-input');
+      await sugPage.fill('#search-input', 'willow');
+      await sugPage.waitForFunction(() => document.querySelectorAll('#suggestions-dropdown .suggest-item').length === 8);
+      await sugPage.waitForTimeout(220);
+
+      for (let step = 0; step < 8; step += 1) {
+        await sugPage.keyboard.press('ArrowDown');
+      }
+      await sugPage.waitForTimeout(80);
+      const eighthMetrics = await sugPage.evaluate(() => {
+        const input = document.getElementById('search-input');
+        const wrap = document.querySelector('.search-input-wrapper');
+        const list = document.getElementById('suggestions-dropdown');
+        const item = list.querySelectorAll('.suggest-item')[7];
+        const text = item.querySelector('.suggest-text');
+        const listRect = list.getBoundingClientRect();
+        const itemRect = item.getBoundingClientRect();
+        const textRect = text.getBoundingClientRect();
+        const beforeHeight = parseFloat(getComputedStyle(wrap, '::before').height);
+        return {
+          viewportHeight: window.innerHeight,
+          activeDescendant: input.getAttribute('aria-activedescendant'),
+          scrollTop: list.scrollTop,
+          listBottom: listRect.bottom,
+          listTop: listRect.top,
+          itemTop: itemRect.top,
+          itemBottom: itemRect.bottom,
+          textBottom: textRect.bottom,
+          beforeHeight,
+          expectedGlassHeight: wrap.offsetHeight + list.offsetHeight,
+        };
+      });
+      assert.strictEqual(eighthMetrics.activeDescendant, 'suggestion-7', `${variant.label}: 8th suggestion must be active`);
+      assert(eighthMetrics.scrollTop > 0, `${variant.label}: 8-item list at 1280x800 must scroll to keep 8th item in view (scrollTop=${eighthMetrics.scrollTop})`);
+      assert(eighthMetrics.listBottom <= eighthMetrics.viewportHeight, `${variant.label}: dropdown bottom (${eighthMetrics.listBottom}) exceeds viewport (${eighthMetrics.viewportHeight})`);
+      assert(
+        eighthMetrics.itemTop >= eighthMetrics.listTop - 0.5
+        && eighthMetrics.itemBottom <= eighthMetrics.listBottom + 0.5
+        && eighthMetrics.itemBottom <= eighthMetrics.viewportHeight,
+        `${variant.label}: 8th suggestion clipped (${JSON.stringify(eighthMetrics)})`,
+      );
+      assert(
+        eighthMetrics.textBottom <= eighthMetrics.listBottom + 0.5
+        && eighthMetrics.textBottom <= eighthMetrics.viewportHeight,
+        `${variant.label}: 8th suggestion text clipped (${JSON.stringify(eighthMetrics)})`,
+      );
+      assert(
+        Math.abs(eighthMetrics.beforeHeight - eighthMetrics.expectedGlassHeight) <= 1.5,
+        `${variant.label}: wallpaper glass ::before (${eighthMetrics.beforeHeight}) must match wrapper+list (${eighthMetrics.expectedGlassHeight})`,
+      );
+      await maybeScreenshot(sugPage, `issue7-suggestions-${variant.label}.png`);
+
+      await sugPage.keyboard.press('ArrowUp');
+      await sugPage.waitForTimeout(50);
+      const seventhMetrics = await sugPage.evaluate(() => {
+        const list = document.getElementById('suggestions-dropdown');
+        const item = list.querySelectorAll('.suggest-item')[6];
+        const listRect = list.getBoundingClientRect();
+        const itemRect = item.getBoundingClientRect();
+        return {
+          activeDescendant: document.getElementById('search-input').getAttribute('aria-activedescendant'),
+          itemTop: itemRect.top,
+          itemBottom: itemRect.bottom,
+          listTop: listRect.top,
+          listBottom: listRect.bottom,
+          viewportHeight: window.innerHeight,
+        };
+      });
+      assert.strictEqual(seventhMetrics.activeDescendant, 'suggestion-6', `${variant.label}: ArrowUp must select 7th suggestion`);
+      assert(
+        seventhMetrics.itemTop >= seventhMetrics.listTop - 0.5
+        && seventhMetrics.itemBottom <= seventhMetrics.listBottom + 0.5
+        && seventhMetrics.itemBottom <= seventhMetrics.viewportHeight,
+        `${variant.label}: 7th suggestion must remain cleanly inside list & viewport (${JSON.stringify(seventhMetrics)})`,
+      );
+
+      await Promise.all([
+        sugPage.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        sugPage.keyboard.press('Enter'),
+      ]);
+      assert.strictEqual(submittedSearchUrls.length, 1, `${variant.label}: Enter on 7th suggestion must submit once`);
+      assert.strictEqual(submittedSearchUrls[0], 'https://www.google.com/search?q=willow%207');
+
+      await sugPage.goto(`${baseUrl}/${variant.pagePath}`, { waitUntil: 'networkidle' });
+      await openSettings(sugPage);
+      await sugPage.click('#settings-tab-general');
+      await sugPage.click('#suggestions-toggle');
+      await sugPage.waitForFunction(() => document.getElementById('suggestions-toggle').dataset.enabled === 'false');
+      await sugPage.click('#settings-close');
+      await sugPage.waitForTimeout(320);
+
+      await sugPage.reload({ waitUntil: 'networkidle' });
+      suggestRequestCount = 0;
+      await sugPage.click('#search-input');
+      await sugPage.fill('#search-input', 'willow');
+      await sugPage.waitForTimeout(450);
+      assert.strictEqual(suggestRequestCount, 0, `${variant.label}: disabled suggestions must make zero requests after reload`);
+      assert.strictEqual(await sugPage.evaluate(() => document.getElementById('suggestions-dropdown').hidden), true);
+
+      await sugContext.close();
+    }
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, narrow EN, short 480p, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow EN, short 480p, and dark privacy-policy.');
   } finally {
     await browser.close().catch(() => {});
     server.close();

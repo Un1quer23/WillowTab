@@ -75,6 +75,7 @@ export function initSearch({ openSettings } = {}) {
   const form = document.getElementById('search-form');
   const input = document.getElementById('search-input');
   const motto = document.getElementById('search-motto');
+  const stage = document.getElementById('newtab-stage');
   const wrapper = document.querySelector('.search-input-wrapper');
 
   let activeIndex = 0;
@@ -193,13 +194,27 @@ export function initSearch({ openSettings } = {}) {
 
   function closeSuggestions() {
     suggestionsEl.hidden = true;
+    suggestionsEl.scrollTop = 0;
     suggestionsEl.innerHTML = '';
     displayedSuggestions = null;
     selectedSuggestIndex = -1;
     wrapper.classList.remove('has-suggestions');
+    wrapper.style.removeProperty('--suggestions-max-height');
     wrapper.style.removeProperty('--suggestions-height');
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
+  }
+
+  function syncSuggestionBounds() {
+    if (suggestionsEl.hidden) return;
+    const wrapperRect = wrapper.getBoundingClientRect();
+    const stageRect = stage ? stage.getBoundingClientRect() : null;
+    const scale = stage && stage.clientHeight > 0 && stageRect && stageRect.height > 0
+      ? stageRect.height / stage.clientHeight
+      : 1;
+    const bottomEdge = stageRect ? Math.min(stageRect.bottom, window.innerHeight) : window.innerHeight;
+    const available = Math.floor((bottomEdge - wrapperRect.bottom) / scale - 16);
+    wrapper.style.setProperty('--suggestions-max-height', `${Math.max(44, available)}px`);
   }
 
   function syncSuggestionHeight() {
@@ -210,6 +225,7 @@ export function initSearch({ openSettings } = {}) {
   function showSuggestions() {
     suggestionsEl.hidden = false;
     wrapper.classList.add('has-suggestions');
+    syncSuggestionBounds();
     syncSuggestionHeight();
     input.setAttribute('aria-expanded', 'true');
   }
@@ -245,6 +261,7 @@ export function initSearch({ openSettings } = {}) {
         <span class="suggest-text">${escapeHtml(text)}</span>
       </li>
     `).join('');
+    suggestionsEl.scrollTop = 0;
     displayedSuggestions = { query, engineId: engine.id };
     showSuggestions();
   }
@@ -510,11 +527,18 @@ export function initSearch({ openSettings } = {}) {
     if (selectedSuggestIndex >= 0 && items[selectedSuggestIndex]) {
       const selected = items[selectedSuggestIndex];
       input.setAttribute('aria-activedescendant', selected.id);
-      const itemTop = selected.offsetTop;
-      const itemBottom = itemTop + selected.offsetHeight;
-      if (itemTop < suggestionsEl.scrollTop) suggestionsEl.scrollTop = itemTop;
-      else if (itemBottom > suggestionsEl.scrollTop + suggestionsEl.clientHeight) {
-        suggestionsEl.scrollTop = itemBottom - suggestionsEl.clientHeight;
+      if (selectedSuggestIndex === 0) {
+        if (suggestionsEl.scrollTop > 0) suggestionsEl.scrollTop = 0;
+      } else if (selectedSuggestIndex === items.length - 1) {
+        const maxScroll = Math.max(0, suggestionsEl.scrollHeight - suggestionsEl.clientHeight);
+        if (suggestionsEl.scrollTop < maxScroll) suggestionsEl.scrollTop = maxScroll;
+      } else {
+        const itemTop = selected.offsetTop;
+        const itemBottom = itemTop + selected.offsetHeight;
+        if (itemTop < suggestionsEl.scrollTop) suggestionsEl.scrollTop = itemTop;
+        else if (itemBottom > suggestionsEl.scrollTop + suggestionsEl.clientHeight) {
+          suggestionsEl.scrollTop = itemBottom - suggestionsEl.clientHeight;
+        }
       }
     } else {
       input.removeAttribute('aria-activedescendant');
@@ -590,6 +614,12 @@ export function initSearch({ openSettings } = {}) {
   };
   window.__willowSearch = api;
 
+  window.addEventListener('resize', () => {
+    if (!suggestionsEl.hidden) {
+      syncSuggestionBounds();
+      syncSuggestionHeight();
+    }
+  });
   new ResizeObserver(syncSuggestionHeight).observe(suggestionsEl, { box: 'border-box' });
   renderEngineDropdown();
   updateToggleIcon();

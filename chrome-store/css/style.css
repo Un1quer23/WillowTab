@@ -1252,7 +1252,7 @@
     box-shadow: 0 12px 32px rgba(8, 28, 56, 0.14);
     list-style: none;
     z-index: 49;
-    max-height: min(320px, calc(100vh - 180px));
+    max-height: min(var(--suggestions-cap, 320px), var(--suggestions-max-height, calc(50vh - 140px)));
     overflow-x: hidden;
     overflow-y: auto;
     font-family: var(--font-body);
@@ -3321,7 +3321,8 @@
     }
 
     .suggestions-dropdown {
-      max-height: min(260px, 32vh);
+      --suggestions-cap: 260px;
+      max-height: min(var(--suggestions-cap), var(--suggestions-max-height, 32vh));
     }
 
     .search-input-wrapper {
@@ -4280,6 +4281,15 @@
 }
 
 @layer states {
+  /* Keep open search popups above wallpaper attribution and onboarding above everything */
+  .container:has(.search-input-wrapper.has-suggestions, .engine-dropdown.visible) {
+    z-index: 20;
+  }
+
+  .container:has(.onboarding-spotlight) {
+    z-index: 106;
+  }
+
   /* Double high-contrast focus rings across canvas and panels */
   .wallpaper-attribution-link:focus-visible,
   .action-btn:focus-visible,
