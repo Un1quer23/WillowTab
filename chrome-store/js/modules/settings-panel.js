@@ -37,7 +37,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     clockStyle: themeApi?.defaultClockStyle || 'mono',
     clockFormat: '24h',
     showSeconds: false,
-    clockSubtitleMode: 'greeting',
+    clockSubtitleMode: 'none',
     clockSubtitleText: '',
     searchMottoMode: 'default',
     searchMottoText: '',
@@ -137,14 +137,17 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     }
     themeApi?.setSearchGlassStyle?.(settings.searchGlassStyle);
     if (!hasExplicitSubtitleMode) {
-      if (savedPreferences.showGreeting === false) {
+      if (savedPreferences.showGreeting === true) {
+        settings.clockSubtitleMode = 'greeting';
+        writeImmediatePreference('clockSubtitleMode');
+      } else if (savedPreferences.showGreeting === false) {
         settings.clockSubtitleMode = 'none';
         writeImmediatePreference('clockSubtitleMode');
       } else {
-        settings.clockSubtitleMode = 'greeting';
+        settings.clockSubtitleMode = 'none';
       }
     } else if (!['none', 'greeting', 'date', 'custom'].includes(settings.clockSubtitleMode)) {
-      settings.clockSubtitleMode = 'greeting';
+      settings.clockSubtitleMode = 'none';
     }
     if (!themeApi?.clockStyles?.includes(settings.clockStyle)) {
       settings.clockStyle = themeApi?.defaultClockStyle || 'mono';
