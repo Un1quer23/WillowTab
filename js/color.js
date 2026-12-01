@@ -1,20 +1,51 @@
 (() => {
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
-  const SEARCH_CONTROL_TARGET = 6.0;
-  const CONTROL_DARK_ENDPOINT = '#272016';
-  const CONTROL_LIGHT_ENDPOINT = '#f3eddf';
-  const ADAPTIVE_ACCENT_CHROMA_THRESHOLD = 0.035;
-  const ADAPTIVE_ACCENT_HUE_OFFSETS = [0, -25, 25];
-  const ADAPTIVE_ACCENT_MIN_DISTANCE = 0.07;
-  const ADAPTIVE_ACCENT_BASE_ALPHA = 0.08;
-  const ADAPTIVE_ACCENT_STRONG_ALPHA = 0.12;
-  const SOLID_COLOR_LIMITS = Object.freeze({
-    hueMin: 0,
-    hueMax: 359,
-    lightnessMin: 0.32,
-    lightnessMax: 1,
-    chromaMin: 0,
-    chromaMax: 0.14,
+
+  const LIGHT_PRESETS = Object.freeze([
+    Object.freeze({ id: 'sky-aero', swatch: '#CFDCE8', labelKey: 'color.skyAero' }),
+    Object.freeze({ id: 'aqua-mint', swatch: '#CBE0DE', labelKey: 'color.aquaMint' }),
+    Object.freeze({ id: 'meadow-breeze', swatch: '#D3E0D3', labelKey: 'color.meadowBreeze' }),
+    Object.freeze({ id: 'morning-pearl', swatch: '#DDE3EA', labelKey: 'color.morningPearl' }),
+    Object.freeze({ id: 'iris-mist', swatch: '#D8DAE9', labelKey: 'color.irisMist' }),
+    Object.freeze({ id: 'sunlit-peach', swatch: '#E8DCD3', labelKey: 'color.sunlitPeach' }),
+  ]);
+
+  const DARK_PRESETS = Object.freeze([
+    Object.freeze({ id: 'midnight-aero', swatch: '#131E2C', labelKey: 'color.midnightAero' }),
+    Object.freeze({ id: 'aurora-teal', swatch: '#102226', labelKey: 'color.auroraTeal' }),
+    Object.freeze({ id: 'twilight-iris', swatch: '#191A2C', labelKey: 'color.twilightIris' }),
+    Object.freeze({ id: 'obsidian-glass', swatch: '#151920', labelKey: 'color.obsidianGlass' }),
+  ]);
+
+  const LEGACY_LIGHT_PALETTE_MAP = Object.freeze({
+    sage: 'meadow-breeze',
+    'warm-oat': 'morning-pearl',
+    'mist-pine': 'aqua-mint',
+    'mist-blue': 'sky-aero',
+    'soft-lavender': 'iris-mist',
+    'soft-clay': 'sunlit-peach',
+  });
+
+  const LEGACY_DARK_PALETTE_MAP = Object.freeze({
+    'warm-charcoal': 'obsidian-glass',
+    'deep-pine': 'aurora-teal',
+    'night-slate': 'midnight-aero',
+    'dusk-plum': 'twilight-iris',
+  });
+
+  const LEGACY_HEX_TO_LIGHT_PALETTE = Object.freeze({
+    '#bfbb98': 'meadow-breeze',
+    '#e7e1d3': 'morning-pearl',
+    '#c9d5cf': 'aqua-mint',
+    '#c8d4e3': 'sky-aero',
+    '#d7cedc': 'iris-mist',
+    '#ddbfb2': 'sunlit-peach',
+    '#b8e2fb': 'sky-aero',
+    '#b0ebe6': 'aqua-mint',
+    '#c2eab8': 'meadow-breeze',
+    '#d9e7f5': 'morning-pearl',
+    '#cfd6f7': 'iris-mist',
+    '#fbdac4': 'sunlit-peach',
   });
 
   function parseHex(value) {
@@ -120,72 +151,29 @@
     return oklchToRgb({ l: clamp(color.l), c: 0, h: color.h });
   }
 
-  function inspectSolidBackground(value) {
-    const color = parseHex(value);
-    if (!color) {
-      return {
-        valid: false,
-        safe: false,
-        normalized: null,
-        oklch: null,
-        violations: ['invalid-format'],
-      };
-    }
-    const oklch = rgbToOklch(color);
-    const violations = [];
-    if (oklch.l < SOLID_COLOR_LIMITS.lightnessMin) violations.push('too-dark');
-    if (oklch.c > SOLID_COLOR_LIMITS.chromaMax) violations.push('too-saturated');
-    return {
-      valid: true,
-      safe: violations.length === 0,
-      normalized: toHex(color),
-      oklch,
-      violations,
-    };
-  }
-
-  function constrainSolidBackground(value) {
-    const inspection = inspectSolidBackground(value);
-    if (!inspection.valid) return null;
-    if (inspection.safe) return inspection.normalized;
-
-    let lightness = clamp(
-      inspection.oklch.l,
-      SOLID_COLOR_LIMITS.lightnessMin,
-      SOLID_COLOR_LIMITS.lightnessMax,
-    );
-    let chroma = clamp(
-      inspection.oklch.c,
-      SOLID_COLOR_LIMITS.chromaMin,
-      SOLID_COLOR_LIMITS.chromaMax,
-    );
-    const hue = (inspection.oklch.h + 360) % 360;
-
-    for (let attempt = 0; attempt < 32; attempt += 1) {
-      const constrained = toHex(gamutMappedOklch({ l: lightness, c: chroma, h: hue }));
-      const resolved = inspectSolidBackground(constrained);
-      if (resolved.safe) return resolved.normalized;
-      if (resolved.violations.includes('too-dark')) {
-        lightness = Math.min(SOLID_COLOR_LIMITS.lightnessMax, lightness + 0.001);
-      }
-      if (resolved.violations.includes('too-saturated')) {
-        chroma = Math.max(SOLID_COLOR_LIMITS.chromaMin, chroma - 0.001);
-      }
-    }
-
-    return toHex(gamutMappedOklch({
-      l: Math.min(SOLID_COLOR_LIMITS.lightnessMax, lightness + 0.01),
-      c: Math.max(SOLID_COLOR_LIMITS.chromaMin, chroma - 0.01),
-      h: hue,
-    }));
-  }
-
   function readableColor(surfaces, desired, endpoint, target) {
     const desiredColor = typeof desired === 'string' ? parseHex(desired) : desired;
     const endpointColor = typeof endpoint === 'string' ? parseHex(endpoint) : endpoint;
     const desiredOklch = rgbToOklch(desiredColor);
-    const endpointIsDark = relativeLuminance(endpointColor)
-      < Math.min(...surfaces.map((surface) => relativeLuminance(surface)));
+    const minSurfaceLum = Math.min(...surfaces.map((surface) => relativeLuminance(surface)));
+    const maxSurfaceLum = Math.max(...surfaces.map((surface) => relativeLuminance(surface)));
+    const endpointIsDark = relativeLuminance(endpointColor) < minSurfaceLum;
+    const desiredLum = relativeLuminance(desiredColor);
+    const desiredOnCorrectSide = endpointIsDark
+      ? desiredLum <= minSurfaceLum
+      : desiredLum >= maxSurfaceLum;
+    const desiredRatio = minimumContrast(desiredColor, surfaces);
+    if (desiredOnCorrectSide && desiredRatio >= target) {
+      return {
+        hex: toHex(desiredColor),
+        ratio: desiredRatio,
+        amount: 0,
+        previousHex: null,
+        previousRatio: 0,
+        target,
+      };
+    }
+
     const seen = new Set();
     let best = null;
     let undershoot = null;
@@ -204,13 +192,13 @@
         const candidate = parseHex(hex);
         const candidateLuminance = relativeLuminance(candidate);
         const onCorrectSide = endpointIsDark
-          ? candidateLuminance <= Math.min(...surfaces.map((surface) => relativeLuminance(surface)))
-          : candidateLuminance >= Math.max(...surfaces.map((surface) => relativeLuminance(surface)));
+          ? candidateLuminance <= minSurfaceLum
+          : candidateLuminance >= maxSurfaceLum;
         if (!onCorrectSide) continue;
         const ratio = minimumContrast(candidate, surfaces);
         if (ratio >= target) {
           const distance = Math.abs(lightness - desiredOklch.l) + Math.abs(1 - chromaScale) * 0.05;
-          if (!best || ratio < best.ratio || (ratio === best.ratio && distance < best.distance)) {
+          if (!best || distance < best.distance || (distance === best.distance && ratio > best.ratio)) {
             best = { hex, ratio, distance, lightness };
           }
         } else if (!undershoot || ratio > undershoot.ratio) {
@@ -247,42 +235,6 @@
     };
   }
 
-  function readableOverlayColor(surface, desired, endpoint, target, overlayAlpha = 0.08) {
-    const desiredColor = typeof desired === 'string' ? parseHex(desired) : desired;
-    let candidate = desiredColor;
-    let result = null;
-    const solveTarget = target + 0.02;
-    for (let iteration = 0; iteration < 16; iteration += 1) {
-      const hoverSurface = composite(candidate, surface, overlayAlpha);
-      result = readableColor([surface, hoverSurface], desiredColor, endpoint, solveTarget);
-      const next = parseHex(result.hex);
-      if (toHex(next) === toHex(candidate)) break;
-      candidate = next;
-    }
-    const resolved = [result.hex, result.previousHex]
-      .filter(Boolean)
-      .map((hex) => {
-        const foreground = parseHex(hex);
-        const hoverSurface = composite(foreground, surface, overlayAlpha);
-        return {
-          hex,
-          ratio: minimumContrast(foreground, [surface, hoverSurface]),
-          hoverSurface,
-        };
-      })
-      .filter((candidate) => candidate.ratio >= target)
-      .sort((first, second) => first.ratio - second.ratio)[0];
-    const foreground = parseHex(resolved?.hex || result.hex);
-    const hoverSurface = resolved?.hoverSurface || composite(foreground, surface, overlayAlpha);
-    return {
-      ...result,
-      hex: resolved?.hex || result.hex,
-      ratio: resolved?.ratio || minimumContrast(foreground, [surface, hoverSurface]),
-      target,
-      hoverSurface: toHex(hoverSurface),
-    };
-  }
-
   function colorDistance(first, second) {
     const a = rgbToOklch(typeof first === 'string' ? parseHex(first) : first);
     const b = rgbToOklch(typeof second === 'string' ? parseHex(second) : second);
@@ -290,297 +242,44 @@
     return Math.sqrt((a.l - b.l) ** 2 + (a.c - b.c) ** 2 + (hueDelta * Math.min(a.c, b.c)) ** 2);
   }
 
-  function searchAccentCandidateDiagnostics(candidate) {
-    return {
-      hueOffset: candidate.hueOffset,
-      desired: candidate.desired,
-      color: candidate.result.hex,
-      actualHue: candidate.actualHue,
-      ratio: candidate.result.ratio,
-      distance: candidate.distance,
-      hoverSurface: candidate.result.hoverSurface,
-      meetsTarget: candidate.result.ratio >= SEARCH_CONTROL_TARGET,
-    };
-  }
-
-  function solveAdaptiveSearchAccent(backgroundOklch, darkText, input, endpoint, searchControl, brandAccent) {
-    const brandDistance = colorDistance(searchControl.hex, brandAccent.hex);
-    if (backgroundOklch.c < ADAPTIVE_ACCENT_CHROMA_THRESHOLD) {
-      return {
-        result: { ...brandAccent },
-        diagnostics: {
-          strategy: 'brand',
-          hueOffset: null,
-          overlayAlpha: ADAPTIVE_ACCENT_BASE_ALPHA,
-          distance: brandDistance,
-          candidates: [{
-            hueOffset: null,
-            desired: brandAccent.hex,
-            color: brandAccent.hex,
-            actualHue: rgbToOklch(parseHex(brandAccent.hex)).h,
-            ratio: brandAccent.ratio,
-            distance: brandDistance,
-            hoverSurface: brandAccent.hoverSurface,
-            meetsTarget: brandAccent.ratio >= SEARCH_CONTROL_TARGET,
-          }],
-        },
-      };
+  function findNearestLightPalette(hex) {
+    const parsed = parseHex(hex);
+    if (!parsed) return null;
+    const normalized = toHex(parsed);
+    const exactMatch = LIGHT_PRESETS.find((preset) => preset.swatch.toLowerCase() === normalized);
+    if (exactMatch) return { id: exactMatch.id, exact: true };
+    if (LEGACY_HEX_TO_LIGHT_PALETTE[normalized]) {
+      return { id: LEGACY_HEX_TO_LIGHT_PALETTE[normalized], exact: true };
     }
-
-    const desiredChroma = clamp(backgroundOklch.c * 1.15, 0.1, 0.16);
-    const desiredLightness = darkText ? 0.62 : 0.72;
-    const solveCandidates = (overlayAlpha) => ADAPTIVE_ACCENT_HUE_OFFSETS.map((hueOffset, order) => {
-      const desired = toHex(gamutMappedOklch({
-        l: desiredLightness,
-        c: desiredChroma,
-        h: (backgroundOklch.h + hueOffset + 360) % 360,
-      }));
-      const result = readableOverlayColor(
-        input,
-        desired,
-        endpoint,
-        SEARCH_CONTROL_TARGET,
-        overlayAlpha,
+    const sourceOklch = rgbToOklch(parsed);
+    const chromaFactor = Math.min(sourceOklch.c, 0.06) / 0.06;
+    let best = LIGHT_PRESETS[0];
+    let bestDistance = Infinity;
+    for (const preset of LIGHT_PRESETS) {
+      const targetOklch = rgbToOklch(parseHex(preset.swatch));
+      const hueDelta = Math.min(
+        Math.abs(sourceOklch.h - targetOklch.h),
+        360 - Math.abs(sourceOklch.h - targetOklch.h),
+      ) / 180;
+      // Weight normalized hue alignment so chromatic legacy colors land in their hue family.
+      const distance = Math.sqrt(
+        (sourceOklch.l - targetOklch.l) ** 2 * 0.15
+        + (sourceOklch.c - targetOklch.c) ** 2
+        + (hueDelta * chromaFactor) ** 2,
       );
-      return {
-        order,
-        hueOffset,
-        desired,
-        result,
-        actualHue: rgbToOklch(parseHex(result.hex)).h,
-        distance: colorDistance(searchControl.hex, result.hex),
-      };
-    });
-
-    let overlayAlpha = ADAPTIVE_ACCENT_BASE_ALPHA;
-    let candidates = solveCandidates(overlayAlpha);
-    const baseCandidates = candidates;
-    const distinctCandidates = candidates
-      .filter((candidate) => (
-        candidate.result.ratio >= SEARCH_CONTROL_TARGET
-        && candidate.distance >= ADAPTIVE_ACCENT_MIN_DISTANCE
-      ))
-      .sort((first, second) => (
-        Math.abs(first.hueOffset) - Math.abs(second.hueOffset)
-        || second.distance - first.distance
-        || first.order - second.order
-      ));
-    let selected = distinctCandidates[0];
-
-    if (!selected) {
-      overlayAlpha = ADAPTIVE_ACCENT_STRONG_ALPHA;
-      candidates = solveCandidates(overlayAlpha);
-      if (!candidates.some((candidate) => candidate.result.ratio >= SEARCH_CONTROL_TARGET)) {
-        overlayAlpha = ADAPTIVE_ACCENT_BASE_ALPHA;
-        candidates = baseCandidates;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = preset;
       }
-      selected = [...candidates].sort((first, second) => {
-        const firstMeetsTarget = first.result.ratio >= SEARCH_CONTROL_TARGET ? 1 : 0;
-        const secondMeetsTarget = second.result.ratio >= SEARCH_CONTROL_TARGET ? 1 : 0;
-        return secondMeetsTarget - firstMeetsTarget
-          || second.distance - first.distance
-          || Math.abs(first.hueOffset) - Math.abs(second.hueOffset)
-          || first.order - second.order;
-      })[0];
     }
-
-    return {
-      result: selected.result,
-      diagnostics: {
-        strategy: 'analogous',
-        hueOffset: selected.hueOffset,
-        overlayAlpha,
-        distance: selected.distance,
-        candidates: candidates.map(searchAccentCandidateDiagnostics),
-      },
-    };
-  }
-
-  function createSolidPalette(backgroundHex) {
-    const background = parseHex(backgroundHex);
-    if (!background) return null;
-    const black = parseHex('#000000');
-    const white = parseHex('#ffffff');
-    const backgroundOklch = rgbToOklch(background);
-    const darkInput = parseHex(toHex(mix(background, white, 0.5)));
-    const lightInput = parseHex(toHex(mix(background, black, 0.28)));
-    const schemes = [
-      { name: 'dark-text', endpoint: black, input: darkInput },
-      { name: 'light-text', endpoint: white, input: lightInput },
-    ];
-    schemes.forEach((scheme) => {
-      scheme.score = contrast(scheme.endpoint, background);
-    });
-    const scheme = schemes.reduce((best, candidate) => candidate.score > best.score ? candidate : best);
-    const darkText = scheme.name === 'dark-text';
-    const endpoint = scheme.endpoint;
-    const input = scheme.input;
-    const bgSecondary = toHex(mix(background, darkText ? white : black, darkText ? 0.12 : 0.1));
-    const bgTertiary = toHex(mix(background, darkText ? white : black, darkText ? 0.25 : 0.18));
-    const secondary = parseHex(bgSecondary);
-    const tertiary = parseHex(bgTertiary);
-    const hue = backgroundOklch.h;
-    const neutralChroma = Math.min(0.018, backgroundOklch.c * 0.12 + 0.006);
-    const desiredLightness = darkText ? 0.46 : 0.72;
-    const desiredPrimary = gamutMappedOklch({
-      l: desiredLightness,
-      c: neutralChroma,
-      h: darkText ? 70 : 80,
-    });
-    const desiredSecondary = gamutMappedOklch({
-      l: desiredLightness,
-      c: Math.min(0.065, backgroundOklch.c * 0.55 + 0.014),
-      h: (hue + 35) % 360,
-    });
-    const desiredLarge = gamutMappedOklch({ l: darkText ? 0.58 : 0.63, c: neutralChroma, h: hue });
-    const desiredControl = gamutMappedOklch({
-      l: darkText ? 0.58 : 0.63,
-      c: Math.min(0.055, backgroundOklch.c * 0.28 + 0.012),
-      h: hue,
-    });
-    const desiredBrandAccent = darkText ? '#e65f10' : '#e8964a';
-    const canvasPrimary = readableColor([background], desiredPrimary, endpoint, 4.5);
-    const canvasSecondary = readableColor([background], desiredSecondary, endpoint, 4.5);
-    const canvasLargeSurfaces = [background, secondary, tertiary];
-    const canvasLargeEndpoint = [black, white]
-      .sort((first, second) => (
-        minimumContrast(second, canvasLargeSurfaces) - minimumContrast(first, canvasLargeSurfaces)
-      ))[0];
-    let canvasLarge = readableColor(canvasLargeSurfaces, desiredLarge, canvasLargeEndpoint, 6.0);
-    if (canvasLarge.ratio < 6.0) {
-      const warmEndpoint = ['#241f18', '#f6efe2']
-        .map((hex) => ({ hex, ratio: minimumContrast(parseHex(hex), canvasLargeSurfaces) }))
-        .sort((first, second) => second.ratio - first.ratio)[0];
-      canvasLarge = {
-        ...canvasLarge,
-        hex: warmEndpoint.hex,
-        ratio: warmEndpoint.ratio,
-        amount: 1,
-      };
-    }
-    canvasLarge.meetsTarget = canvasLarge.ratio >= 6.0;
-    const canvasControl = readableColor([background], desiredControl, endpoint, 3);
-    const searchText = readableColor([input, tertiary], desiredPrimary, endpoint, 4.5);
-    const searchPlaceholder = readableColor([input], desiredSecondary, endpoint, 4.5);
-    const warmEndpoints = [CONTROL_DARK_ENDPOINT, CONTROL_LIGHT_ENDPOINT].map(parseHex);
-    const controlEndpoint = warmEndpoints.reduce((best, candidate) => (
-      contrast(candidate, input) > contrast(best, input) ? candidate : best
-    ));
-    const accentEndpoint = warmEndpoints.reduce((best, candidate) => {
-      const bestHover = composite(best, input, 0.08);
-      const candidateHover = composite(candidate, input, 0.08);
-      return minimumContrast(candidate, [input, candidateHover])
-        > minimumContrast(best, [input, bestHover]) ? candidate : best;
-    });
-    const searchControl = readableColor(
-      [input],
-      desiredControl,
-      controlEndpoint,
-      SEARCH_CONTROL_TARGET,
-    );
-    const brandAccent = readableOverlayColor(
-      input,
-      desiredBrandAccent,
-      accentEndpoint,
-      SEARCH_CONTROL_TARGET,
-    );
-    const adaptiveSearchAccent = solveAdaptiveSearchAccent(
-      backgroundOklch,
-      darkText,
-      input,
-      endpoint,
-      searchControl,
-      brandAccent,
-    );
-    const searchAccent = adaptiveSearchAccent.result;
-    searchControl.meetsTarget = searchControl.ratio >= SEARCH_CONTROL_TARGET;
-    searchControl.bestEffort = !searchControl.meetsTarget;
-    brandAccent.meetsTarget = brandAccent.ratio >= SEARCH_CONTROL_TARGET;
-    brandAccent.bestEffort = !brandAccent.meetsTarget;
-    searchAccent.meetsTarget = searchAccent.ratio >= SEARCH_CONTROL_TARGET;
-    searchAccent.bestEffort = !searchAccent.meetsTarget;
-    const brandAccentColor = parseHex(brandAccent.hex);
-    const brandSelectedSurface = composite(brandAccentColor, input, ADAPTIVE_ACCENT_BASE_ALPHA);
-    const accentText = readableColor([brandSelectedSurface], brandAccentColor, endpoint, 4.5);
-    const searchAccentColor = parseHex(searchAccent.hex);
-    const searchSelectedSurface = composite(
-      searchAccentColor,
-      input,
-      adaptiveSearchAccent.diagnostics.overlayAlpha,
-    );
-    const searchSelectedText = readableColor(
-      [searchSelectedSurface],
-      searchAccentColor,
-      endpoint,
-      4.5,
-    );
-    const hierarchyDistance = colorDistance(canvasPrimary.hex, canvasSecondary.hex);
-    const maximumPull = Math.max(
-      canvasPrimary.amount,
-      canvasSecondary.amount,
-      searchText.amount,
-      searchControl.amount,
-      brandAccent.amount,
-      searchAccent.amount,
-    );
-    const rawExtreme = backgroundOklch.c >= 0.24 || backgroundOklch.l <= 0.1 || backgroundOklch.l >= 0.94;
-    const warning = backgroundOklch.c >= 0.24
-      || (rawExtreme && maximumPull >= 0.55);
-    const suggestedRgb = gamutMappedOklch({
-      l: clamp(backgroundOklch.l, 0.14, 0.9),
-      c: Math.min(backgroundOklch.c, 0.18),
-      h: backgroundOklch.h,
-    });
-
-    return {
-      mode: scheme.name,
-      background: toHex(background),
-      warning,
-      suggested: toHex(suggestedRgb),
-      diagnostics: {
-        lightness: backgroundOklch.l,
-        chroma: backgroundOklch.c,
-        hierarchyDistance,
-        maximumPull,
-        searchAccent: adaptiveSearchAccent.diagnostics,
-      },
-      surfaces: {
-        input: toHex(input),
-        secondary: bgSecondary,
-        tertiary: bgTertiary,
-        searchSelected: toHex(searchSelectedSurface),
-      },
-      colors: {
-        canvasPrimary: canvasPrimary.hex,
-        canvasSecondary: canvasSecondary.hex,
-        canvasLarge: canvasLarge.hex,
-        canvasControl: canvasControl.hex,
-        searchText: searchText.hex,
-        searchPlaceholder: searchPlaceholder.hex,
-        searchControl: searchControl.hex,
-        brandAccent: brandAccent.hex,
-        searchAccent: searchAccent.hex,
-        accentText: accentText.hex,
-        searchSelectedText: searchSelectedText.hex,
-      },
-      results: {
-        canvasPrimary,
-        canvasSecondary,
-        canvasLarge,
-        canvasControl,
-        searchText,
-        searchPlaceholder,
-        searchControl,
-        brandAccent,
-        searchAccent,
-        accentText,
-        searchSelectedText,
-      },
-    };
+    return { id: best.id, exact: false };
   }
 
   const api = {
-    SOLID_COLOR_LIMITS,
+    LIGHT_PRESETS,
+    DARK_PRESETS,
+    LEGACY_LIGHT_PALETTE_MAP,
+    LEGACY_DARK_PALETTE_MAP,
     parseHex,
     toHex,
     mix,
@@ -591,10 +290,9 @@
     rgbToOklch,
     oklchToRgb,
     gamutMappedOklch,
-    inspectSolidBackground,
-    constrainSolidBackground,
     readableColor,
-    createSolidPalette,
+    colorDistance,
+    findNearestLightPalette,
   };
 
   if (typeof window !== 'undefined') window.__willowColor = api;

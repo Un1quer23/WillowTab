@@ -1,13 +1,28 @@
 (() => {
   const DB_NAME = 'willowtab-assets';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const WALLPAPERS = 'wallpapers';
   const LIBRARY = 'library';
   const THUMBNAILS = 'thumbnails';
+  const ONLINE_WALLPAPERS = 'onlineWallpapers';
   const LIBRARY_KEY = 'state';
   const STARTUP_LIBRARY_KEY = 'wallpaper-startup-library';
   const STARTUP_PREVIEW_KEY = 'wallpaper-startup-preview';
+  const STARTUP_PREVIEW_META_KEY = 'wallpaper-startup-preview-meta';
+  const STARTUP_PREVIEW_DATA_KEY = 'wallpaper-startup-preview-data';
+  const STARTUP_APPEARANCE_KEY = 'wallpaper-startup-appearance';
+  const STARTUP_PREVIEW_VERSION = 3;
+  const STARTUP_PREVIEW_MAX_CHARS = 110000;
+  const STARTUP_PREVIEW_MAX_RAW_EDGE = 1280;
+  const STARTUP_PREVIEW_TIERS = [
+    { maxEdge: 960, quality: 0.72 },
+    { maxEdge: 768, quality: 0.68 },
+    { maxEdge: 640, quality: 0.64 },
+    { maxEdge: 384, quality: 0.60 },
+  ];
   const PREVIEW_SIZE = 192;
+  const THUMBNAIL_CACHE_LIMIT = 120;
+  const ONLINE_CACHE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
   const ROTATION_INTERVALS = {
     off: 0,
     '30m': 30 * 60 * 1000,
@@ -17,9 +32,33 @@
   };
 
   let dbPromise;
+  let preloadedRecord = null;
   const libraryUpdates = typeof BroadcastChannel === 'function' ? new BroadcastChannel(DB_NAME) : null;
   const libraryListeners = new Set();
   const pendingThumbnails = new Map();
+  const thumbnailCache = new Map();
+
+  function isSafeImageDataUrl(value) {
+    return typeof value === 'string'
+      && /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml);base64,[a-z0-9+/=\s]+$/i.test(value.trim());
+  }
+
+  function getCachedThumbnail(id) {
+    if (!id || !thumbnailCache.has(id)) return '';
+    const data = thumbnailCache.get(id);
+    thumbnailCache.delete(id);
+    thumbnailCache.set(id, data);
+    return data;
+  }
+
+  function setCachedThumbnail(id, data) {
+    if (!id || !isSafeImageDataUrl(data)) return;
+    if (thumbnailCache.has(id)) thumbnailCache.delete(id);
+    thumbnailCache.set(id, data);
+    while (thumbnailCache.size > THUMBNAIL_CACHE_LIMIT) {
+      thumbnailCache.delete(thumbnailCache.keys().next().value);
+    }
+  }
 
   function notifyLibrary() {
     libraryListeners.forEach((listener) => listener());
@@ -46,29 +85,143 @@
     };
   }
 
+  function clearStartupAppearance() {
+    try {
+      localStorage.removeItem(STARTUP_APPEARANCE_KEY);
+    } catch (_) {}
+  }
+
+  function getStartupAppearanceKey({
+    id,
+    overlayStrength = 25,
+    readability = true,
+    surfaceMode = 'light',
+  } = {}) {
+    if (!id) return '';
+    return `${id}|${Number(overlayStrength) || 0}|${readability ? 1 : 0}|${surfaceMode || 'light'}`;
+  }
+
+  function getStartupAppearance(key) {
+    if (!key) return null;
+    const saved = readCache(STARTUP_APPEARANCE_KEY);
+    if (!saved || saved.key !== key || saved.v !== STARTUP_PREVIEW_VERSION || !saved.vars || typeof saved.vars !== 'object') {
+      return null;
+    }
+    return saved;
+  }
+
+  function saveStartupAppearance(key, snapshot) {
+    if (!key || !snapshot || !snapshot.vars) return false;
+    try {
+      localStorage.setItem(STARTUP_APPEARANCE_KEY, JSON.stringify({
+        key,
+        v: STARTUP_PREVIEW_VERSION,
+        surface: snapshot.surface === 'dark' ? 'dark' : 'light',
+        readable: snapshot.readable !== false,
+        timeTone: snapshot.timeTone === 'dark' ? 'dark' : 'light',
+        searchTone: snapshot.searchTone === 'dark' ? 'dark' : 'light',
+        bgColor: /^#[0-9a-f]{6}$/i.test(snapshot.bgColor || '') ? snapshot.bgColor : '',
+        vars: snapshot.vars,
+      }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function clearStartupPreview() {
+    try {
+      localStorage.removeItem(STARTUP_PREVIEW_META_KEY);
+      localStorage.removeItem(STARTUP_PREVIEW_DATA_KEY);
+      localStorage.removeItem(STARTUP_PREVIEW_KEY);
+      localStorage.removeItem(STARTUP_APPEARANCE_KEY);
+    } catch (_) {}
+  }
+
   function getStartupPreview(id) {
-    const preview = readCache(STARTUP_PREVIEW_KEY);
-    return id && preview?.id === id && /^data:image\/(?:webp|png);base64,[a-z0-9+/]+={0,2}$/i.test(preview.data)
-      ? preview.data
+    if (!id) return '';
+    const meta = readCache(STARTUP_PREVIEW_META_KEY);
+    if (meta?.id === id) {
+      try {
+        const raw = localStorage.getItem(STARTUP_PREVIEW_DATA_KEY) || '';
+        if (isSafeImageDataUrl(raw)) return raw;
+      } catch (_) {}
+    }
+    const legacy = readCache(STARTUP_PREVIEW_KEY);
+    return legacy?.id === id && isSafeImageDataUrl(legacy.data)
+      ? legacy.data
       : '';
   }
 
-  function makeThumbnail(image) {
-    const scale = Math.min(1, PREVIEW_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
+  function hasCurrentStartupPreview(id) {
+    if (!id) return false;
+    const meta = readCache(STARTUP_PREVIEW_META_KEY);
+    if (meta?.id !== id || meta?.v !== STARTUP_PREVIEW_VERSION) return false;
+    try {
+      return isSafeImageDataUrl(localStorage.getItem(STARTUP_PREVIEW_DATA_KEY) || '');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function makeScaledImageDataUrl(image, maxEdge, quality = 0.8) {
+    const scale = Math.min(1, maxEdge / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/webp', 0.8);
+    return canvas.toDataURL('image/webp', quality);
   }
 
-  function saveStartupPreview(id, image) {
+  function makeThumbnail(image) {
+    return makeScaledImageDataUrl(image, PREVIEW_SIZE, 0.8);
+  }
+
+  function tryWriteStartupPreview(meta, dataUrl) {
+    if (!isSafeImageDataUrl(dataUrl)) return false;
+    try {
+      localStorage.setItem(STARTUP_PREVIEW_DATA_KEY, dataUrl);
+      localStorage.setItem(STARTUP_PREVIEW_META_KEY, JSON.stringify(meta));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function saveStartupPreview(id, image, rawData = '') {
     try {
       const cached = readCache(STARTUP_LIBRARY_KEY);
-      if (cached?.bgMode !== 'wallpaper' || cached.activeWallpaperId !== id) return;
-      localStorage.setItem(STARTUP_PREVIEW_KEY, JSON.stringify({ id, data: makeThumbnail(image) }));
+      const matchesActive = cached?.activeStartupId === id || cached?.activeWallpaperId === id;
+      if (cached?.bgMode !== 'wallpaper' || !matchesActive) return;
+
+      // Remove legacy combined JSON entry before writing tiered v3 entries so quota checks reflect real headroom.
+      localStorage.removeItem(STARTUP_PREVIEW_KEY);
+
+      const safeRaw = typeof rawData === 'string' ? rawData.trim() : '';
+      const rawMaxEdge = image ? Math.max(image.naturalWidth || 0, image.naturalHeight || 0) : 0;
+      if (safeRaw.length > 0 && safeRaw.length <= STARTUP_PREVIEW_MAX_CHARS
+        && (!image || rawMaxEdge <= STARTUP_PREVIEW_MAX_RAW_EDGE)
+        && tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: true, maxEdge: 0 }, safeRaw)) {
+        return;
+      }
+
+      if (image) {
+        for (let i = 0; i < STARTUP_PREVIEW_TIERS.length; i += 1) {
+          const { maxEdge, quality } = STARTUP_PREVIEW_TIERS[i];
+          const encoded = makeScaledImageDataUrl(image, maxEdge, quality);
+          const isLast = i === STARTUP_PREVIEW_TIERS.length - 1;
+          if (encoded.length <= STARTUP_PREVIEW_MAX_CHARS || isLast) {
+            if (tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: false, maxEdge }, encoded)) {
+              return;
+            }
+          }
+        }
+      }
+
+      clearStartupPreview();
     } catch (_) {
       // The full image stays in IndexedDB if a preview cannot be stored.
+      clearStartupPreview();
     }
   }
 
@@ -85,8 +238,11 @@
         request.onupgradeneeded = () => {
           const db = request.result;
           if (!db.objectStoreNames.contains(WALLPAPERS)) db.createObjectStore(WALLPAPERS, { keyPath: 'id' });
-          db.createObjectStore(LIBRARY);
-          db.createObjectStore(THUMBNAILS);
+          if (!db.objectStoreNames.contains(LIBRARY)) db.createObjectStore(LIBRARY);
+          if (!db.objectStoreNames.contains(THUMBNAILS)) db.createObjectStore(THUMBNAILS);
+          if (!db.objectStoreNames.contains(ONLINE_WALLPAPERS)) {
+            db.createObjectStore(ONLINE_WALLPAPERS, { keyPath: 'id' });
+          }
         };
         request.onsuccess = () => {
           const db = request.result;
@@ -137,6 +293,16 @@
     }
   }
 
+  function isBingId(id) {
+    return typeof id === 'string' && id.startsWith('bing:');
+  }
+
+  function parseDateKeyMs(dateKey) {
+    const match = /^(\d{4})(\d{2})(\d{2})$/.exec(String(dateKey || ''));
+    if (!match) return NaN;
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
+  }
+
   function metadata(record) {
     return {
       id: record.id,
@@ -149,13 +315,69 @@
     };
   }
 
+  function onlineMetadata(record) {
+    return {
+      id: record.id,
+      provider: record.provider || 'bing',
+      dateKey: String(record.dateKey || ''),
+      title: record.title || '',
+      copyright: record.copyright || '',
+      copyrightLink: record.copyrightLink || '',
+      imageUrl: record.imageUrl || '',
+      uhdImageUrl: record.uhdImageUrl || '',
+      brightness: record.brightness,
+      complexity: record.complexity,
+      fetchedAt: Number(record.fetchedAt) || Date.now(),
+      hasData: Boolean(record.hasData || isSafeImageDataUrl(record.data)),
+    };
+  }
+
+  function getReadyOnlineWallpapers(state) {
+    if (!state?.bingEnabled || !Array.isArray(state.onlineWallpapers)) return [];
+    return state.onlineWallpapers.filter((item) => item?.hasData);
+  }
+
+  function canUseRotationInLibrary(state) {
+    if (!Object.hasOwn(ROTATION_INTERVALS, state.wallpaperRotation)) return false;
+    if (state.wallpapers.length >= 2) return true;
+    return Boolean(state.bingEnabled && state.onlineWallpapers.length >= 2);
+  }
+
   function normalizeLibrary(state) {
-    if (!Object.hasOwn(ROTATION_INTERVALS, state.wallpaperRotation) || state.wallpapers.length < 2) {
+    state.wallpaperSource = state.wallpaperSource === 'bing' ? 'bing' : 'local';
+    state.bingEnabled = state.bingEnabled === true;
+    state.bingAutoDaily = state.bingAutoDaily !== false;
+    state.activeBingDateKey = typeof state.activeBingDateKey === 'string' ? state.activeBingDateKey : '';
+    state.bingLastSyncDate = typeof state.bingLastSyncDate === 'string' ? state.bingLastSyncDate : '';
+    state.showWallpaperAttribution = state.showWallpaperAttribution !== false;
+    state.onlineWallpapers = Array.isArray(state.onlineWallpapers)
+      ? state.onlineWallpapers.map(onlineMetadata).sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+      : [];
+    if (!canUseRotationInLibrary(state)) {
       state.wallpaperRotation = 'off';
     }
     if (!state.wallpapers.some(({ id }) => id === state.activeWallpaperId)) {
       state.activeWallpaperId = state.wallpapers[0]?.id || '';
     }
+    if (!state.bingEnabled && state.wallpaperSource === 'bing') {
+      state.wallpaperSource = 'local';
+    }
+    if (state.onlineWallpapers.length > 0
+      && !state.onlineWallpapers.some((item) => item.dateKey === state.activeBingDateKey)) {
+      const preferred = state.onlineWallpapers.find((item) => item.hasData) || state.onlineWallpapers[0];
+      state.activeBingDateKey = preferred.dateKey;
+    }
+  }
+
+  function resolveStartupActive(state) {
+    if (state.bgMode !== 'wallpaper') return null;
+    if (state.wallpaperSource === 'bing' && state.bingEnabled) {
+      const items = Array.isArray(state.onlineWallpapers) ? state.onlineWallpapers : [];
+      const active = items.find((item) => item.dateKey === state.activeBingDateKey);
+      if (active?.hasData) return active;
+      return items.find((item) => item.hasData) || null;
+    }
+    return state.wallpapers.find(({ id }) => id === state.activeWallpaperId) || null;
   }
 
   function getLibrary() {
@@ -167,17 +389,23 @@
     return transact([LIBRARY], 'readwrite', async (tx) => {
       const state = await resultOf(tx.objectStore(LIBRARY).get(LIBRARY_KEY));
       if (!state) return;
-      const active = state.wallpapers.find(({ id }) => id === state.activeWallpaperId);
+      const active = resolveStartupActive(state);
       const projection = JSON.stringify({
         revision: state.revision,
         bgMode: state.bgMode,
+        wallpaperSource: state.wallpaperSource,
+        bingEnabled: state.bingEnabled,
         activeWallpaperId: state.activeWallpaperId,
+        activeBingDateKey: state.activeBingDateKey,
+        activeStartupId: active?.id || '',
         wallpapers: active ? [active] : [],
       });
       try {
-        const previewId = readCache(STARTUP_PREVIEW_KEY)?.id;
-        if (previewId && !state.wallpapers.some(({ id }) => id === previewId)) {
-          localStorage.removeItem(STARTUP_PREVIEW_KEY);
+        const previewId = readCache(STARTUP_PREVIEW_META_KEY)?.id || readCache(STARTUP_PREVIEW_KEY)?.id;
+        const stillExists = state.wallpapers.some(({ id }) => id === previewId)
+          || state.onlineWallpapers?.some(({ id }) => id === previewId);
+        if (previewId && !stillExists) {
+          clearStartupPreview();
         }
         if (localStorage.getItem(STARTUP_LIBRARY_KEY) !== projection) {
           localStorage.setItem(STARTUP_LIBRARY_KEY, projection);
@@ -191,10 +419,44 @@
 
   async function initialize(oldName) {
     const legacy = window.__willowPreferences.readLegacy();
-    const state = await transact([LIBRARY, WALLPAPERS], 'readwrite', async (tx) => {
+    const state = await transact([LIBRARY, WALLPAPERS, ONLINE_WALLPAPERS], 'readwrite', async (tx) => {
       const library = tx.objectStore(LIBRARY);
       const current = await resultOf(library.get(LIBRARY_KEY));
-      if (current) return current;
+      if (current) {
+        const needsSchemaUpgrade = !Object.hasOwn(current, 'wallpaperSource')
+          || !Array.isArray(current.onlineWallpapers);
+        let onlinePruned = false;
+        const onlineStore = tx.objectStore(ONLINE_WALLPAPERS);
+        const now = Date.now();
+        const existingOnline = await resultOf(onlineStore.getAll()) || [];
+        const activeOnlineId = current.activeBingDateKey ? `bing:${current.activeBingDateKey}` : '';
+        const metaIds = new Set((Array.isArray(current.onlineWallpapers) ? current.onlineWallpapers : []).map((w) => w?.id));
+        const survivingOnline = [];
+        for (const rec of existingOnline) {
+          if (!rec?.id) continue;
+          const ageByFetch = now - (Number(rec.fetchedAt) || now);
+          const dateMs = parseDateKeyMs(rec.dateKey);
+          const ageByDate = Number.isFinite(dateMs) ? (now - dateMs) : 0;
+          const stale = (ageByFetch > ONLINE_CACHE_MAX_AGE_MS || ageByDate > ONLINE_CACHE_MAX_AGE_MS)
+            && rec.id !== activeOnlineId;
+          const orphan = !metaIds.has(rec.id) && ageByFetch > ONLINE_CACHE_MAX_AGE_MS && rec.id !== activeOnlineId;
+          if (stale || orphan) {
+            await resultOf(onlineStore.delete(rec.id));
+            thumbnailCache.delete(rec.id);
+            onlinePruned = true;
+          } else {
+            survivingOnline.push(onlineMetadata(rec));
+          }
+        }
+        if (onlinePruned && survivingOnline.length !== (current.onlineWallpapers?.length || 0)) {
+          current.onlineWallpapers = survivingOnline;
+        }
+        normalizeLibrary(current);
+        if (needsSchemaUpgrade || onlinePruned) {
+          await resultOf(library.put(current, LIBRARY_KEY));
+        }
+        return current;
+      }
 
       const images = tx.objectStore(WALLPAPERS);
       const wallpapers = [];
@@ -207,6 +469,13 @@
         wallpaperRotation: legacy.wallpaperRotation || 'off',
         wallpaperRotationMode: legacy.wallpaperRotationMode === 'random' ? 'random' : 'sequence',
         lastWallpaperRotationAt: Number(legacy.lastWallpaperRotationAt) || 0,
+        wallpaperSource: 'local',
+        bingEnabled: false,
+        bingAutoDaily: true,
+        activeBingDateKey: '',
+        bingLastSyncDate: '',
+        showWallpaperAttribution: true,
+        onlineWallpapers: [],
       };
       const entries = Array.isArray(legacy.wallpapers) ? legacy.wallpapers : [];
       for (const entry of entries) {
@@ -269,9 +538,33 @@
     return result;
   }
 
+  function readRecord(id) {
+    if (!id) return Promise.resolve(null);
+    const storeName = isBingId(id) ? ONLINE_WALLPAPERS : WALLPAPERS;
+    return transact([storeName], 'readonly', (tx) => resultOf(tx.objectStore(storeName).get(id)));
+  }
+
+  function preload(id) {
+    if (!id || typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (preloadedRecord && preloadedRecord.id === id) return preloadedRecord.promise;
+    const promise = readRecord(id).catch(() => null);
+    preloadedRecord = { id, promise };
+    return promise;
+  }
+
   function get(id) {
     if (!id) return Promise.resolve(null);
-    return transact([WALLPAPERS], 'readonly', (tx) => resultOf(tx.objectStore(WALLPAPERS).get(id)));
+    if (preloadedRecord && preloadedRecord.id === id) {
+      const { promise } = preloadedRecord;
+      preloadedRecord = null;
+      return promise.then((record) => record || readRecord(id));
+    }
+    return readRecord(id);
+  }
+
+  function getOnlineWallpaper(id) {
+    if (!isBingId(id)) return Promise.resolve(null);
+    return transact([ONLINE_WALLPAPERS], 'readonly', (tx) => resultOf(tx.objectStore(ONLINE_WALLPAPERS).get(id)));
   }
 
   async function imageHash(data) {
@@ -305,15 +598,20 @@
         await resultOf(tx.objectStore(WALLPAPERS).add(saved));
         if (thumbnail) await resultOf(tx.objectStore(THUMBNAILS).put(thumbnail, saved.id));
         const first = state.wallpapers.length === 0;
+        const shouldActivate = Boolean(activate) || (first && state.wallpaperSource !== 'bing');
         state.wallpapers.push(metadata(saved));
-        if (first || activate) {
+        if (shouldActivate) {
+          state.wallpaperSource = 'local';
           state.bgMode = 'wallpaper';
           state.activeWallpaperId = saved.id;
           state.lastWallpaperRotationAt = Date.now();
         }
         return { changed: true, added: saved.id };
       });
-      if (!result.missing) return result;
+      if (!result.missing) {
+        if (result.added && thumbnail) setCachedThumbnail(result.added, thumbnail);
+        return result;
+      }
       for (const item of result.missing) {
         const saved = await get(item.id);
         hashes.set(item.id, await imageHash(saved?.data).catch(() => null));
@@ -321,9 +619,9 @@
     }
   }
 
-  function removeWallpapers(ids) {
+  async function removeWallpapers(ids) {
     const requested = new Set(ids);
-    return changeLibrary([WALLPAPERS, THUMBNAILS], async (state, tx) => {
+    const result = await changeLibrary([WALLPAPERS, THUMBNAILS], async (state, tx) => {
       const removed = state.wallpapers.filter(({ id }) => requested.has(id));
       if (!removed.length) return { changed: false, deletedCount: 0 };
       const activeIndex = state.wallpapers.findIndex(({ id }) => id === state.activeWallpaperId);
@@ -340,6 +638,10 @@
       if (!state.wallpapers.length) state.lastWallpaperRotationAt = Date.now();
       return { changed: true, deletedCount: removed.length };
     });
+    if (result.changed) {
+      requested.forEach((id) => thumbnailCache.delete(id));
+    }
+    return result;
   }
 
   function setMode(mode) {
@@ -354,6 +656,7 @@
   function activate(id) {
     return changeLibrary([], (state) => {
       if (!state.wallpapers.some((item) => item.id === id)) return { changed: false };
+      state.wallpaperSource = 'local';
       state.activeWallpaperId = id;
       state.bgMode = 'wallpaper';
       state.lastWallpaperRotationAt = Date.now();
@@ -385,7 +688,30 @@
   function rotateIfDue(now) {
     return changeLibrary([], (state) => {
       const interval = ROTATION_INTERVALS[state.wallpaperRotation];
-      if (!interval || state.bgMode !== 'wallpaper' || state.wallpapers.length < 2 || !state.activeWallpaperId) {
+      if (!interval || state.bgMode !== 'wallpaper') {
+        return { changed: false };
+      }
+
+      if (state.wallpaperSource === 'bing') {
+        const readyPool = getReadyOnlineWallpapers(state);
+        if (!state.bingEnabled || readyPool.length < 2 || !state.activeBingDateKey) {
+          return { changed: false };
+        }
+        if (state.lastWallpaperRotationAt) {
+          if (now - state.lastWallpaperRotationAt < interval) return { changed: false };
+          const candidates = readyPool.filter((item) => item.dateKey !== state.activeBingDateKey);
+          if (!candidates.length) return { changed: false };
+          const index = readyPool.findIndex((item) => item.dateKey === state.activeBingDateKey);
+          const next = state.wallpaperRotationMode === 'random'
+            ? candidates[Math.floor(Math.random() * candidates.length)]
+            : readyPool[(index >= 0 ? index + 1 : 0) % readyPool.length];
+          state.activeBingDateKey = next.dateKey;
+        }
+        state.lastWallpaperRotationAt = now;
+        return { changed: true };
+      }
+
+      if (state.wallpapers.length < 2 || !state.activeWallpaperId) {
         return { changed: false };
       }
       if (state.lastWallpaperRotationAt) {
@@ -402,6 +728,23 @@
   }
 
   function updateAnalysis(id, brightness, complexity) {
+    if (isBingId(id)) {
+      return changeLibrary([ONLINE_WALLPAPERS], async (state, tx) => {
+        const item = state.onlineWallpapers?.find((wallpaper) => wallpaper.id === id);
+        if (!item || (item.brightness === brightness && item.complexity === complexity)) {
+          return { changed: false };
+        }
+        Object.assign(item, { brightness, complexity });
+        const store = tx.objectStore(ONLINE_WALLPAPERS);
+        const existing = await resultOf(store.get(id));
+        if (existing) {
+          existing.brightness = brightness;
+          existing.complexity = complexity;
+          await resultOf(store.put(existing));
+        }
+        return { changed: true };
+      });
+    }
     return changeLibrary([], (state) => {
       const item = state.wallpapers.find((wallpaper) => wallpaper.id === id);
       if (!item || (item.brightness === brightness && item.complexity === complexity)) return { changed: false };
@@ -410,7 +753,189 @@
     });
   }
 
+  async function upsertOnlineWallpapers(items, { syncDate, activateDateKey, activateSource } = {}) {
+    const incomingList = Array.isArray(items) ? items : [];
+    const now = Date.now();
+    return changeLibrary([ONLINE_WALLPAPERS], async (state, tx) => {
+      const store = tx.objectStore(ONLINE_WALLPAPERS);
+      const existingRecords = await resultOf(store.getAll()) || [];
+      const byId = new Map();
+      for (const rec of existingRecords) {
+        if (rec?.id) byId.set(rec.id, rec);
+      }
+
+      for (const entry of incomingList) {
+        if (!entry?.id || !entry?.dateKey) continue;
+        const prev = byId.get(entry.id);
+        const merged = {
+          ...(prev || {}),
+          id: entry.id,
+          provider: entry.provider || 'bing',
+          dateKey: String(entry.dateKey),
+          title: entry.title || prev?.title || '',
+          copyright: entry.copyright || prev?.copyright || '',
+          copyrightLink: entry.copyrightLink || prev?.copyrightLink || '',
+          imageUrl: entry.imageUrl || prev?.imageUrl || '',
+          uhdImageUrl: entry.uhdImageUrl || prev?.uhdImageUrl || '',
+          fetchedAt: prev?.fetchedAt || now,
+        };
+        byId.set(merged.id, merged);
+      }
+
+      const sortedAll = Array.from(byId.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      let nextActiveDateKey = state.activeBingDateKey;
+      if (activateDateKey && sortedAll.some((item) => item.dateKey === activateDateKey)) {
+        nextActiveDateKey = activateDateKey;
+      } else if (!nextActiveDateKey || !sortedAll.some((item) => item.dateKey === nextActiveDateKey)) {
+        const preferred = sortedAll.find((item) => isSafeImageDataUrl(item.data)) || sortedAll[0];
+        nextActiveDateKey = preferred?.dateKey || '';
+      }
+
+      const surviving = [];
+      for (const rec of sortedAll) {
+        const ageByFetch = now - (Number(rec.fetchedAt) || now);
+        const dateMs = parseDateKeyMs(rec.dateKey);
+        const ageByDate = Number.isFinite(dateMs) ? (now - dateMs) : 0;
+        const stale = (ageByFetch > ONLINE_CACHE_MAX_AGE_MS || ageByDate > ONLINE_CACHE_MAX_AGE_MS)
+          && rec.dateKey !== nextActiveDateKey;
+        if (stale) {
+          await resultOf(store.delete(rec.id));
+          thumbnailCache.delete(rec.id);
+        } else {
+          await resultOf(store.put(rec));
+          surviving.push(onlineMetadata(rec));
+        }
+      }
+
+      const prevActiveDateKey = state.activeBingDateKey;
+      const prevSource = state.wallpaperSource;
+      state.onlineWallpapers = surviving.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      state.activeBingDateKey = nextActiveDateKey;
+      if (typeof syncDate === 'string' && syncDate) {
+        state.bingLastSyncDate = syncDate;
+      }
+      if (activateSource) {
+        state.bingEnabled = true;
+        state.wallpaperSource = 'bing';
+        state.bgMode = 'wallpaper';
+      }
+      if (state.activeBingDateKey !== prevActiveDateKey || (activateSource && prevSource !== 'bing')) {
+        state.lastWallpaperRotationAt = now;
+      }
+      return {
+        changed: true,
+        activeId: state.activeBingDateKey ? `bing:${state.activeBingDateKey}` : '',
+      };
+    });
+  }
+
+  async function setOnlineWallpaperAsset(id, { data, thumbnail, brightness, complexity }) {
+    if (!isBingId(id) || !isSafeImageDataUrl(data)) return { changed: false };
+    const result = await changeLibrary([ONLINE_WALLPAPERS], async (state, tx) => {
+      const store = tx.objectStore(ONLINE_WALLPAPERS);
+      const existing = await resultOf(store.get(id));
+      const meta = state.onlineWallpapers?.find((item) => item.id === id);
+      if (!existing && !meta) return { changed: false };
+      const updated = {
+        ...(meta || {}),
+        ...(existing || {}),
+        id,
+        data,
+        thumbnail: isSafeImageDataUrl(thumbnail) ? thumbnail : (existing?.thumbnail || ''),
+        brightness,
+        complexity,
+        hasData: true,
+        fetchedAt: existing?.fetchedAt || meta?.fetchedAt || Date.now(),
+      };
+      await resultOf(store.put(updated));
+      if (!Array.isArray(state.onlineWallpapers)) state.onlineWallpapers = [];
+      const index = state.onlineWallpapers.findIndex((item) => item.id === id);
+      const summary = onlineMetadata(updated);
+      if (index >= 0) state.onlineWallpapers[index] = summary;
+      else state.onlineWallpapers.push(summary);
+      return { changed: true };
+    });
+    if (result.changed && isSafeImageDataUrl(thumbnail)) {
+      setCachedThumbnail(id, thumbnail);
+    }
+    return result;
+  }
+
+  function setBingConfig(patch = {}) {
+    const allowed = [
+      'bingEnabled',
+      'bingAutoDaily',
+      'wallpaperSource',
+      'activeBingDateKey',
+      'bingLastSyncDate',
+      'showWallpaperAttribution',
+      'bgMode',
+    ];
+    return changeLibrary([], (state) => {
+      let changed = false;
+      const prevActiveDateKey = state.activeBingDateKey;
+      const prevSource = state.wallpaperSource;
+      const prevMode = state.bgMode;
+      for (const key of allowed) {
+        if (!Object.hasOwn(patch, key)) continue;
+        if (state[key] !== patch[key]) {
+          state[key] = patch[key];
+          changed = true;
+        }
+      }
+      if (!changed) return { changed: false };
+      if (
+        state.activeBingDateKey !== prevActiveDateKey
+        || (state.wallpaperSource === 'bing' && prevSource !== 'bing')
+        || (state.wallpaperSource === 'bing' && state.bgMode === 'wallpaper' && prevMode !== 'wallpaper')
+      ) {
+        state.lastWallpaperRotationAt = Date.now();
+      }
+      return { changed: true };
+    });
+  }
+
+  async function saveOnlineToLocal(onlineId) {
+    const record = await getOnlineWallpaper(onlineId);
+    if (!record || !isSafeImageDataUrl(record.data)) {
+      return { added: '', duplicate: false, unavailable: true };
+    }
+    let thumb = isSafeImageDataUrl(record.thumbnail) ? record.thumbnail : '';
+    if (!thumb) {
+      const image = new Image();
+      image.src = record.data;
+      await image.decode();
+      thumb = makeThumbnail(image);
+    }
+    return addWallpaper({
+      id: crypto.randomUUID(),
+      data: record.data,
+      name: record.title || `Bing ${record.dateKey}`,
+      sourcePath: record.id,
+      brightness: record.brightness,
+      complexity: record.complexity,
+      createdAt: Date.now(),
+    }, thumb, false);
+  }
+
   async function loadThumbnail(id) {
+    if (isBingId(id)) {
+      const record = await getOnlineWallpaper(id);
+      if (!record) return null;
+      if (isSafeImageDataUrl(record.thumbnail)) return record.thumbnail;
+      if (!isSafeImageDataUrl(record.data)) return null;
+      const image = new Image();
+      image.src = record.data;
+      await image.decode();
+      const data = makeThumbnail(image);
+      return transact([ONLINE_WALLPAPERS], 'readwrite', async (tx) => {
+        const latest = await resultOf(tx.objectStore(ONLINE_WALLPAPERS).get(id));
+        if (!latest) return null;
+        latest.thumbnail = data;
+        await resultOf(tx.objectStore(ONLINE_WALLPAPERS).put(latest));
+        return data;
+      });
+    }
     const thumbnail = await transact([THUMBNAILS], 'readonly', (tx) => resultOf(tx.objectStore(THUMBNAILS).get(id)));
     if (thumbnail) return thumbnail;
     const record = await get(id);
@@ -427,8 +952,18 @@
   }
 
   function getThumbnail(id) {
+    const cached = getCachedThumbnail(id);
+    if (cached) return Promise.resolve(cached);
     if (!pendingThumbnails.has(id)) {
-      pendingThumbnails.set(id, loadThumbnail(id).finally(() => pendingThumbnails.delete(id)));
+      pendingThumbnails.set(
+        id,
+        loadThumbnail(id)
+          .then((data) => {
+            if (data) setCachedThumbnail(id, data);
+            return data;
+          })
+          .finally(() => pendingThumbnails.delete(id)),
+      );
     }
     return pendingThumbnails.get(id);
   }
@@ -439,11 +974,20 @@
     subscribe(listener) {
       libraryListeners.add(listener);
     },
+    isSafeImageDataUrl,
+    getCachedThumbnail,
     readStartupLibrary,
     getStartupPreview,
+    hasCurrentStartupPreview,
     saveStartupPreview,
+    getStartupAppearanceKey,
+    getStartupAppearance,
+    saveStartupAppearance,
+    clearStartupAppearance,
     makeThumbnail,
+    preload,
     get,
+    getOnlineWallpaper,
     getThumbnail,
     addWallpaper,
     removeWallpapers,
@@ -453,6 +997,10 @@
     setRotation,
     rotateIfDue,
     updateAnalysis,
+    upsertOnlineWallpapers,
+    setOnlineWallpaperAsset,
+    setBingConfig,
+    saveOnlineToLocal,
     ROTATION_INTERVALS,
   };
 })();

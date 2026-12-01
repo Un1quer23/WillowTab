@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extensionName__",
-  "version": "1.7.9",
+  "version": "1.7.10",
   "default_locale": "zh_CN",
   "description": "__MSG_extensionDescription__",
   "icons": {
@@ -19,6 +19,7 @@
     "https://suggestqueries.google.com/*",
     "https://www.baidu.com/*",
     "https://api.bing.com/*",
-    "https://duckduckgo.com/*"
+    "https://duckduckgo.com/*",
+    "https://www.bing.com/*"
   ]
 }

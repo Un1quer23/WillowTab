@@ -1,23 +1,23 @@
 # WillowTab
 
-一款支持多引擎搜索、本地壁纸、主题和本地优先设置的 Chromium 新标签页扩展。
+一款支持多引擎搜索、本地壁纸、必应每日壁纸、主题和本地优先设置的 Chromium 新标签页扩展。
 
-A Chromium new tab extension with multi-engine search, local wallpapers, themes, and local-first settings.
+A Chromium new tab extension with multi-engine search, local and opt-in Bing wallpapers, themes, and local-first settings.
 
 ## 功能 / Features
 
-- **实时时钟与问候** — 大号数字时钟，根据时段自动问候
-- **多引擎搜索** — Google / Baidu / Bing / DuckDuckGo，一键切换，实时联想
-- **壁纸模式** — 本地图片/文件夹作为背景，支持批量管理、拖拽排序与自动轮播
+- **多样式时钟与副标题** — 6 种时钟样式、12/24 小时制、秒数显示，以及问候语/日期/自定义副标题
+- **多引擎搜索** — 浏览器默认 / Google / Baidu / Bing / DuckDuckGo 一键切换，搜索联想按需申请权限（默认关闭）
+- **壁纸模式** — 本地图片/文件夹导入、批量管理、拖拽排序与自动轮播，支持默认关闭的必应每日壁纸
 - **自适应可读性** — 根据壁纸自动优化文字、控件和搜索框观感
-- **浅色 / 深色主题** — 跟随系统或手动切换，暖色调护眼
-- **字体切换** — 衬线体 / 系统默认 / 等宽体
-- **可调圆角与阴影** — 胶囊 / 微圆 / 方正，阴影强度可调
+- **浅色 / 深色主题与色板** — 跟随系统或手动切换，提供 6 套浅色与 4 套深色精选预设
+- **分屏实时预览设置** — 从搜索引擎菜单或 `Alt + ,` 打开，含首次新手引导
+- **玻璃质感与字体** — 3 种搜索框玻璃风格、可调阴影强度、3 种画布字体与搜索框标语自定义
 - **标签页名称自定义** — 自定义浏览器标签页标题，留空使用默认
 - **中英双语** — 根据浏览器语言自动切换
 - **本地优先** — 个性化设置和壁纸数据保存在浏览器本地
 
-> Live clock with greetings · Multi-engine search · Wallpaper gallery with batch management and rotation · Adaptive readability · Light/dark themes · Font switching · Adjustable radius & shadow · Custom tab title · i18n (zh-CN/en) · Local-first settings
+> 6 clock styles & subtitles · Multi-engine search (Browser Default / Google / Baidu / Bing / DuckDuckGo) with opt-in suggestions · Local wallpaper gallery & opt-in Bing Daily Wallpapers · Adaptive readability · Light/dark themes with 6 light + 4 dark presets · Split-stage live preview settings (`Alt + ,`) & onboarding · 3 search glass styles, shadow strength & 3 canvas fonts · Custom tab title · i18n (zh-CN/en) · Local-first settings
 
 ## 安装 / Install
 
@@ -50,17 +50,24 @@ Edge 用户建议直接从 Microsoft Edge 扩展商店安装：
 
 ```
 WillowTab/
-├── manifest.json          # 扩展配置
-├── newtab.html            # 新标签页
-├── privacy-policy.html    # 隐私政策
+├── manifest.json              # 扩展配置（search + 可选主机权限）
+├── newtab.html                # 新标签页（chrome-store 变体）
+├── privacy-policy.html        # 隐私政策
+├── _locales/                  # 扩展名称与描述多语言文件
 ├── css/
 │   └── style.css
 ├── js/
-│   ├── i18n.js            # 国际化（中/英）
-│   ├── search.js          # 搜索引擎与联想
-│   ├── clock.js           # 时钟与问候
-│   ├── settings.js        # 设置面板
-│   └── theme.js           # 主题管理
+│   ├── assets.js              # 壁纸、缩略图与首屏快照存储
+│   ├── color.js               # OKLCH 对比度求解与旧版色板迁移
+│   ├── i18n.js                # 国际化（中/英）
+│   ├── main.js                # ES Module 应用入口
+│   ├── preferences.js         # 本地设置读写与多标签同步
+│   ├── theme.js               # 主题、首屏背景与时钟水合初始化
+│   ├── wallpaper-color.js     # 壁纸表面采样与控件对比度求解
+│   ├── wallpaper-policy.js    # 壁纸导入校验与去重规则
+│   └── modules/               # 时钟、搜索、设置面板、必应与壁纸视图等模块
+│       └── wallpaper-providers/
+│           └── bing.js        # 必应每日壁纸接口与 URL 安全校验
 └── icons/
 ```
 

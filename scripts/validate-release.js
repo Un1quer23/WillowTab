@@ -10,6 +10,8 @@ const SUGGESTION_ORIGINS = [
   'https://api.bing.com/*',
   'https://duckduckgo.com/*',
 ];
+const BING_WALLPAPER_ORIGIN = 'https://www.bing.com/*';
+const ALL_HOST_ORIGINS = [...SUGGESTION_ORIGINS, BING_WALLPAPER_ORIGIN];
 const targets = [
   {
     name: 'generic',
@@ -220,12 +222,12 @@ function assertVariantSemantics(manifests) {
   const chrome = manifests.find(({ target }) => target.name === 'chrome');
   if (!generic || !chrome) fail('Missing generic or Chrome release target');
 
-  assertExactStringSet(generic.manifest.host_permissions, SUGGESTION_ORIGINS, 'generic host_permissions');
+  assertExactStringSet(generic.manifest.host_permissions, ALL_HOST_ORIGINS, 'generic host_permissions');
   assertExactStringSet(generic.manifest.permissions, [], 'generic permissions');
   assertExactStringSet(generic.manifest.optional_host_permissions, [], 'generic optional_host_permissions');
 
   assertExactStringSet(chrome.manifest.permissions, ['search'], 'chrome permissions');
-  assertExactStringSet(chrome.manifest.optional_host_permissions, SUGGESTION_ORIGINS, 'chrome optional_host_permissions');
+  assertExactStringSet(chrome.manifest.optional_host_permissions, ALL_HOST_ORIGINS, 'chrome optional_host_permissions');
   assertExactStringSet(chrome.manifest.host_permissions, [], 'chrome host_permissions');
 
   for (const { target } of manifests) {
@@ -234,7 +236,29 @@ function assertVariantSemantics(manifests) {
       fail(`${target.name} has an incorrect runtime variant`);
     }
   }
-  for (const file of ['assets.js', 'preferences.js', 'search.js', 'settings.js', 'theme.js', 'wallpaper-color.js', 'wallpaper-policy.js']) {
+  const sharedJsFiles = [
+    'assets.js',
+    'color.js',
+    'main.js',
+    'modules/clock.js',
+    'modules/clock-renderers.js',
+    'modules/clock-settings.js',
+    'modules/modal.js',
+    'modules/onboarding.js',
+    'modules/search.js',
+    'modules/settings-panel.js',
+    'modules/theme-picker.js',
+    'modules/toast.js',
+    'modules/wallpaper-bing.js',
+    'modules/wallpaper-gallery.js',
+    'modules/wallpaper-providers/bing.js',
+    'modules/wallpaper-view.js',
+    'preferences.js',
+    'theme.js',
+    'wallpaper-color.js',
+    'wallpaper-policy.js',
+  ];
+  for (const file of sharedJsFiles) {
     const genericFile = fs.readFileSync(path.join(generic.target.cwd, 'js', file));
     const chromeFile = fs.readFileSync(path.join(chrome.target.cwd, 'js', file));
     if (!genericFile.equals(chromeFile)) fail(`generic and Chrome Store ${file} differ`);
