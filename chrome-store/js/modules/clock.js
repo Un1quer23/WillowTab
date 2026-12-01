@@ -16,10 +16,10 @@ export function resolveClockSubtitleMode(prefs = {}) {
   if (SUBTITLE_MODES.includes(prefs.clockSubtitleMode)) {
     return prefs.clockSubtitleMode;
   }
-  if (prefs.showGreeting === false) {
-    return 'none';
+  if (prefs.showGreeting === true) {
+    return 'greeting';
   }
-  return 'greeting';
+  return 'none';
 }
 
 export function getGreetingSlot(date = new Date()) {
