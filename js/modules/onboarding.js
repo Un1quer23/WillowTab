@@ -1,3 +1,5 @@
+import { focusWhenAvailable, getFocusableElements, setPageInert } from './modal.js';
+
 const ONBOARDING_STORAGE_KEY = 'willowtab-onboarding-v1';
 
 export function shouldShowChromeFooterStep() {
@@ -127,77 +129,211 @@ export function initOnboarding({ t, onOpenSettings }) {
     actionHintEl.hidden = false;
   }
 
+  function getSpotlightBgRegions() {
+    return [
+      document.querySelector('.clock-section'),
+      document.getElementById('search-input'),
+      document.getElementById('search-submit'),
+      document.querySelector('.wallpaper-attribution'),
+    ].filter(Boolean);
+  }
+
+  function syncBackgroundInert(step, isActive) {
+    const spotlightBgRegions = getSpotlightBgRegions();
+    if (!isActive) {
+      setPageInert(false);
+      spotlightBgRegions.forEach((region) => { region.inert = false; });
+      card.setAttribute('aria-modal', 'false');
+      return;
+    }
+    card.setAttribute('aria-modal', 'true');
+    if (step?.spotlightEngine) {
+      setPageInert(false);
+      spotlightBgRegions.forEach((region) => { region.inert = true; });
+    } else {
+      spotlightBgRegions.forEach((region) => { region.inert = false; });
+      setPageInert(true);
+    }
+  }
+
+  function getAllowedFocusables(step) {
+    const allowed = [...getFocusableElements(card)];
+    if (
+      step?.spotlightEngine
+      && engineToggle
+      && !engineToggle.disabled
+      && !engineToggle.closest('[hidden], [inert]')
+      && engineToggle.getClientRects().length > 0
+    ) {
+      allowed.push(engineToggle);
+    }
+    return allowed;
+  }
+
+  function isTargetAllowed(target, step) {
+    if (!target || !(target instanceof Element)) return false;
+    if (card.contains(target)) return true;
+    if (step?.spotlightEngine) {
+      if (engineToggle && (target === engineToggle || engineToggle.contains(target))) return true;
+      if (engineDropdown?.classList.contains('visible') && engineDropdown.contains(target)) return true;
+    }
+    return false;
+  }
+
   function syncMenuSpotlight(step) {
     if (!engineDropdown) return;
     const shouldHighlight = Boolean(active && step?.spotlightEngine && dropdownOpen && engineDropdown.classList.contains('visible'));
     engineDropdown.querySelectorAll('.engine-dropdown-settings').forEach((item) => {
       item.classList.toggle('onboarding-menu-spotlight', shouldHighlight);
+      if (shouldHighlight && engineDropdown.scrollHeight > engineDropdown.clientHeight) {
+        item.scrollIntoView({ block: 'nearest' });
+      }
     });
+  }
+
+  function clearCardLayoutOverrides() {
+    card.classList.remove('is-anchored', 'is-compact', 'is-micro', 'is-banner');
+    card.style.removeProperty('top');
+    card.style.removeProperty('left');
+    card.style.removeProperty('max-height');
+  }
+
+  function placeCardInVerticalSlot({ left, slotTop, slotHeight, anchorToBottom, viewportWidth, margin }) {
+    const safeSlot = Math.max(48, Math.floor(slotHeight));
+    let rect = card.getBoundingClientRect();
+    if (rect.height > safeSlot) {
+      card.classList.add('is-compact');
+      rect = card.getBoundingClientRect();
+    }
+    if (rect.height > safeSlot) {
+      card.classList.add('is-micro');
+      rect = card.getBoundingClientRect();
+    }
+    if (rect.height > safeSlot && actionHintEl && !actionHintEl.hidden) {
+      card.classList.add('is-banner');
+      rect = card.getBoundingClientRect();
+    }
+    if (rect.height > safeSlot) {
+      card.style.maxHeight = `${safeSlot}px`;
+      rect = card.getBoundingClientRect();
+    }
+    const finalHeight = Math.min(rect.height, safeSlot);
+    const clampedLeft = Math.max(margin, Math.min(left, viewportWidth - rect.width - margin));
+    const top = anchorToBottom
+      ? Math.max(slotTop, slotTop + safeSlot - finalHeight)
+      : slotTop;
+    card.style.left = `${Math.round(clampedLeft)}px`;
+    card.style.top = `${Math.round(top)}px`;
   }
 
   function positionCard(step) {
     if (!active) return;
     const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
     const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
-    card.style.removeProperty('top');
-    card.style.removeProperty('left');
+    clearCardLayoutOverrides();
 
     const isSpotlight = Boolean(step?.spotlightEngine && engineToggle);
-    const menuOpen = Boolean(isSpotlight && dropdownOpen && engineDropdown?.classList.contains('visible'));
-
-    if (!isSpotlight || (!menuOpen && viewportWidth <= 640)) {
-      card.classList.remove('is-anchored');
+    if (!isSpotlight) {
       return;
     }
 
+    const menuOpen = Boolean(dropdownOpen && engineDropdown?.classList.contains('visible'));
     card.classList.add('is-anchored');
     const anchorEl = engineToggle.querySelector('.search-control-visual') || engineToggle;
     const engineRect = anchorEl.getBoundingClientRect();
     const cardRect = card.getBoundingClientRect();
-    const margin = 16;
+    const tightViewport = viewportWidth <= 480 || viewportHeight <= 540;
+    const margin = tightViewport ? 8 : 16;
+    const gap = tightViewport ? 8 : 14;
+
+    if (!engineRect.width || !cardRect.width) {
+      clearCardLayoutOverrides();
+      return;
+    }
 
     if (menuOpen) {
       const ddRect = engineDropdown.getBoundingClientRect();
-      const gap = 16;
-      if (ddRect.width && cardRect.width && ddRect.right + gap + cardRect.width <= viewportWidth - margin) {
-        const left = ddRect.right + gap;
-        const top = Math.max(margin, Math.min(engineRect.top, viewportHeight - cardRect.height - margin));
+      const sideGap = tightViewport ? 10 : 16;
+      const obsTop = Math.min(engineRect.top, ddRect.top);
+      const obsBottom = Math.max(engineRect.bottom, ddRect.bottom);
+      const obsRight = Math.max(engineRect.right, ddRect.right);
+
+      if (ddRect.width && obsRight + sideGap + cardRect.width <= viewportWidth - margin) {
+        const left = obsRight + sideGap;
+        const maxSideHeight = viewportHeight - margin * 2;
+        if (cardRect.height > maxSideHeight) {
+          card.classList.add('is-compact');
+          card.style.maxHeight = `${Math.max(80, Math.floor(maxSideHeight))}px`;
+        }
+        const finalRect = card.getBoundingClientRect();
+        const top = Math.max(margin, Math.min(engineRect.top, viewportHeight - finalRect.height - margin));
         card.style.left = `${Math.round(left)}px`;
         card.style.top = `${Math.round(top)}px`;
         return;
       }
-      if (cardRect.height && engineRect.top - gap - cardRect.height >= margin) {
-        const left = Math.max(margin, Math.min((viewportWidth - cardRect.width) / 2, viewportWidth - cardRect.width - margin));
-        const top = engineRect.top - gap - cardRect.height;
-        card.style.left = `${Math.round(left)}px`;
-        card.style.top = `${Math.round(top)}px`;
-        return;
+
+      const availAbove = obsTop - gap - margin;
+      const availBelow = viewportHeight - obsBottom - gap - margin;
+      const centeredLeft = (viewportWidth - cardRect.width) / 2;
+
+      if (availAbove >= availBelow) {
+        placeCardInVerticalSlot({
+          left: centeredLeft,
+          slotTop: margin,
+          slotHeight: availAbove,
+          anchorToBottom: true,
+          viewportWidth,
+          margin,
+        });
+      } else {
+        placeCardInVerticalSlot({
+          left: centeredLeft,
+          slotTop: obsBottom + gap,
+          slotHeight: availBelow,
+          anchorToBottom: false,
+          viewportWidth,
+          margin,
+        });
       }
-      const left = Math.max(margin, Math.min((viewportWidth - cardRect.width) / 2, viewportWidth - cardRect.width - margin));
-      card.style.left = `${Math.round(left)}px`;
-      card.style.top = `${margin}px`;
       return;
     }
 
-    const gap = 14;
-    if (!engineRect.width || !cardRect.width) {
-      card.classList.remove('is-anchored');
+    const availBelow = viewportHeight - engineRect.bottom - gap - margin;
+    const availAbove = engineRect.top - gap - margin;
+    const preferredLeft = engineRect.left - 8;
+
+    if (availBelow >= cardRect.height || (availBelow >= availAbove && availBelow >= 120)) {
+      placeCardInVerticalSlot({
+        left: preferredLeft,
+        slotTop: engineRect.bottom + gap,
+        slotHeight: availBelow,
+        anchorToBottom: false,
+        viewportWidth,
+        margin,
+      });
       return;
     }
-    const left = Math.max(margin, Math.min(engineRect.left - 8, viewportWidth - cardRect.width - margin));
-    if (engineRect.bottom + gap + cardRect.height <= viewportHeight - margin) {
-      const top = Math.max(margin, engineRect.bottom + gap);
-      card.style.left = `${Math.round(left)}px`;
-      card.style.top = `${Math.round(top)}px`;
+
+    if (availAbove >= availBelow) {
+      placeCardInVerticalSlot({
+        left: preferredLeft,
+        slotTop: margin,
+        slotHeight: availAbove,
+        anchorToBottom: true,
+        viewportWidth,
+        margin,
+      });
       return;
     }
-    if (engineRect.top - gap - cardRect.height >= margin) {
-      const top = engineRect.top - gap - cardRect.height;
-      card.style.left = `${Math.round(left)}px`;
-      card.style.top = `${Math.round(top)}px`;
-      return;
-    }
-    card.classList.remove('is-anchored');
+
+    placeCardInVerticalSlot({
+      left: preferredLeft,
+      slotTop: engineRect.bottom + gap,
+      slotHeight: availBelow,
+      anchorToBottom: false,
+      viewportWidth,
+      margin,
+    });
   }
 
   function renderStep() {
@@ -224,6 +360,7 @@ export function initOnboarding({ t, onOpenSettings }) {
     if (engineToggle) {
       engineToggle.classList.toggle('onboarding-spotlight', Boolean(step.spotlightEngine));
     }
+    syncBackgroundInert(step, true);
     syncMenuSpotlight(step);
 
     skipBtn.hidden = mandatory;
@@ -236,6 +373,9 @@ export function initOnboarding({ t, onOpenSettings }) {
 
     if (isMandatoryPractice && document.activeElement === nextBtn) {
       engineToggle?.focus();
+    } else if (!isTargetAllowed(document.activeElement, step)) {
+      const allowed = getAllowedFocusables(step);
+      (allowed[0] || card).focus();
     }
 
     requestAnimationFrame(() => positionCard(step));
@@ -252,14 +392,12 @@ export function initOnboarding({ t, onOpenSettings }) {
     engineDropdown?.querySelectorAll('.onboarding-menu-spotlight').forEach((item) => {
       item.classList.remove('onboarding-menu-spotlight');
     });
+    syncBackgroundInert(null, false);
     if (backdrop) backdrop.hidden = true;
     card.hidden = true;
-    card.classList.remove('is-anchored');
-    card.style.removeProperty('top');
-    card.style.removeProperty('left');
+    clearCardLayoutOverrides();
     if (restoreFocus) {
-      const searchInput = document.getElementById('search-input');
-      searchInput?.focus();
+      focusWhenAvailable(document.getElementById('search-input'));
     }
   }
 
@@ -274,7 +412,10 @@ export function initOnboarding({ t, onOpenSettings }) {
     const step = steps[currentStepIndex];
     syncMenuSpotlight(step);
     renderActionHint(mandatory && Boolean(step?.isPracticeStep));
-    requestAnimationFrame(() => positionCard(step));
+    requestAnimationFrame(() => {
+      syncMenuSpotlight(step);
+      positionCard(step);
+    });
   }
 
   function start({ mandatory: isMandatory = false } = {}) {
@@ -330,14 +471,44 @@ export function initOnboarding({ t, onOpenSettings }) {
   }
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && active && !mandatory) {
+    if (!active) return;
+    if (event.key === 'Escape' && !mandatory && !event.defaultPrevented) {
       event.preventDefault();
       close(true, { markDone: true });
+      return;
+    }
+    if (event.key === 'Tab') {
+      const step = steps[currentStepIndex];
+      const allowed = getAllowedFocusables(step);
+      event.preventDefault();
+      if (!allowed.length) {
+        card.focus();
+        return;
+      }
+      const currentIdx = allowed.indexOf(document.activeElement);
+      if (currentIdx === -1) {
+        (event.shiftKey ? allowed[allowed.length - 1] : allowed[0]).focus();
+      } else {
+        const nextIdx = (currentIdx + (event.shiftKey ? -1 : 1) + allowed.length) % allowed.length;
+        allowed[nextIdx].focus();
+      }
+    }
+  });
+
+  document.addEventListener('focusin', (event) => {
+    if (!active) return;
+    const step = steps[currentStepIndex];
+    if (!isTargetAllowed(event.target, step)) {
+      const allowed = getAllowedFocusables(step);
+      (allowed[0] || card).focus();
     }
   });
 
   window.addEventListener('resize', () => {
-    if (active) positionCard(steps[currentStepIndex]);
+    if (!active) return;
+    requestAnimationFrame(() => {
+      if (active) positionCard(steps[currentStepIndex]);
+    });
   });
 
   return {

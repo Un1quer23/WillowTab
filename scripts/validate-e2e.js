@@ -2912,8 +2912,273 @@ async function main() {
     assert(contrastRatio(parseRgb(secondSuggest.itemFg), compositeOver(secondRgb, { r: 255, g: 255, b: 255 })) >= 4.5, 'Tinted wallpaper suggestion contrast < 4.5 over white');
     await tintCtx.close();
 
+    // 17. Issue #11 regressions:
+    // 17a. Short-viewport (340x400 & 340x480) mandatory onboarding mouse completion in generic & chrome-store
+    for (const variant of [
+      { label: 'generic', pagePath: 'newtab.html' },
+      { label: 'chrome-store', pagePath: 'chrome-store/newtab.html' },
+    ]) {
+      for (const vp of [{ width: 340, height: 400 }, { width: 340, height: 480 }]) {
+        const shortCtx = await setupContext(browser, {
+          viewport: vp,
+          locale: 'zh-CN',
+          skipOnboarding: false,
+        });
+        const shortPage = await shortCtx.newPage();
+        shortPage.on('pageerror', (err) => errors.push(`issue11-short-${variant.label}-${vp.height} pageerror: ${err.message}`));
+        await shortPage.goto(`${baseUrl}/${variant.pagePath}`, { waitUntil: 'networkidle' });
+        await shortPage.waitForSelector('#onboarding-card:not([hidden])');
+        await shortPage.click('#onboarding-next');
+        await shortPage.click('#onboarding-next');
+        await shortPage.waitForFunction(() => document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'));
+        await shortPage.waitForTimeout(180);
+
+        const toggleHitInfo = await shortPage.evaluate(() => {
+          const toggle = document.getElementById('engine-toggle');
+          const visual = toggle.querySelector('.search-control-visual') || toggle;
+          const vRect = visual.getBoundingClientRect();
+          const cRect = document.getElementById('onboarding-card').getBoundingClientRect();
+          const cx = vRect.left + vRect.width / 2;
+          const cy = vRect.top + vRect.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          const overlaps = !(
+            cRect.right <= vRect.left + 1
+            || cRect.left >= vRect.right - 1
+            || cRect.bottom <= vRect.top + 1
+            || cRect.top >= vRect.bottom - 1
+          );
+          return {
+            cx,
+            cy,
+            overlaps,
+            hitOk: Boolean(hit && (hit === toggle || toggle.contains(hit))),
+            hitId: hit?.id || hit?.className || '',
+          };
+        });
+        assert.strictEqual(
+          toggleHitInfo.overlaps,
+          false,
+          `${variant.label} ${vp.width}x${vp.height}: onboarding card overlaps spotlighted #engine-toggle (${JSON.stringify(toggleHitInfo)})`,
+        );
+        assert.strictEqual(
+          toggleHitInfo.hitOk,
+          true,
+          `${variant.label} ${vp.width}x${vp.height}: pointer hit on #engine-toggle blocked by ${toggleHitInfo.hitId}`,
+        );
+
+        await shortPage.mouse.click(toggleHitInfo.cx, toggleHitInfo.cy);
+        await shortPage.waitForSelector('#engine-dropdown.visible');
+        await shortPage.waitForTimeout(200);
+
+        const settingsHitInfo = await shortPage.evaluate(() => {
+          const dd = document.getElementById('engine-dropdown');
+          const settingsBtn = dd.querySelector('.engine-dropdown-settings');
+          const ddRect = dd.getBoundingClientRect();
+          const sRect = settingsBtn.getBoundingClientRect();
+          const cRect = document.getElementById('onboarding-card').getBoundingClientRect();
+          const cx = sRect.left + sRect.width / 2;
+          const cy = sRect.top + sRect.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          const overlapsSettings = !(
+            cRect.right <= sRect.left + 1
+            || cRect.left >= sRect.right - 1
+            || cRect.bottom <= sRect.top + 1
+            || cRect.top >= sRect.bottom - 1
+          );
+          return {
+            cx,
+            cy,
+            inViewport: sRect.top >= 0 && sRect.bottom <= window.innerHeight + 1,
+            inDropdown: sRect.top >= ddRect.top - 1 && sRect.bottom <= ddRect.bottom + 1,
+            overlapsSettings,
+            hitOk: Boolean(hit && (hit === settingsBtn || settingsBtn.contains(hit))),
+            hitId: hit?.id || hit?.className || '',
+          };
+        });
+        assert.strictEqual(
+          settingsHitInfo.inViewport && settingsHitInfo.inDropdown,
+          true,
+          `${variant.label} ${vp.width}x${vp.height}: Settings item must be visible inside dropdown & viewport (${JSON.stringify(settingsHitInfo)})`,
+        );
+        assert.strictEqual(
+          settingsHitInfo.overlapsSettings,
+          false,
+          `${variant.label} ${vp.width}x${vp.height}: onboarding card overlaps Settings menu item (${JSON.stringify(settingsHitInfo)})`,
+        );
+        assert.strictEqual(
+          settingsHitInfo.hitOk,
+          true,
+          `${variant.label} ${vp.width}x${vp.height}: pointer click on Settings item blocked by ${settingsHitInfo.hitId}`,
+        );
+
+        await shortPage.mouse.click(settingsHitInfo.cx, settingsHitInfo.cy);
+        await shortPage.waitForSelector('#settings-panel.is-open');
+        assert.strictEqual(await shortPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), '1');
+        assert.strictEqual(await shortPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
+        await shortCtx.close();
+      }
+    }
+
+    // 17b. Issue #11 #2: Shrinking viewport keeps active 8th suggestion scrolled into view or clears invisible highlight before Enter
+    const resizeSugCtx = await setupContext(browser, { viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
+    const resizeSugPage = await resizeSugCtx.newPage();
+    resizeSugPage.on('pageerror', (err) => errors.push(`issue11-resize-sug pageerror: ${err.message}`));
+    const submittedResizeUrls = [];
+    await resizeSugPage.route(/^https:\/\/(suggestqueries\.google\.com|www\.google\.com)\//, async (route) => {
+      const url = route.request().url();
+      if (url.startsWith('https://suggestqueries.google.com/')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify(['resize', ['resize 1', 'resize 2', 'resize 3', 'resize 4', 'resize 5', 'resize 6', 'resize 7', 'resize 8']]),
+        });
+        return;
+      }
+      submittedResizeUrls.push(url);
+      await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Mock</title>' });
+    });
+    await resizeSugPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await resizeSugPage.click('#search-input');
+    await resizeSugPage.fill('#search-input', 'resize');
+    await resizeSugPage.waitForFunction(() => document.querySelectorAll('#suggestions-dropdown .suggest-item').length === 8);
+    for (let i = 0; i < 8; i += 1) await resizeSugPage.keyboard.press('ArrowDown');
+    await resizeSugPage.waitForTimeout(80);
+    assert.strictEqual(await resizeSugPage.evaluate(() => document.getElementById('search-input').getAttribute('aria-activedescendant')), 'suggestion-7');
+
+    // Shrink viewport from 1280x800 to 1280x600 while dropdown stays open
+    await resizeSugPage.setViewportSize({ width: 1280, height: 600 });
+    await resizeSugPage.waitForTimeout(200);
+    const afterShrink600 = await resizeSugPage.evaluate(() => {
+      const list = document.getElementById('suggestions-dropdown');
+      const item = document.getElementById('suggestion-7');
+      const lRect = list.getBoundingClientRect();
+      const iRect = item.getBoundingClientRect();
+      return {
+        activeDesc: document.getElementById('search-input').getAttribute('aria-activedescendant'),
+        listTop: lRect.top,
+        listBottom: lRect.bottom,
+        itemTop: iRect.top,
+        itemBottom: iRect.bottom,
+        viewportHeight: window.innerHeight,
+      };
+    });
+    assert.strictEqual(afterShrink600.activeDesc, 'suggestion-7', 'At 1280x600, 8th suggestion should remain selected after scrolling into view');
+    assert(
+      afterShrink600.itemTop >= afterShrink600.listTop - 1
+      && afterShrink600.itemBottom <= afterShrink600.listBottom + 1
+      && afterShrink600.itemBottom <= afterShrink600.viewportHeight + 1,
+      `At 1280x600, active 8th suggestion must be fully visible after shrink: ${JSON.stringify(afterShrink600)}`,
+    );
+
+    // Extreme shrink where dropdown height becomes too short to fully display the active item: highlight must clear and Enter must submit typed text, not hidden item
+    await resizeSugPage.setViewportSize({ width: 1280, height: 180 });
+    await resizeSugPage.waitForTimeout(200);
+    const extremeState = await resizeSugPage.evaluate(() => {
+      const list = document.getElementById('suggestions-dropdown');
+      const item = document.getElementById('suggestion-7');
+      const lRect = list.getBoundingClientRect();
+      const iRect = item.getBoundingClientRect();
+      return {
+        activeDesc: document.getElementById('search-input').getAttribute('aria-activedescendant'),
+        fullyVisible: iRect.top >= lRect.top - 1 && iRect.bottom <= lRect.bottom + 1 && iRect.bottom <= window.innerHeight + 1,
+      };
+    });
+    assert(
+      extremeState.fullyVisible || extremeState.activeDesc === null,
+      `Invisible active suggestion must clear aria-activedescendant: ${JSON.stringify(extremeState)}`,
+    );
+    await Promise.all([
+      resizeSugPage.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+      resizeSugPage.keyboard.press('Enter'),
+    ]);
+    if (!extremeState.fullyVisible) {
+      assert.strictEqual(submittedResizeUrls[0], 'https://www.google.com/search?q=resize', 'Enter must submit typed input when active suggestion is not visibly shown');
+    }
+    await resizeSugCtx.close();
+
+    // 17c. Issue #11 #3: Onboarding Tab & Shift+Tab focus trap + inert isolation across all steps in generic & chrome-store
+    for (const variant of [
+      { label: 'generic', pagePath: 'newtab.html' },
+      { label: 'chrome-store', pagePath: 'chrome-store/newtab.html' },
+    ]) {
+      const tabCtx = await setupContext(browser, {
+        viewport: { width: 1280, height: 800 },
+        locale: 'zh-CN',
+        skipOnboarding: false,
+      });
+      const tabPage = await tabCtx.newPage();
+      tabPage.on('pageerror', (err) => errors.push(`issue11-tab-${variant.label} pageerror: ${err.message}`));
+      await tabPage.goto(`${baseUrl}/${variant.pagePath}`, { waitUntil: 'networkidle' });
+      await tabPage.waitForSelector('#onboarding-card:not([hidden])');
+
+      const verifyTabLoop = async (allowEngineToggle, stepLabel) => {
+        for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+          await tabPage.keyboard.press(key);
+          const focusCheck = await tabPage.evaluate((allowEngine) => {
+            const active = document.activeElement;
+            const card = document.getElementById('onboarding-card');
+            const engineToggle = document.getElementById('engine-toggle');
+            const inCard = Boolean(active && card.contains(active));
+            const isEngine = Boolean(allowEngine && active === engineToggle);
+            return {
+              ok: inCard || isEngine,
+              tag: active?.tagName || '',
+              id: active?.id || '',
+              cls: active?.className || '',
+            };
+          }, allowEngineToggle);
+          assert.strictEqual(
+            focusCheck.ok,
+            true,
+            `${variant.label} ${stepLabel} after ${key}: focus leaked to background element ${JSON.stringify(focusCheck)}`,
+          );
+        }
+      };
+
+      await verifyTabLoop(false, 'step1');
+      await tabPage.click('#onboarding-next');
+      await tabPage.waitForTimeout(80);
+      await verifyTabLoop(false, 'step2');
+      await tabPage.click('#onboarding-next');
+      await tabPage.waitForFunction(() => document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'));
+      await tabPage.waitForTimeout(80);
+      await verifyTabLoop(true, 'step3-spotlight');
+
+      // Complete via Alt+, -> open Settings -> close Settings -> verify no leftover inert and focus is valid
+      await tabPage.keyboard.press('Alt+,');
+      await tabPage.waitForSelector('#settings-panel.is-open');
+      await tabPage.click('#settings-close');
+      await tabPage.waitForTimeout(300);
+      const afterCompleteInert = await tabPage.evaluate(() => ({
+        anyInert: Boolean(document.querySelector('[inert]')),
+        inputDisabled: document.getElementById('search-input').inert,
+        clockInert: document.querySelector('.clock-section').inert,
+      }));
+      assert.strictEqual(afterCompleteInert.anyInert, false, `${variant.label}: background inert must clear after onboarding completes`);
+
+      // Replay mode: Escape closes and restores focus to #search-input with zero inert remaining
+      await openSettings(tabPage);
+      await tabPage.click('#settings-tab-general');
+      await tabPage.click('#onboarding-replay-btn');
+      await tabPage.waitForSelector('#onboarding-card:not([hidden])');
+      await verifyTabLoop(false, 'replay-step1');
+      await tabPage.keyboard.press('Escape');
+      await tabPage.waitForTimeout(120);
+      const afterReplayClose = await tabPage.evaluate(() => ({
+        hidden: document.getElementById('onboarding-card').hidden,
+        anyInert: Boolean(document.querySelector('[inert]')),
+        activeId: document.activeElement?.id || '',
+      }));
+      assert.strictEqual(afterReplayClose.hidden, true);
+      assert.strictEqual(afterReplayClose.anyInert, false, `${variant.label}: inert must clear after replay Escape`);
+      assert.strictEqual(afterReplayClose.activeId, 'search-input', `${variant.label}: replay Escape must restore focus to #search-input`);
+
+      await tabCtx.close();
+    }
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow/wide EN settings nav, concentric spotlight, 1920px motto alignment, wallpaper-tinted suggestions, short 480p, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow/wide EN settings nav, concentric spotlight, 1920px motto alignment, wallpaper-tinted suggestions, Issue #11 short-viewport onboarding + resize suggestions + Tab focus trap, short 480p, and dark privacy-policy.');
   } finally {
     await browser.close().catch(() => {});
     server.close();
