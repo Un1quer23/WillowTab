@@ -124,6 +124,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let activeWallpaperId = '';
   let activeWallpaperData = '';
   let activeWallpaperImage = null;
+  let activeWallpaperDominantColor = null;
   let wallpaperSurfaceAnalysisToken = 0;
   let resizeSyncTimer = null;
 
@@ -243,6 +244,13 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-search-focus-stroke',
       '--wallpaper-action-border',
       '--wallpaper-search-backdrop-brightness',
+      '--wallpaper-suggest-bg',
+      '--wallpaper-suggest-border',
+      '--wallpaper-suggest-text',
+      '--wallpaper-suggest-active-text',
+      '--wallpaper-suggest-icon',
+      '--wallpaper-suggest-hover-bg',
+      '--wallpaper-suggest-control-hover-bg',
       '--wallpaper-analysis-min',
       '--wallpaper-analysis-max',
       '--wallpaper-analysis-target',
@@ -296,11 +304,21 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   ) {
     const colorApi = window.__willowColor;
     const root = document.documentElement;
+    if (!activeWallpaperDominantColor && activeWallpaperImage) {
+      activeWallpaperDominantColor = computeDominantColor(activeWallpaperImage);
+    }
+    const isDarkSelection = colorApi.relativeLuminance(selectedSurfaceColor) < 0.35;
+    const derived = colorApi?.deriveWallpaperMenuSelectionPalette
+      ? colorApi.deriveWallpaperMenuSelectionPalette(activeWallpaperDominantColor, isDarkSelection)
+      : null;
+    const resolvedBgColor = derived ? derived.surfaceRgb : selectedSurfaceColor;
+    const resolvedBgAlpha = derived ? derived.surfaceAlpha : selectedSurfaceAlpha;
+    const desiredTextHex = derived ? derived.textHex : selectedTextColor;
     const tone = Math.min(1, Math.max(0, surfaceBrightness)) * 255;
     const wallpaperSurface = { r: tone, g: tone, b: tone };
     const menuSurface = colorApi.mix(wallpaperSurface, menuSurfaceColor, menuSurfaceAlpha);
-    const selectedText = colorApi.parseHex(selectedTextColor) || colorApi.parseHex('#f4f8fc');
-    const selectedSurface = colorApi.mix(menuSurface, selectedSurfaceColor, selectedSurfaceAlpha);
+    const selectedText = colorApi.parseHex(desiredTextHex) || colorApi.parseHex('#f4f8fc');
+    const selectedSurface = colorApi.mix(menuSurface, resolvedBgColor, resolvedBgAlpha);
     const useDarkText = colorApi.relativeLuminance(selectedText) < colorApi.relativeLuminance(selectedSurface);
     const resolvedSelectedText = pickReadableColor(
       [selectedSurface],
@@ -311,7 +329,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
     root.style.setProperty(
       '--wallpaper-menu-selected-bg',
-      `rgba(${Math.round(selectedSurfaceColor.r)},${Math.round(selectedSurfaceColor.g)},${Math.round(selectedSurfaceColor.b)},${selectedSurfaceAlpha.toFixed(3)})`,
+      `rgba(${Math.round(resolvedBgColor.r)},${Math.round(resolvedBgColor.g)},${Math.round(resolvedBgColor.b)},${resolvedBgAlpha.toFixed(3)})`,
     );
     root.style.setProperty('--wallpaper-menu-selected-text', resolvedSelectedText);
   }
@@ -349,6 +367,84 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     ctx.fillRect(0, 0, sampleWidth, sampleHeight);
     ctx.drawImage(img, regionSx, regionSy, regionSw, regionSh, 0, 0, sampleWidth, sampleHeight);
     return summarizeImageData(ctx.getImageData(0, 0, sampleWidth, sampleHeight), sampleWidth, sampleHeight);
+  }
+
+  function computeDominantColor(img) {
+    if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+    try {
+      const size = 24;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, size, size);
+      const pixels = ctx.getImageData(0, 0, size, size).data;
+      const colorApi = window.__willowColor;
+      let weightedR = 0;
+      let weightedG = 0;
+      let weightedB = 0;
+      let totalWeight = 0;
+      let rawR = 0;
+      let rawG = 0;
+      let rawB = 0;
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] < 32) continue;
+        const r = pixels[i];
+        const g = pixels[i + 1];
+        const b = pixels[i + 2];
+        rawR += r;
+        rawG += g;
+        rawB += b;
+        count += 1;
+        let weight = 1;
+        if (colorApi?.rgbToOklch) {
+          const oklch = colorApi.rgbToOklch({ r, g, b });
+          if (oklch.l < 0.06 || oklch.l > 0.96) continue;
+          weight = 0.08 + oklch.c * 8;
+        }
+        weightedR += r * weight;
+        weightedG += g * weight;
+        weightedB += b * weight;
+        totalWeight += weight;
+      }
+      if (totalWeight > 0) {
+        return {
+          r: Math.round(weightedR / totalWeight),
+          g: Math.round(weightedG / totalWeight),
+          b: Math.round(weightedB / totalWeight),
+        };
+      }
+      if (count > 0) {
+        return {
+          r: Math.round(rawR / count),
+          g: Math.round(rawG / count),
+          b: Math.round(rawB / count),
+        };
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function applyWallpaperSuggestionsTheme() {
+    const colorApi = window.__willowColor;
+    if (!colorApi?.deriveWallpaperSuggestionsPalette) return;
+    if (!activeWallpaperDominantColor && activeWallpaperImage) {
+      activeWallpaperDominantColor = computeDominantColor(activeWallpaperImage);
+    }
+    const tone = document.body.dataset.wallpaperSearchTone === 'dark' ? 'dark' : 'light';
+    const palette = colorApi.deriveWallpaperSuggestionsPalette(activeWallpaperDominantColor, tone);
+    const root = document.documentElement;
+    root.style.setProperty('--wallpaper-suggest-bg', palette.surface);
+    root.style.setProperty('--wallpaper-suggest-border', palette.border);
+    root.style.setProperty('--wallpaper-suggest-text', palette.text);
+    root.style.setProperty('--wallpaper-suggest-active-text', palette.activeText);
+    root.style.setProperty('--wallpaper-suggest-icon', palette.icon);
+    root.style.setProperty('--wallpaper-suggest-hover-bg', palette.hoverBg);
+    root.style.setProperty('--wallpaper-suggest-control-hover-bg', palette.controlHoverBg);
   }
 
   function computeAmbientColor(img, overlayStrength = settings.overlayStrength) {
@@ -612,6 +708,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     };
 
     applyBaseVars();
+    applyWallpaperSuggestionsTheme();
 
     if (preserveSolved && preserved) {
       const colorApi = window.__willowColor;
@@ -742,6 +839,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       if (controlHex) {
         document.body.dataset.wallpaperSearchTone = colorApi.relativeLuminance(controlHex) < 0.35 ? 'dark' : 'light';
       }
+      applyWallpaperSuggestionsTheme();
       root.style.setProperty('--wallpaper-analysis-min', Math.min(
         engineStyle.normal.minimumContrast,
         submitStyle.normal.minimumContrast,
@@ -782,6 +880,13 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-search-focus-stroke',
     '--wallpaper-action-border',
     '--wallpaper-search-backdrop-brightness',
+    '--wallpaper-suggest-bg',
+    '--wallpaper-suggest-border',
+    '--wallpaper-suggest-text',
+    '--wallpaper-suggest-active-text',
+    '--wallpaper-suggest-icon',
+    '--wallpaper-suggest-hover-bg',
+    '--wallpaper-suggest-control-hover-bg',
     '--input-shadow',
   ];
 
@@ -918,6 +1023,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           activeWallpaperId = '';
           activeWallpaperData = '';
           activeWallpaperImage = null;
+          activeWallpaperDominantColor = null;
           root.style.removeProperty('--overlay-strength');
           clearWallpaperAdaptiveVars();
           window.__theme.syncPalette(settings);
@@ -967,6 +1073,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         activeWallpaperId = active.id || '';
         activeWallpaperData = rawData;
         activeWallpaperImage = decodedImage;
+        activeWallpaperDominantColor = computeDominantColor(decodedImage);
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             if (token !== wallpaperApplyToken) return;
@@ -1019,6 +1126,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       activeWallpaperId = '';
       activeWallpaperData = '';
       activeWallpaperImage = null;
+      activeWallpaperDominantColor = null;
       root.style.removeProperty('--overlay-strength');
       clearWallpaperAdaptiveVars();
       window.__theme.syncPalette(settings);

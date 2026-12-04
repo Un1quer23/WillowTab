@@ -15,9 +15,21 @@ export function clearToast() {
   }
 }
 
-export function showToast(message) {
+function resolveToastDuration(message, options = {}) {
+  if (Number.isFinite(options?.duration) && options.duration > 0) {
+    return Math.round(options.duration);
+  }
+  const base = Math.min(6000, Math.max(2500, 1800 + String(message).length * 75));
+  if (options?.isError) {
+    return Math.max(4500, Math.min(6500, base + 800));
+  }
+  return base;
+}
+
+export function showToast(message, options = {}) {
   const region = document.getElementById('toast-region');
   if (!region || !message) return;
+  const duration = resolveToastDuration(message, options);
   clearTimeout(toastHideTimer);
   toastHideTimer = null;
   if (toastShowFrame !== null) {
@@ -26,6 +38,7 @@ export function showToast(message) {
   }
   region.classList.remove('visible');
   region.textContent = '';
+  region.dataset.duration = String(duration);
   toastShowFrame = requestAnimationFrame(() => {
     toastShowFrame = null;
     region.textContent = message;
@@ -34,5 +47,5 @@ export function showToast(message) {
   toastHideTimer = setTimeout(() => {
     region.classList.remove('visible');
     toastHideTimer = null;
-  }, 2500);
+  }, duration);
 }

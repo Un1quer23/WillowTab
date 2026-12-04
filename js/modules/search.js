@@ -1,4 +1,4 @@
-export function initSearch({ openSettings } = {}) {
+export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   const preferences = window.__willowPreferences;
   const { isChromeStore } = preferences;
   const t = (key, vars) => (window.__i18n ? window.__i18n.t(key, vars) : key);
@@ -114,7 +114,8 @@ export function initSearch({ openSettings } = {}) {
       </li>
     `).join('');
 
-    const settingsLabel = t('search.settings') === 'search.settings' ? '设置' : t('search.settings');
+    const isZh = (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('zh');
+    const settingsLabel = t('search.settings') === 'search.settings' ? (isZh ? '设置' : 'Settings') : t('search.settings');
     const gearIcon = '<svg class="engine-dropdown-icon" aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
     const suffix = `
       <li class="engine-dropdown-separator" role="separator"></li>
@@ -152,6 +153,7 @@ export function initSearch({ openSettings } = {}) {
     engineDropdown.dataset.openSource = source;
     engineDropdown.classList.add('visible');
     toggle.setAttribute('aria-expanded', 'true');
+    onEngineDropdownToggle?.(true);
     dropdownFocusTimer = setTimeout(() => {
       dropdownFocusTimer = null;
       if (engineDropdown.classList.contains('visible')) focusEngineMenuItem(selectedMenuIndex);
@@ -161,9 +163,11 @@ export function initSearch({ openSettings } = {}) {
   function closeEngineDropdown() {
     clearTimeout(dropdownFocusTimer);
     dropdownFocusTimer = null;
+    const wasVisible = engineDropdown.classList.contains('visible');
     engineDropdown.classList.remove('visible');
     toggle.setAttribute('aria-expanded', 'false');
     getEngineMenuItems().forEach((item) => { item.tabIndex = -1; });
+    if (wasVisible) onEngineDropdownToggle?.(false);
   }
 
   function updateToggleIcon() {

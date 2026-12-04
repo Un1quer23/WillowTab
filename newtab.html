@@ -60,15 +60,16 @@
         <span id="wallpaper-attribution-text" class="wallpaper-attribution-text"></span>
       </a>
     </div>
+    <div id="onboarding-backdrop" class="onboarding-backdrop" aria-hidden="true" hidden></div>
   </div>
 
   <div id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title" hidden>
     <div class="settings-panel-header">
       <h2 id="settings-panel-title" data-i18n="settings.title">设置</h2>
       <button type="button" id="settings-close" class="action-btn small icon-only settings-close-btn" data-i18n-aria="settings.close" aria-label="关闭">
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
-          <line x1="18" y1="6" x2="6" y2="18"/>
-          <line x1="6" y1="6" x2="18" y2="18"/>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="19" y1="12" x2="5" y2="12"/>
+          <polyline points="12 19 5 12 12 5"/>
         </svg>
       </button>
     </div>
@@ -83,7 +84,7 @@
             <circle cx="9.5" cy="14.5" r="1.1" fill="currentColor" stroke="none"/>
             <circle cx="15" cy="14" r="1.5"/>
           </svg>
-          <span class="settings-nav-label" data-i18n="settings.navAppearance">外观与主题</span>
+          <span class="settings-nav-label" data-i18n="settings.navAppearance">外观</span>
         </button>
 
         <button id="settings-tab-wallpaper" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-pane-wallpaper" tabindex="-1" data-settings-tab="wallpaper">
@@ -100,7 +101,7 @@
             <circle cx="12" cy="12" r="9"/>
             <path d="M12 7v5l3.2 2"/>
           </svg>
-          <span class="settings-nav-label" data-i18n="settings.navClock">时钟与文案</span>
+          <span class="settings-nav-label" data-i18n="settings.navClock">时钟</span>
         </button>
 
         <button id="settings-tab-general" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-pane-general" tabindex="-1" data-settings-tab="general">
@@ -108,16 +109,7 @@
             <circle cx="11" cy="11" r="7"/>
             <path d="M20 20l-3.8-3.8"/>
           </svg>
-          <span class="settings-nav-label" data-i18n="settings.navGeneral">搜索与通用</span>
-        </button>
-
-        <button id="settings-tab-about" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-pane-about" tabindex="-1" data-settings-tab="about">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9"/>
-            <line x1="12" y1="16" x2="12" y2="11"/>
-            <circle cx="12" cy="8" r="0.8" fill="currentColor" stroke="none"/>
-          </svg>
-          <span class="settings-nav-label" data-i18n="settings.navAbout">关于</span>
+          <span class="settings-nav-label" data-i18n="settings.navGeneral">通用</span>
         </button>
       </nav>
 
@@ -193,7 +185,7 @@
           <div id="wallpaper-tabs" class="wallpaper-tabs" role="tablist" data-i18n-aria="settings.wallpaperSettings" aria-label="壁纸设置">
             <button id="wallpaper-library-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-library-panel" tabindex="0" data-wallpaper-tab="library" data-i18n="settings.wallpaperLibrary">本地壁纸库</button>
             <button id="wallpaper-bing-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-bing-panel" tabindex="-1" data-wallpaper-tab="bing" data-i18n="settings.wallpaperBing">必应每日</button>
-            <button id="wallpaper-preferences-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-preferences-panel" tabindex="-1" data-wallpaper-tab="preferences" data-i18n="settings.wallpaperPreferences">壁纸设置</button>
+            <button id="wallpaper-preferences-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-preferences-panel" tabindex="-1" data-wallpaper-tab="preferences" data-i18n="settings.wallpaperPreferences">显示与轮播</button>
           </div>
 
           <section id="wallpaper-library-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-library-tab" tabindex="0">
@@ -299,10 +291,10 @@
               <div class="setting-row">
                 <div class="theme-options compact" id="wallpaper-rotation-options" role="radiogroup" data-i18n-aria="settings.wallpaperRotation" aria-label="自动切换">
                   <button type="button" class="theme-option active" data-rotation="off" data-i18n="settings.rotationOff">关闭</button>
-                  <button type="button" class="theme-option" data-rotation="30m" data-i18n="settings.rotation30m">30分钟</button>
-                  <button type="button" class="theme-option" data-rotation="1h" data-i18n="settings.rotation1h">1小时</button>
-                  <button type="button" class="theme-option" data-rotation="2h" data-i18n="settings.rotation2h">2小时</button>
-                  <button type="button" class="theme-option" data-rotation="24h" data-i18n="settings.rotation24h">24小时</button>
+                  <button type="button" class="theme-option" data-rotation="30m" data-i18n="settings.rotation30m">30 分钟</button>
+                  <button type="button" class="theme-option" data-rotation="1h" data-i18n="settings.rotation1h">1 小时</button>
+                  <button type="button" class="theme-option" data-rotation="2h" data-i18n="settings.rotation2h">2 小时</button>
+                  <button type="button" class="theme-option" data-rotation="24h" data-i18n="settings.rotation24h">24 小时</button>
                 </div>
               </div>
 
@@ -313,6 +305,7 @@
                   <button type="button" class="theme-option" data-rotation-mode="random" data-i18n="settings.rotationRandom">随机</button>
                 </div>
               </div>
+              <p id="wallpaper-rotation-hint" class="settings-inline-hint" hidden></p>
             </section>
           </section>
         </section>
@@ -408,12 +401,12 @@
 
         <section id="settings-pane-general" class="settings-content settings-pane" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="0" hidden>
           <section class="setting-group setting-card" id="suggestions-group">
-            <h3 class="setting-group-title" data-i18n="settings.suggestions">搜索联想</h3>
             <div class="setting-row">
-              <div class="setting-label">
-                <span data-i18n="settings.suggestionsDesc">开启后，输入的关键词会发送到当前选择的搜索引擎以获取建议。</span>
-              </div>
-              <button type="button" id="suggestions-toggle" class="action-btn small suggestions-toggle" data-enabled="true" aria-pressed="true">已开启</button>
+              <label class="setting-toggle-row" for="suggestions-toggle">
+                <span data-i18n="settings.suggestions">搜索联想</span>
+                <input type="checkbox" id="suggestions-toggle" class="setting-switch" data-enabled="true" checked>
+              </label>
+              <p class="setting-hint-copy" data-i18n="settings.suggestionsDesc">开启后，输入的关键词会发送到当前选择的搜索引擎以获取建议。</p>
             </div>
           </section>
           <!-- End of suggestions group -->
@@ -428,15 +421,14 @@
 
           <section class="setting-group setting-card">
             <h3 class="setting-group-title" data-i18n="settings.onboardingEntry">新手引导</h3>
-            <div class="setting-row setting-inline-action">
-              <span class="setting-hint-copy" data-i18n="settings.shortcutHint">快捷键：Alt + , 打开设置</span>
+            <div class="setting-row">
               <button type="button" id="onboarding-replay-btn" class="action-btn small" data-i18n="settings.onboardingReplay">重新查看引导</button>
+              <p class="setting-hint-copy" data-i18n="settings.shortcutHint">快捷键：Alt + , 打开设置</p>
             </div>
           </section>
-        </section>
 
-        <section id="settings-pane-about" class="settings-content settings-pane" role="tabpanel" aria-labelledby="settings-tab-about" tabindex="0" hidden>
-          <div class="about-card">
+          <section class="setting-group about-card" id="settings-about-card">
+            <h3 class="setting-group-title" data-i18n="about.title">关于 WillowTab</h3>
             <div class="about-description">
               <p data-i18n="about.description">WillowTab 是一个特别的浏览器新标签页扩展，致力于为您带来简洁高效的浏览器启动与搜索体验。</p>
             </div>
@@ -460,7 +452,7 @@
             <div class="about-footer">
               <p>Think Different.</p>
             </div>
-          </div>
+          </section>
         </section>
       </div>
     </div>
@@ -476,7 +468,6 @@
     </div>
   </div>
 
-  <div id="onboarding-backdrop" class="onboarding-backdrop" aria-hidden="true" hidden></div>
   <div id="onboarding-card" class="onboarding-card" role="dialog" aria-modal="false" aria-labelledby="onboarding-title" aria-describedby="onboarding-desc" hidden>
     <div class="onboarding-header">
       <span id="onboarding-step-badge" class="onboarding-step-badge"></span>
@@ -485,6 +476,7 @@
     <h2 id="onboarding-title" class="onboarding-title"></h2>
     <p id="onboarding-desc" class="onboarding-desc"></p>
     <div id="onboarding-visual" class="onboarding-visual" aria-hidden="true" hidden></div>
+    <p id="onboarding-action-hint" class="onboarding-action-hint" hidden></p>
     <div class="onboarding-actions">
       <button type="button" id="onboarding-prev" class="action-btn small" data-i18n="onboarding.prev" hidden>上一步</button>
       <div class="onboarding-actions-end">

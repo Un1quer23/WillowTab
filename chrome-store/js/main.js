@@ -15,8 +15,11 @@ const onboardingApi = initOnboarding({
 });
 const searchApi = initSearch({
   openSettings(returnFocus) {
-    onboardingApi.close(false);
+    onboardingApi.completeBySettingsOpen();
     settingsPanel?.open(returnFocus);
+  },
+  onEngineDropdownToggle(isOpen) {
+    onboardingApi.syncDropdownState(isOpen);
   },
 });
 settingsPanel = initSettingsPanel(searchApi, clockApi, onboardingApi);

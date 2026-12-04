@@ -45,6 +45,7 @@ export function initWallpaperGallery({
   const wallpaperSurfaceModeOptions = document.getElementById('wallpaper-surface-mode-options');
   const wallpaperRotationOptions = document.getElementById('wallpaper-rotation-options');
   const wallpaperRotationModeOptions = document.getElementById('wallpaper-rotation-mode-options');
+  const wallpaperRotationHint = document.getElementById('wallpaper-rotation-hint');
   const wallpaperSelectModeBtn = document.getElementById('wallpaper-select-mode-btn');
   const wallpaperManageToolbar = document.getElementById('wallpaper-manage-toolbar');
   const wallpaperSelectedCount = document.getElementById('wallpaper-selected-count');
@@ -68,6 +69,7 @@ export function initWallpaperGallery({
   let pendingWallpaperDeleteIds = [];
   let wallpaperDeleteReturnFocus = null;
   let wallpaperDeleteInProgress = false;
+  let fileDragDepth = 0;
   const selectedWallpaperIds = new Set();
 
   function wallpaperLibraryVisible() {
@@ -125,18 +127,44 @@ export function initWallpaperGallery({
       syncRadioOptions(wallpaperSurfaceModeOptions, '.theme-option', 'surfaceMode', settings.wallpaperSurfaceMode);
     }
     if (wallpaperRotationOptions) {
+      const rotationUnavailable = !canUseRotation;
       wallpaperRotationOptions.querySelectorAll('.theme-option').forEach((opt) => {
-        opt.disabled = opt.dataset.rotation !== 'off' && !canUseRotation;
+        const unavailable = opt.dataset.rotation !== 'off' && rotationUnavailable;
+        opt.disabled = false;
+        opt.setAttribute('aria-disabled', String(unavailable));
+        opt.classList.toggle('is-disabled', unavailable);
+        if (unavailable) opt.setAttribute('aria-describedby', 'wallpaper-rotation-hint');
+        else opt.removeAttribute('aria-describedby');
       });
       syncRadioOptions(wallpaperRotationOptions, '.theme-option', 'rotation', settings.wallpaperRotation);
     }
     if (wallpaperRotationModeOptions) {
-      const enabled = canUseRotation && settings.wallpaperRotation !== 'off';
+      const modeUnavailable = !canUseRotation || settings.wallpaperRotation === 'off';
       wallpaperRotationModeOptions.querySelectorAll('.theme-option').forEach((opt) => {
-        opt.disabled = !enabled;
+        opt.disabled = false;
+        opt.setAttribute('aria-disabled', String(modeUnavailable));
+        opt.classList.toggle('is-disabled', modeUnavailable);
+        if (modeUnavailable) opt.setAttribute('aria-describedby', 'wallpaper-rotation-hint');
+        else opt.removeAttribute('aria-describedby');
       });
       syncRadioOptions(wallpaperRotationModeOptions, '.theme-option', 'rotationMode', settings.wallpaperRotationMode);
     }
+    if (wallpaperRotationHint) {
+      let hintKey = '';
+      if (!canUseRotation) {
+        hintKey = settings.wallpaperSource === 'bing' ? 'hint.rotationNeedTwoBing' : 'hint.rotationNeedTwo';
+      } else if (settings.wallpaperRotation === 'off') {
+        hintKey = 'hint.rotationEnableForMode';
+      }
+      wallpaperRotationHint.hidden = !hintKey;
+      wallpaperRotationHint.textContent = hintKey ? t(hintKey) : '';
+    }
+    [
+      document.getElementById('wallpaper-empty-add-btn'),
+      document.getElementById('wallpaper-empty-folder-btn'),
+    ].forEach((button) => {
+      if (button) button.disabled = wallpaperImportInProgress;
+    });
     if (wallpaperSelectModeBtn) {
       wallpaperSelectModeBtn.disabled = !wallpaperCount || wallpaperImportInProgress;
       wallpaperSelectModeBtn.hidden = wallpaperSelectionMode;
@@ -177,9 +205,17 @@ export function initWallpaperGallery({
     updateWallpaperSummary();
   }
 
+  function formatWallpaperDisplayName(name) {
+    if (typeof name !== 'string') return '';
+    const trimmed = name.trim();
+    const stripped = trimmed.replace(/\.(?:jpe?g|png|webp|gif|bmp|avif|svg)$/i, '');
+    return stripped || trimmed;
+  }
+
   function updateThumbElement(thumb, wallpaper, index, total) {
     const isActive = settings.wallpaperSource !== 'bing' && wallpaper.id === settings.activeWallpaperId;
     const isSelected = selectedWallpaperIds.has(wallpaper.id);
+    const displayName = formatWallpaperDisplayName(wallpaper.name);
     thumb.classList.toggle('active', isActive);
     thumb.classList.toggle('selected', isSelected);
 
@@ -190,7 +226,7 @@ export function initWallpaperGallery({
       const labelKey = wallpaperSelectionMode
         ? (isSelected ? 'wallpaper.unselect' : 'wallpaper.select')
         : 'wallpaper.use';
-      mainButton.setAttribute('aria-label', t(labelKey, { name: wallpaper.name }));
+      mainButton.setAttribute('aria-label', t(labelKey, { name: displayName }));
       if (wallpaper.name) mainButton.title = wallpaper.name;
       else mainButton.removeAttribute('title');
     }
@@ -206,8 +242,8 @@ export function initWallpaperGallery({
     }
 
     const name = thumb.querySelector('.wallpaper-thumb-name');
-    if (name && name.textContent !== wallpaper.name) {
-      name.textContent = wallpaper.name;
+    if (name && name.textContent !== displayName) {
+      name.textContent = displayName;
     }
 
     const selectedMark = thumb.querySelector('.wallpaper-thumb-select');
@@ -217,7 +253,7 @@ export function initWallpaperGallery({
     if (reorderHandle) {
       reorderHandle.draggable = wallpaperSelectionMode;
       reorderHandle.setAttribute('aria-label', t('wallpaper.reorder', {
-        name: wallpaper.name,
+        name: displayName,
         position: index + 1,
         total,
       }));
@@ -302,13 +338,54 @@ export function initWallpaperGallery({
     const total = settings.wallpapers.length;
     if (!total) {
       thumbnailObserver.disconnect();
-      if (!(wallpaperGallery.children.length === 1 && wallpaperGallery.firstElementChild?.classList.contains('wallpaper-empty'))) {
+      let empty = wallpaperGallery.children.length === 1 && wallpaperGallery.firstElementChild?.classList.contains('wallpaper-empty')
+        ? wallpaperGallery.firstElementChild
+        : null;
+      if (!empty) {
         wallpaperGallery.innerHTML = '';
-        const empty = document.createElement('div');
+        empty = document.createElement('div');
         empty.className = 'wallpaper-empty';
-        empty.textContent = t('wallpaper.empty');
+
+        const emptyText = document.createElement('p');
+        emptyText.className = 'wallpaper-empty-text';
+
+        const actions = document.createElement('div');
+        actions.className = 'wallpaper-empty-actions';
+
+        const addPhotoBtn = document.createElement('button');
+        addPhotoBtn.id = 'wallpaper-empty-add-btn';
+        addPhotoBtn.className = 'action-btn small primary';
+        addPhotoBtn.type = 'button';
+        addPhotoBtn.dataset.emptyAction = 'photo';
+
+        const addFolderBtn = document.createElement('button');
+        addFolderBtn.id = 'wallpaper-empty-folder-btn';
+        addFolderBtn.className = 'action-btn small';
+        addFolderBtn.type = 'button';
+        addFolderBtn.dataset.emptyAction = 'folder';
+
+        actions.append(addPhotoBtn, addFolderBtn);
+
+        const dropHint = document.createElement('p');
+        dropHint.className = 'wallpaper-empty-drop-hint';
+
+        empty.append(emptyText, actions, dropHint);
         wallpaperGallery.appendChild(empty);
       }
+      const emptyText = empty.querySelector('.wallpaper-empty-text');
+      const addPhotoBtn = empty.querySelector('#wallpaper-empty-add-btn');
+      const addFolderBtn = empty.querySelector('#wallpaper-empty-folder-btn');
+      const dropHint = empty.querySelector('.wallpaper-empty-drop-hint');
+      if (emptyText) emptyText.textContent = t('wallpaper.empty');
+      if (addPhotoBtn) {
+        addPhotoBtn.textContent = t('settings.selectPhotos');
+        addPhotoBtn.disabled = wallpaperImportInProgress;
+      }
+      if (addFolderBtn) {
+        addFolderBtn.textContent = t('settings.selectFolder');
+        addFolderBtn.disabled = wallpaperImportInProgress;
+      }
+      if (dropHint) dropHint.textContent = t('wallpaper.dropHint');
       return;
     }
 
@@ -375,9 +452,15 @@ export function initWallpaperGallery({
     if (target) target.focus();
   }
 
+  function clearFileDropState() {
+    fileDragDepth = 0;
+    wallpaperLibraryPanel?.classList.remove('is-file-drop-active');
+  }
+
   function setWallpaperSelectionMode(enabled) {
     wallpaperSelectionMode = Boolean(enabled && settings.wallpapers.length > 0 && !wallpaperImportInProgress);
     selectedWallpaperIds.clear();
+    clearFileDropState();
     closeWallpaperAddMenu(false);
     renderWallpaperGallery();
     syncWallpaperControls();
@@ -387,6 +470,7 @@ export function initWallpaperGallery({
     const nextView = view === 'preferences' || view === 'bing' ? view : 'library';
     if (wallpaperSubView !== nextView) setWallpaperSelectionMode(false);
     wallpaperSubView = nextView;
+    clearFileDropState();
     closeWallpaperAddMenu(false);
     if (wallpaperLibraryPanel) wallpaperLibraryPanel.hidden = nextView !== 'library';
     if (wallpaperBingPanel) wallpaperBingPanel.hidden = nextView !== 'bing';
@@ -444,6 +528,24 @@ export function initWallpaperGallery({
       : { deletedCount: 0, failedCount: ids.length };
   }
 
+  function formatImportResultToast({ added, skipped, limited, failed }) {
+    const parts = [];
+    if (added > 0) parts.push(t('toast.partAdded', { count: added }));
+    if (skipped > 0) parts.push(t('toast.partSkipped', { count: skipped }));
+    if (limited > 0) parts.push(t('toast.partLimited', { count: limited }));
+    if (failed > 0) parts.push(t('toast.partFailed', { count: failed }));
+    if (!parts.length) return t('toast.wallpaperImportNone');
+    return t('toast.wallpaperImportSummary', { details: parts.join(t('toast.listSeparator')) });
+  }
+
+  function formatDeleteResultToast({ deleted, failed }) {
+    const parts = [];
+    if (deleted > 0) parts.push(t('toast.partDeleted', { count: deleted }));
+    if (failed > 0) parts.push(t('toast.partFailed', { count: failed }));
+    if (!parts.length) return t('toast.wallpaperDeleteSummary', { details: t('toast.partDeleted', { count: 0 }) });
+    return t('toast.wallpaperDeleteSummary', { details: parts.join(t('toast.listSeparator')) });
+  }
+
   async function executeWallpaperDelete() {
     if (wallpaperDeleteInProgress || !pendingWallpaperDeleteIds.length) return;
     wallpaperDeleteInProgress = true;
@@ -465,10 +567,10 @@ export function initWallpaperGallery({
       wallpaperAddBtn,
       closeBtn,
     ]);
-    showToast(t('toast.wallpaperDeleteResult', {
-      deleted: result.deletedCount,
-      failed: result.failedCount,
-    }));
+    showToast(
+      formatDeleteResultToast({ deleted: result.deletedCount, failed: result.failedCount }),
+      { isError: result.failedCount > 0 },
+    );
   }
 
   function toggleWallpaperSelection(id) {
@@ -534,7 +636,7 @@ export function initWallpaperGallery({
     const selectedFiles = Array.from(fileList || []);
     if (!selectedFiles.length) return;
     if (!wallpaperPolicy) {
-      showToast(t('error.wallpaperImportUnavailable'));
+      showToast(t('error.wallpaperImportUnavailable'), { isError: true });
       return;
     }
 
@@ -552,7 +654,7 @@ export function initWallpaperGallery({
         limit: batchValidation.reason === 'too_many_files'
           ? wallpaperPolicy.LIMITS.maxBatchFiles
           : '1 GiB',
-      }));
+      }), { isError: true });
       return;
     }
 
@@ -621,7 +723,10 @@ export function initWallpaperGallery({
       onSyncUI();
     }
 
-    showToast(t('toast.wallpaperImportResult', { added, skipped, limited, failed }));
+    showToast(
+      formatImportResultToast({ added, skipped, limited, failed }),
+      { isError: limited > 0 || failed > 0 },
+    );
   }
 
   wallpaperAddBtn.addEventListener('click', () => {
@@ -693,6 +798,15 @@ export function initWallpaperGallery({
   });
 
   wallpaperGallery.addEventListener('click', (e) => {
+    const emptyAction = e.target.closest('[data-empty-action]')?.dataset.emptyAction;
+    if (emptyAction === 'photo') {
+      if (!wallpaperImportInProgress) wallpaperPhotoInput.click();
+      return;
+    }
+    if (emptyAction === 'folder') {
+      if (!wallpaperImportInProgress) wallpaperFolderInput.click();
+      return;
+    }
     const thumb = e.target.closest('.wallpaper-thumb');
     if (!thumb) return;
     const id = thumb.dataset.id;
@@ -705,6 +819,39 @@ export function initWallpaperGallery({
     }
     updateLibrary(() => wallpaperAssets.activate(id));
   });
+
+  function isExternalFileDrag(event) {
+    if (draggedWallpaperId || wallpaperImportInProgress || wallpaperSelectionMode) return false;
+    const types = Array.from(event.dataTransfer?.types || []);
+    return types.includes('Files');
+  }
+
+  if (wallpaperLibraryPanel) {
+    wallpaperLibraryPanel.addEventListener('dragenter', (event) => {
+      if (!isExternalFileDrag(event)) return;
+      event.preventDefault();
+      fileDragDepth += 1;
+      wallpaperLibraryPanel.classList.add('is-file-drop-active');
+    });
+    wallpaperLibraryPanel.addEventListener('dragover', (event) => {
+      if (!isExternalFileDrag(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      wallpaperLibraryPanel.classList.add('is-file-drop-active');
+    });
+    wallpaperLibraryPanel.addEventListener('dragleave', (event) => {
+      if (!isExternalFileDrag(event)) return;
+      fileDragDepth = Math.max(0, fileDragDepth - 1);
+      if (fileDragDepth === 0) clearFileDropState();
+    });
+    wallpaperLibraryPanel.addEventListener('drop', (event) => {
+      if (!isExternalFileDrag(event)) return;
+      event.preventDefault();
+      clearFileDropState();
+      const files = event.dataTransfer?.files;
+      if (files && files.length) importWallpaperFiles(files, 'photo');
+    });
+  }
 
   wallpaperGallery.addEventListener('keydown', (event) => {
     const handle = event.target.closest('.wallpaper-reorder-handle');
@@ -793,7 +940,7 @@ export function initWallpaperGallery({
   if (wallpaperRotationOptions) {
     wallpaperRotationOptions.addEventListener('click', (e) => {
       const opt = e.target.closest('.theme-option');
-      if (!opt || opt.disabled) return;
+      if (!opt || opt.disabled || opt.getAttribute('aria-disabled') === 'true') return;
       updateLibrary(() => wallpaperAssets.setRotation({ wallpaperRotation: opt.dataset.rotation }));
     });
     enableRadioKeyboard(wallpaperRotationOptions, '.theme-option');
@@ -802,7 +949,7 @@ export function initWallpaperGallery({
   if (wallpaperRotationModeOptions) {
     wallpaperRotationModeOptions.addEventListener('click', (e) => {
       const opt = e.target.closest('.theme-option');
-      if (!opt || opt.disabled) return;
+      if (!opt || opt.disabled || opt.getAttribute('aria-disabled') === 'true') return;
       updateLibrary(() => wallpaperAssets.setRotation({ wallpaperRotationMode: opt.dataset.rotationMode }));
     });
     enableRadioKeyboard(wallpaperRotationModeOptions, '.theme-option');

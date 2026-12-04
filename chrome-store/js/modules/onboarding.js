@@ -13,17 +13,21 @@ export function initOnboarding({ t, onOpenSettings }) {
   const titleEl = document.getElementById('onboarding-title');
   const descEl = document.getElementById('onboarding-desc');
   const visualEl = document.getElementById('onboarding-visual');
+  const actionHintEl = document.getElementById('onboarding-action-hint');
   const skipBtn = document.getElementById('onboarding-skip');
   const prevBtn = document.getElementById('onboarding-prev');
   const openSettingsBtn = document.getElementById('onboarding-open-settings');
   const nextBtn = document.getElementById('onboarding-next');
   const engineToggle = document.getElementById('engine-toggle');
+  const engineDropdown = document.getElementById('engine-dropdown');
 
   if (!card || !stepBadge || !titleEl || !descEl || !nextBtn || !skipBtn) {
     return {
       maybeStart() {},
       start() {},
       close() {},
+      completeBySettingsOpen() {},
+      syncDropdownState() {},
       isOpen: () => false,
     };
   }
@@ -31,6 +35,8 @@ export function initOnboarding({ t, onOpenSettings }) {
   let steps = [];
   let currentStepIndex = 0;
   let active = false;
+  let mandatory = false;
+  let dropdownOpen = false;
 
   function markCompleted() {
     try {
@@ -49,10 +55,10 @@ export function initOnboarding({ t, onOpenSettings }) {
   function buildSteps() {
     const list = [
       {
-        id: 'engine',
-        titleKey: 'onboarding.step1.title',
-        descKey: 'onboarding.step1.desc',
-        spotlightEngine: true,
+        id: 'ready',
+        titleKey: 'onboarding.step3.title',
+        descKey: 'onboarding.step3.desc',
+        spotlightEngine: false,
         showFooterDiagram: false,
       },
     ];
@@ -66,12 +72,13 @@ export function initOnboarding({ t, onOpenSettings }) {
       });
     }
     list.push({
-      id: 'ready',
-      titleKey: 'onboarding.step3.title',
-      descKey: 'onboarding.step3.desc',
-      spotlightEngine: false,
+      id: 'engine',
+      titleKey: 'onboarding.step1.title',
+      descKey: 'onboarding.step1.desc',
+      spotlightEngine: true,
       showFooterDiagram: false,
       isLast: true,
+      isPracticeStep: true,
     });
     return list;
   }
@@ -97,29 +104,100 @@ export function initOnboarding({ t, onOpenSettings }) {
     return wrap;
   }
 
+  function renderActionHint(isMandatoryPractice) {
+    if (!actionHintEl) return;
+    actionHintEl.textContent = '';
+    if (!isMandatoryPractice) {
+      actionHintEl.hidden = true;
+      return;
+    }
+    const key = dropdownOpen ? 'onboarding.practiceHintMenuOpen' : 'onboarding.practiceHint';
+    const template = t(key);
+    const marker = '{shortcut}';
+    const parts = template.split(marker);
+    parts.forEach((part, index) => {
+      if (part) actionHintEl.appendChild(document.createTextNode(part));
+      if (index < parts.length - 1) {
+        const kbd = document.createElement('kbd');
+        kbd.className = 'onboarding-kbd';
+        kbd.textContent = 'Alt\u00A0+\u00A0,';
+        actionHintEl.appendChild(kbd);
+      }
+    });
+    actionHintEl.hidden = false;
+  }
+
+  function syncMenuSpotlight(step) {
+    if (!engineDropdown) return;
+    const shouldHighlight = Boolean(active && step?.spotlightEngine && dropdownOpen && engineDropdown.classList.contains('visible'));
+    engineDropdown.querySelectorAll('.engine-dropdown-settings').forEach((item) => {
+      item.classList.toggle('onboarding-menu-spotlight', shouldHighlight);
+    });
+  }
+
   function positionCard(step) {
     if (!active) return;
     const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
     const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
     card.style.removeProperty('top');
     card.style.removeProperty('left');
-    card.classList.toggle('is-anchored', Boolean(step?.spotlightEngine && engineToggle && viewportWidth > 640));
 
-    if (!step?.spotlightEngine || !engineToggle || viewportWidth <= 640) {
-      return;
-    }
-    const rect = engineToggle.getBoundingClientRect();
-    const cardRect = card.getBoundingClientRect();
-    const gap = 14;
-    const margin = 16;
-    if (!rect.width || !cardRect.width || rect.bottom + gap + cardRect.height > viewportHeight - margin) {
+    const isSpotlight = Boolean(step?.spotlightEngine && engineToggle);
+    const menuOpen = Boolean(isSpotlight && dropdownOpen && engineDropdown?.classList.contains('visible'));
+
+    if (!isSpotlight || (!menuOpen && viewportWidth <= 640)) {
       card.classList.remove('is-anchored');
       return;
     }
-    const left = Math.max(margin, Math.min(rect.left - 8, viewportWidth - cardRect.width - margin));
-    const top = Math.max(margin, rect.bottom + gap);
-    card.style.left = `${Math.round(left)}px`;
-    card.style.top = `${Math.round(top)}px`;
+
+    card.classList.add('is-anchored');
+    const anchorEl = engineToggle.querySelector('.search-control-visual') || engineToggle;
+    const engineRect = anchorEl.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const margin = 16;
+
+    if (menuOpen) {
+      const ddRect = engineDropdown.getBoundingClientRect();
+      const gap = 16;
+      if (ddRect.width && cardRect.width && ddRect.right + gap + cardRect.width <= viewportWidth - margin) {
+        const left = ddRect.right + gap;
+        const top = Math.max(margin, Math.min(engineRect.top, viewportHeight - cardRect.height - margin));
+        card.style.left = `${Math.round(left)}px`;
+        card.style.top = `${Math.round(top)}px`;
+        return;
+      }
+      if (cardRect.height && engineRect.top - gap - cardRect.height >= margin) {
+        const left = Math.max(margin, Math.min((viewportWidth - cardRect.width) / 2, viewportWidth - cardRect.width - margin));
+        const top = engineRect.top - gap - cardRect.height;
+        card.style.left = `${Math.round(left)}px`;
+        card.style.top = `${Math.round(top)}px`;
+        return;
+      }
+      const left = Math.max(margin, Math.min((viewportWidth - cardRect.width) / 2, viewportWidth - cardRect.width - margin));
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${margin}px`;
+      return;
+    }
+
+    const gap = 14;
+    if (!engineRect.width || !cardRect.width) {
+      card.classList.remove('is-anchored');
+      return;
+    }
+    const left = Math.max(margin, Math.min(engineRect.left - 8, viewportWidth - cardRect.width - margin));
+    if (engineRect.bottom + gap + cardRect.height <= viewportHeight - margin) {
+      const top = Math.max(margin, engineRect.bottom + gap);
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${Math.round(top)}px`;
+      return;
+    }
+    if (engineRect.top - gap - cardRect.height >= margin) {
+      const top = engineRect.top - gap - cardRect.height;
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${Math.round(top)}px`;
+      return;
+    }
+    card.classList.remove('is-anchored');
   }
 
   function renderStep() {
@@ -127,6 +205,7 @@ export function initOnboarding({ t, onOpenSettings }) {
     if (!step) return;
     const total = steps.length;
     const isLast = currentStepIndex === total - 1;
+    const isMandatoryPractice = mandatory && Boolean(step.isPracticeStep);
 
     stepBadge.textContent = t('onboarding.badge', { step: currentStepIndex + 1, total });
     titleEl.textContent = t(step.titleKey);
@@ -145,19 +224,34 @@ export function initOnboarding({ t, onOpenSettings }) {
     if (engineToggle) {
       engineToggle.classList.toggle('onboarding-spotlight', Boolean(step.spotlightEngine));
     }
+    syncMenuSpotlight(step);
 
+    skipBtn.hidden = mandatory;
     if (prevBtn) prevBtn.hidden = currentStepIndex === 0;
-    if (openSettingsBtn) openSettingsBtn.hidden = !isLast;
+    if (openSettingsBtn) openSettingsBtn.hidden = mandatory || !isLast;
+    nextBtn.hidden = isMandatoryPractice;
     nextBtn.textContent = t(isLast ? 'onboarding.finish' : 'onboarding.next');
+
+    renderActionHint(isMandatoryPractice);
+
+    if (isMandatoryPractice && document.activeElement === nextBtn) {
+      engineToggle?.focus();
+    }
 
     requestAnimationFrame(() => positionCard(step));
   }
 
-  function close(restoreFocus = false) {
+  function close(restoreFocus = false, { force = false, markDone = true } = {}) {
     if (!active) return;
+    if (mandatory && !force) return;
     active = false;
-    markCompleted();
+    mandatory = false;
+    dropdownOpen = false;
+    if (markDone) markCompleted();
     if (engineToggle) engineToggle.classList.remove('onboarding-spotlight');
+    engineDropdown?.querySelectorAll('.onboarding-menu-spotlight').forEach((item) => {
+      item.classList.remove('onboarding-menu-spotlight');
+    });
     if (backdrop) backdrop.hidden = true;
     card.hidden = true;
     card.classList.remove('is-anchored');
@@ -169,24 +263,45 @@ export function initOnboarding({ t, onOpenSettings }) {
     }
   }
 
-  function start() {
+  function completeBySettingsOpen() {
+    if (!active) return;
+    close(false, { force: true, markDone: true });
+  }
+
+  function syncDropdownState(isOpen) {
+    dropdownOpen = Boolean(isOpen);
+    if (!active) return;
+    const step = steps[currentStepIndex];
+    syncMenuSpotlight(step);
+    renderActionHint(mandatory && Boolean(step?.isPracticeStep));
+    requestAnimationFrame(() => positionCard(step));
+  }
+
+  function start({ mandatory: isMandatory = false } = {}) {
     steps = buildSteps();
     currentStepIndex = 0;
     active = true;
+    mandatory = Boolean(isMandatory);
+    dropdownOpen = false;
     if (backdrop) backdrop.hidden = false;
     card.hidden = false;
     renderStep();
-    nextBtn.focus();
+    if (!nextBtn.hidden) nextBtn.focus();
+    else engineToggle?.focus();
   }
 
   function maybeStart() {
     const panel = document.getElementById('settings-panel');
     if (hasCompleted() || (panel && !panel.hasAttribute('hidden'))) return;
-    start();
+    start({ mandatory: true });
   }
 
-  skipBtn.addEventListener('click', () => close(true));
-  backdrop?.addEventListener('click', () => close(true));
+  skipBtn.addEventListener('click', () => {
+    if (!mandatory) close(true, { markDone: true });
+  });
+  backdrop?.addEventListener('click', () => {
+    if (!mandatory) close(true, { markDone: true });
+  });
 
   if (prevBtn) {
     prevBtn.addEventListener('click', () => {
@@ -201,22 +316,23 @@ export function initOnboarding({ t, onOpenSettings }) {
     if (currentStepIndex < steps.length - 1) {
       currentStepIndex += 1;
       renderStep();
-    } else {
-      close(true);
+    } else if (!mandatory) {
+      close(true, { markDone: true });
     }
   });
 
   if (openSettingsBtn) {
     openSettingsBtn.addEventListener('click', () => {
-      close(false);
+      if (mandatory) return;
+      close(false, { force: true, markDone: true });
       onOpenSettings?.(engineToggle);
     });
   }
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && active) {
+    if (event.key === 'Escape' && active && !mandatory) {
       event.preventDefault();
-      close(true);
+      close(true, { markDone: true });
     }
   });
 
@@ -228,6 +344,8 @@ export function initOnboarding({ t, onOpenSettings }) {
     maybeStart,
     start,
     close,
+    completeBySettingsOpen,
+    syncDropdownState,
     isOpen: () => active,
   };
 }

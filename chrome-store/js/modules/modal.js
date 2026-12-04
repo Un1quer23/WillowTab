@@ -165,7 +165,10 @@ export function enableRadioKeyboard(container, selector) {
     else if (event.key === 'End') nextIndex = options.length - 1;
     else return;
     event.preventDefault();
-    options[nextIndex].focus();
-    options[nextIndex].click();
+    const target = options[nextIndex];
+    target.focus();
+    if (target.getAttribute('aria-disabled') !== 'true') {
+      target.click();
+    }
   });
 }
