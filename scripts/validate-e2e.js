@@ -236,7 +236,7 @@ async function main() {
   const errors = [];
 
   try {
-    // 0. Browser-aware First-Run Onboarding (Chrome 3 steps vs Edge 2 steps) & Replay
+    // 0. Browser-aware Mandatory First-Run Onboarding (Chrome 3 steps vs Edge 2 steps) & Replay
     const chromeOnboardCtx = await setupContext(browser, {
       colorScheme: 'light',
       locale: 'zh-CN',
@@ -253,13 +253,21 @@ async function main() {
     const step1State = await chromeOnboardPage.evaluate(() => ({
       badge: document.getElementById('onboarding-step-badge').textContent.trim(),
       spotlight: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'),
+      skipHidden: document.getElementById('onboarding-skip').hidden,
       prevHidden: document.getElementById('onboarding-prev').hidden,
       visualHidden: document.getElementById('onboarding-visual').hidden,
     }));
     assert(step1State.badge.endsWith('1/3'), `Chrome onboarding step 1 badge mismatch: ${step1State.badge}`);
-    assert.strictEqual(step1State.spotlight, true, 'Step 1 must spotlight #engine-toggle');
+    assert.strictEqual(step1State.spotlight, false, 'Intro step 1 must not spotlight engine toggle');
+    assert.strictEqual(step1State.skipHidden, true, 'Mandatory first-run must hide Skip button');
     assert.strictEqual(step1State.prevHidden, true);
     assert.strictEqual(step1State.visualHidden, true);
+
+    // Mandatory onboarding must ignore Escape and backdrop clicks
+    await chromeOnboardPage.keyboard.press('Escape');
+    await chromeOnboardPage.mouse.click(20, 20);
+    await chromeOnboardPage.waitForTimeout(120);
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), false, 'Mandatory onboarding must stay open after Escape/backdrop click');
 
     await chromeOnboardPage.click('#onboarding-next');
     await chromeOnboardPage.waitForTimeout(180);
@@ -276,16 +284,100 @@ async function main() {
     await maybeScreenshot(chromeOnboardPage, 'aero-onboarding-chrome.png');
 
     await chromeOnboardPage.click('#onboarding-next');
-    const step3State = await chromeOnboardPage.evaluate(() => ({
-      badge: document.getElementById('onboarding-step-badge').textContent.trim(),
-      visualHidden: document.getElementById('onboarding-visual').hidden,
-      openSettingsHidden: document.getElementById('onboarding-open-settings').hidden,
-    }));
+    await chromeOnboardPage.waitForTimeout(180);
+    const step3State = await chromeOnboardPage.evaluate(() => {
+      const engineToggle = document.getElementById('engine-toggle');
+      const engineVisual = engineToggle.querySelector('.search-control-visual');
+      const engineSvg = engineToggle.querySelector('svg');
+      const timeEl = document.getElementById('time');
+      const searchInput = document.getElementById('search-input');
+      const backdrop = document.getElementById('onboarding-backdrop');
+      const titleEl = document.getElementById('onboarding-title');
+      const descEl = document.getElementById('onboarding-desc');
+      const hintEl = document.getElementById('onboarding-action-hint');
+      const kbdEl = hintEl.querySelector('.onboarding-kbd');
+      const centerHit = (el) => {
+        const rect = el.getBoundingClientRect();
+        return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      };
+      const engineHit = centerHit(engineVisual || engineToggle);
+      const visualRect = engineVisual.getBoundingClientRect();
+      const svgRect = engineSvg.getBoundingClientRect();
+      return {
+        badge: document.getElementById('onboarding-step-badge').textContent.trim(),
+        spotlight: engineToggle.classList.contains('onboarding-spotlight'),
+        toggleShadow: getComputedStyle(engineToggle).boxShadow,
+        visualShadow: getComputedStyle(engineVisual).boxShadow,
+        spotlightCenterDeltaX: Math.abs((svgRect.left + svgRect.width / 2) - (visualRect.left + visualRect.width / 2)),
+        spotlightCenterDeltaY: Math.abs((svgRect.top + svgRect.height / 2) - (visualRect.top + visualRect.height / 2)),
+        visualHidden: document.getElementById('onboarding-visual').hidden,
+        nextHidden: document.getElementById('onboarding-next').hidden,
+        openSettingsHidden: document.getElementById('onboarding-open-settings').hidden,
+        actionHintHidden: hintEl.hidden,
+        descHasShortcut: /Alt\s*\+/i.test(descEl.textContent),
+        kbdText: kbdEl ? kbdEl.textContent.trim() : '',
+        kbdRectsCount: kbdEl ? kbdEl.getClientRects().length : 0,
+        titleSize: parseFloat(getComputedStyle(titleEl).fontSize),
+        descSize: parseFloat(getComputedStyle(descEl).fontSize),
+        hintSize: parseFloat(getComputedStyle(hintEl).fontSize),
+        engineHitIsSelfOrChild: Boolean(engineHit && (engineHit === engineToggle || engineToggle.contains(engineHit))),
+        engineHitId: engineHit?.id || engineHit?.className || '',
+        timeHitIsBackdrop: centerHit(timeEl) === backdrop,
+        inputHitIsBackdrop: centerHit(searchInput) === backdrop,
+      };
+    });
     assert(step3State.badge.endsWith('3/3'), `Chrome onboarding step 3 badge mismatch: ${step3State.badge}`);
+    assert.strictEqual(step3State.spotlight, true, 'Practice step 3 must spotlight #engine-toggle');
+    assert.strictEqual(step3State.toggleShadow, 'none', 'Spotlight ring must not sit on unshifted outer #engine-toggle');
+    assert(step3State.visualShadow && step3State.visualShadow !== 'none', 'Spotlight ring must render on .search-control-visual');
+    assert(
+      step3State.spotlightCenterDeltaX <= 0.5 && step3State.spotlightCenterDeltaY <= 0.5,
+      `Spotlight circle must be concentric with engine SVG (dx=${step3State.spotlightCenterDeltaX}, dy=${step3State.spotlightCenterDeltaY})`,
+    );
+    assert.strictEqual(step3State.descHasShortcut, false, 'Onboarding description must not duplicate Alt + , from practice hint');
+    assert(step3State.kbdText.includes('Alt') && step3State.kbdRectsCount === 1, `Onboarding shortcut kbd must stay on a single line (text=${step3State.kbdText}, rects=${step3State.kbdRectsCount})`);
+    assert(step3State.titleSize >= 18 && step3State.descSize >= 15 && step3State.hintSize >= 14.5, `Onboarding typography too small: ${JSON.stringify(step3State)}`);
     assert.strictEqual(step3State.visualHidden, true);
-    assert.strictEqual(step3State.openSettingsHidden, false);
+    assert.strictEqual(step3State.nextHidden, true, 'Mandatory practice step must hide Next/Finish button');
+    assert.strictEqual(step3State.openSettingsHidden, true, 'Mandatory practice step must not provide shortcut Open Settings button');
+    assert.strictEqual(step3State.actionHintHidden, false, 'Mandatory practice step must display action hint');
+    assert.strictEqual(step3State.engineHitIsSelfOrChild, true, `Practice step #engine-toggle must be clickable above backdrop, hit: ${step3State.engineHitId}`);
+    assert.strictEqual(step3State.timeHitIsBackdrop, true, 'Practice step clock must remain behind #onboarding-backdrop');
+    assert.strictEqual(step3State.inputHitIsBackdrop, true, 'Practice step search input must remain behind #onboarding-backdrop');
 
-    await chromeOnboardPage.click('#onboarding-open-settings');
+    // Reload before completing must re-open onboarding because completion flag is not set yet
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), null);
+    await chromeOnboardPage.reload({ waitUntil: 'networkidle' });
+    await chromeOnboardPage.waitForSelector('#onboarding-card:not([hidden])');
+    await chromeOnboardPage.click('#onboarding-next');
+    await chromeOnboardPage.click('#onboarding-next');
+    await chromeOnboardPage.waitForFunction(() => document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'));
+
+    // Click spotlighted #engine-toggle: opens menu, spotlights Settings item, and repositions card cleanly without overlap
+    await chromeOnboardPage.click('#engine-toggle');
+    await chromeOnboardPage.waitForSelector('#engine-dropdown.visible');
+    await chromeOnboardPage.waitForTimeout(180);
+    const menuSpotlightState = await chromeOnboardPage.evaluate(() => {
+      const cardRect = document.getElementById('onboarding-card').getBoundingClientRect();
+      const ddRect = document.getElementById('engine-dropdown').getBoundingClientRect();
+      const overlaps = !(
+        cardRect.right <= ddRect.left + 1
+        || cardRect.left >= ddRect.right - 1
+        || cardRect.bottom <= ddRect.top + 1
+        || cardRect.top >= ddRect.bottom - 1
+      );
+      return {
+        cardHidden: document.getElementById('onboarding-card').hidden,
+        settingsHighlighted: Boolean(document.querySelector('#engine-dropdown .engine-dropdown-settings.onboarding-menu-spotlight')),
+        overlaps,
+      };
+    });
+    assert.strictEqual(menuSpotlightState.cardHidden, false, 'Mandatory onboarding card remains visible until Settings opens');
+    assert.strictEqual(menuSpotlightState.settingsHighlighted, true, 'Settings menu item must be spotlighted during mandatory practice');
+    assert.strictEqual(menuSpotlightState.overlaps, false, 'Onboarding card must dodge #engine-dropdown without overlapping');
+
+    // Clicking Settings item in dropdown opens Settings and permanently completes onboarding
+    await chromeOnboardPage.click('#engine-dropdown .engine-dropdown-settings');
     await chromeOnboardPage.waitForSelector('#settings-panel.is-open');
     assert.strictEqual(await chromeOnboardPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), '1');
     assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
@@ -294,11 +386,13 @@ async function main() {
     await chromeOnboardPage.waitForTimeout(150);
     assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
 
+    // Replay mode from Settings allows Skip and Escape exit
     await openSettings(chromeOnboardPage);
     await chromeOnboardPage.click('#settings-tab-general');
     await chromeOnboardPage.click('#onboarding-replay-btn');
     await chromeOnboardPage.waitForSelector('#onboarding-card:not([hidden])');
     assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('settings-panel').hidden), true);
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-skip').hidden), false, 'Replay mode must show Skip button');
     await chromeOnboardPage.keyboard.press('Escape');
     assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
     await chromeOnboardCtx.close();
@@ -319,12 +413,14 @@ async function main() {
     const edgeStep2 = await edgeOnboardPage.evaluate(() => ({
       badge: document.getElementById('onboarding-step-badge').textContent.trim(),
       visualHidden: document.getElementById('onboarding-visual').hidden,
-      openSettingsHidden: document.getElementById('onboarding-open-settings').hidden,
+      spotlight: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'),
     }));
     assert(edgeStep2.badge.endsWith('2/2'), `Edge onboarding must skip Chrome footer step, got ${edgeStep2.badge}`);
     assert.strictEqual(edgeStep2.visualHidden, true);
-    assert.strictEqual(edgeStep2.openSettingsHidden, false);
-    await edgeOnboardPage.click('#onboarding-next');
+    assert.strictEqual(edgeStep2.spotlight, true);
+    // Completing via Alt + , shortcut also marks onboarding complete
+    await edgeOnboardPage.keyboard.press('Alt+,');
+    await edgeOnboardPage.waitForSelector('#settings-panel.is-open');
     assert.strictEqual(await edgeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
     assert.strictEqual(await edgeOnboardPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), '1');
     await edgeOnboardCtx.close();
@@ -433,9 +529,23 @@ async function main() {
     );
     assert.strictEqual(splitLayout.titleWeight, '500', 'Settings title must use softer font-weight 500');
 
-    // Interactive preview: click engine toggle inside shrunk #newtab-stage, Esc closes popup first without closing Settings
+    // Interactive preview: click engine toggle inside shrunk #newtab-stage, verify clean text engine items + Settings gear only, Esc closes popup first
     await page.click('#engine-toggle');
     await page.waitForSelector('#engine-dropdown.visible');
+    const dropdownMetrics = await page.evaluate(() => {
+      const engines = Array.from(document.querySelectorAll('#engine-dropdown [role="menuitemradio"]'));
+      const settingsItem = document.querySelector('#engine-dropdown .engine-dropdown-settings');
+      return {
+        engineCount: engines.length,
+        enginesHaveNoSvg: engines.every((el) => !el.querySelector('svg')),
+        enginesHaveNoCheckmark: engines.every((el) => !/[✓✔]/.test(el.textContent)),
+        settingsHasGear: Boolean(settingsItem?.querySelector('svg.engine-dropdown-icon')),
+      };
+    });
+    assert(dropdownMetrics.engineCount >= 4, `Expected >= 4 engine items, got ${dropdownMetrics.engineCount}`);
+    assert.strictEqual(dropdownMetrics.enginesHaveNoSvg, true, `Engine dropdown options should stay clean text without mismatched mini logos: ${JSON.stringify(dropdownMetrics)}`);
+    assert.strictEqual(dropdownMetrics.enginesHaveNoCheckmark, true, `Engine dropdown options must not render checkmarks: ${JSON.stringify(dropdownMetrics)}`);
+    assert.strictEqual(dropdownMetrics.settingsHasGear, true, 'Bottom Settings menu item must retain its gear icon');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(160);
     const afterPopupEscape = await page.evaluate(() => ({
@@ -808,8 +918,19 @@ async function main() {
     });
     assert(tallStoredHeight.h <= 1920, `Tall wallpaper should scale along long edge <= 1920, got ${tallStoredHeight.h}px`);
 
+    // Verify gallery thumbnail strips file extension from visible name while keeping raw filename in title, and rotation labels have clean zh spacing
+    const galleryNameCheck = await page.evaluate(() => {
+      const names = Array.from(document.querySelectorAll('.wallpaper-thumb .wallpaper-thumb-name')).map((el) => el.textContent.trim());
+      const titles = Array.from(document.querySelectorAll('.wallpaper-thumb .wallpaper-thumb-main')).map((el) => el.title);
+      const rotationLabels = Array.from(document.querySelectorAll('#wallpaper-rotation-options .theme-option')).map((el) => el.textContent.trim());
+      return { names, titles, rotationLabels };
+    });
+    assert(galleryNameCheck.names.includes('split') && !galleryNameCheck.names.includes('split.png'), `Gallery card must hide .png extension: ${JSON.stringify(galleryNameCheck.names)}`);
+    assert(galleryNameCheck.titles.includes('split.png'), `Gallery card title should preserve raw filename: ${JSON.stringify(galleryNameCheck.titles)}`);
+    assert.deepStrictEqual(galleryNameCheck.rotationLabels, ['关闭', '30 分钟', '1 小时', '2 小时', '24 小时']);
+
     // Activate split wallpaper explicitly
-    await page.locator('.wallpaper-thumb', { hasText: 'split.png' }).locator('.wallpaper-thumb-main').click();
+    await page.locator('.wallpaper-thumb', { hasText: 'split' }).locator('.wallpaper-thumb-main').click();
     await page.waitForTimeout(250);
 
     // Verify Dark Mode + Wallpaper Mode keeps centered Settings window & Delete Confirm DARK Aero sapphire
@@ -853,7 +974,7 @@ async function main() {
     assert.strictEqual(afterDisabledHover.transform, 'none', 'Disabled delete button must not lift on hover');
 
     // Select tall.png for delete -> test enabled danger hover + confirm dialog focus trap + post-delete focus
-    await page.locator('.wallpaper-thumb', { hasText: 'tall.png' }).locator('.wallpaper-thumb-main').click();
+    await page.locator('.wallpaper-thumb', { hasText: 'tall' }).locator('.wallpaper-thumb-main').click();
     assert.strictEqual(await delBtn.isDisabled(), false);
     await delBtn.hover();
     await page.waitForTimeout(200);
@@ -962,9 +1083,9 @@ async function main() {
     assert(monoGreetingFont.includes('NSimSun') || monoGreetingFont.includes('SimSun'), `Mono font must include CJK monospace fallback, got ${monoGreetingFont}`);
     await page.click('#font-options [data-font="system"]');
 
-    // Verify embedded About tab inside centered settings
-    await page.click('#settings-tab-about');
-    await page.waitForSelector('#settings-pane-about:not([hidden]) .about-card');
+    // Verify embedded About card inside General settings pane
+    await page.click('#settings-tab-general');
+    await page.waitForSelector('#settings-pane-general:not([hidden]) #settings-about-card.about-card');
     await page.click('#settings-close');
     await page.waitForTimeout(320);
 
@@ -1030,13 +1151,16 @@ async function main() {
     const narrowNavCheck = await narrowPage.evaluate(() => {
       const nav = document.getElementById('settings-nav');
       const items = Array.from(nav.querySelectorAll('.settings-nav-item'));
+      const tops = items.map((el) => Math.round(el.getBoundingClientRect().top));
       return {
         navCount: items.length,
+        singleRow: Math.max(...tops) - Math.min(...tops) <= 1,
         navOverflowX: nav.scrollWidth > nav.clientWidth + 1,
         anyClipped: items.some((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > window.innerWidth),
       };
     });
-    assert.strictEqual(narrowNavCheck.navCount, 5);
+    assert.strictEqual(narrowNavCheck.navCount, 4);
+    assert.strictEqual(narrowNavCheck.singleRow, true, '340px EN 4 nav tabs must stay on a single row');
     assert.strictEqual(narrowNavCheck.navOverflowX, false, '340px EN #settings-nav must not overflow horizontally');
     assert.strictEqual(narrowNavCheck.anyClipped, false, '340px EN nav tabs must not clip');
     await maybeScreenshot(narrowPage, 'aero-mobile-340.png');
@@ -1240,18 +1364,18 @@ async function main() {
     }
 
     // Verify 0-local-wallpaper Bing auto-rotation works end-to-end (options enabled, rotates activeBingDateKey & persists across reload)
-    await bingPage.waitForFunction(() => document.querySelector('#wallpaper-rotation-options [data-rotation="30m"]')?.disabled === false);
+    await bingPage.waitForFunction(() => document.querySelector('#wallpaper-rotation-options [data-rotation="30m"]')?.getAttribute('aria-disabled') !== 'true');
     const bingRotationBtns = await bingPage.evaluate(() => (
       Array.from(document.querySelectorAll('#wallpaper-rotation-options .theme-option')).map((b) => ({
         rotation: b.dataset.rotation,
-        disabled: b.disabled,
+        ariaDisabled: b.getAttribute('aria-disabled'),
       }))
     ));
-    assert(bingRotationBtns.some((b) => b.rotation === '30m' && b.disabled === false), '30m rotation must be enabled when >=2 Bing wallpapers are cached');
+    assert(bingRotationBtns.some((b) => b.rotation === '30m' && b.ariaDisabled === 'false'), '30m rotation must be enabled when >=2 Bing wallpapers are cached');
     await bingPage.click('#wallpaper-rotation-options [data-rotation="30m"]');
     await bingPage.waitForFunction(
       () => document.querySelector('#wallpaper-rotation-options [data-rotation="30m"]')?.classList.contains('active')
-        && document.querySelector('#wallpaper-rotation-mode-options [data-rotation-mode="random"]')?.disabled === false,
+        && document.querySelector('#wallpaper-rotation-mode-options [data-rotation-mode="random"]')?.getAttribute('aria-disabled') === 'false',
     );
     const beforeRotateLib = await bingPage.evaluate(() => window.__wallpaperAssets.getLibrary());
     assert.strictEqual(beforeRotateLib.wallpaperRotation, '30m');
@@ -1990,7 +2114,7 @@ async function main() {
       buffer: snowPng,
     });
     await sandstonePage.waitForFunction(() => document.querySelectorAll('.wallpaper-thumb[data-id]').length >= 2);
-    await sandstonePage.locator('.wallpaper-thumb[data-id]', { hasText: 'snow.png' }).locator('.wallpaper-thumb-main').click();
+    await sandstonePage.locator('.wallpaper-thumb[data-id]', { hasText: 'snow' }).locator('.wallpaper-thumb-main').click();
     await sandstonePage.waitForFunction(() => document.body.dataset.wallpaperPanelTone === 'light');
     await sandstonePage.click('#settings-close');
     await sandstonePage.waitForFunction(() => document.body.dataset.wallpaperTimeTone === 'dark');
@@ -2322,8 +2446,739 @@ async function main() {
       await sugContext.close();
     }
 
+    // 14. Phase 1 regression (#2): Dark-top / light-bottom split wallpaper 8-item suggestions contrast across glass & surface modes
+    const darkTopLightBottomPng = encodePng(960, 600, (_, y, _w, h) => (
+      y < h * 0.56 ? [18, 26, 38, 255] : [246, 249, 252, 255]
+    ));
+    const darkLightContext = await setupContext(browser, {
+      viewport: { width: 1280, height: 800 },
+      colorScheme: 'light',
+      locale: 'zh-CN',
+    });
+    const darkLightPage = await darkLightContext.newPage();
+    darkLightPage.on('pageerror', (err) => errors.push(`dark-light-suggest pageerror: ${err.message}`));
+    darkLightPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`dark-light-suggest console.error: ${msg.text()}`);
+    });
+    await darkLightPage.route(/^https:\/\/suggestqueries\.google\.com\//, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify([
+          'contrast',
+          ['contrast 1', 'contrast 2', 'contrast 3', 'contrast 4', 'contrast 5', 'contrast 6', 'contrast 7', 'contrast 8'],
+        ]),
+      });
+    });
+
+    await darkLightPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await openSettings(darkLightPage);
+    await darkLightPage.click('#mode-toggle [data-mode="wallpaper"]');
+    await darkLightPage.click('#settings-tab-wallpaper');
+    await darkLightPage.setInputFiles('#wallpaper-photo-input', {
+      name: 'dark-top-light-bottom.png',
+      mimeType: 'image/png',
+      buffer: darkTopLightBottomPng,
+    });
+    await darkLightPage.waitForSelector('.wallpaper-thumb[data-id]');
+    await darkLightPage.locator('.wallpaper-thumb[data-id]').first().locator('.wallpaper-thumb-main').click();
+    await darkLightPage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
+    await darkLightPage.click('#settings-close');
+    await darkLightPage.waitForTimeout(300);
+
+    for (const surfaceMode of ['light', 'dark', 'auto']) {
+      await darkLightPage.evaluate((mode) => {
+        window.__willowPreferences.write('wallpaperSurfaceMode', mode);
+      }, surfaceMode);
+      await darkLightPage.waitForTimeout(180);
+
+      for (const glassStyle of ['minimal', 'crystal', 'classic']) {
+        await darkLightPage.evaluate((style) => {
+          window.__willowPreferences.write('searchGlassStyle', style);
+        }, glassStyle);
+        await darkLightPage.waitForFunction((expected) => document.documentElement.dataset.searchGlass === expected, glassStyle);
+
+        await darkLightPage.click('#search-input');
+        await darkLightPage.fill('#search-input', 'contrast');
+        await darkLightPage.waitForFunction(() => document.querySelectorAll('#suggestions-dropdown .suggest-item').length === 8);
+        await darkLightPage.waitForTimeout(180);
+
+        // Inspect 7th and 8th suggestions (normal + ArrowDown active state) over bright bottom half
+        for (let step = 0; step < 8; step += 1) {
+          await darkLightPage.keyboard.press('ArrowDown');
+        }
+        await darkLightPage.waitForTimeout(60);
+
+        const itemsContrast = await darkLightPage.evaluate(() => {
+          const wrap = document.querySelector('.search-input-wrapper');
+          const beforeStyle = getComputedStyle(wrap, '::before');
+          const overlayStrength = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--overlay-strength')) || 0;
+          const items = document.querySelectorAll('#suggestions-dropdown .suggest-item');
+          return [6, 7].map((idx) => {
+            const item = items[idx];
+            const rect = item.getBoundingClientRect();
+            const inTopHalf = (rect.top + rect.height / 2) < window.innerHeight * 0.56;
+            const raw = inTopHalf ? [18, 26, 38] : [246, 249, 252];
+            const scale = 1 - overlayStrength;
+            return {
+              idx,
+              active: item.classList.contains('active'),
+              fg: getComputedStyle(item).color,
+              itemBg: getComputedStyle(item).backgroundColor,
+              surfaceBg: beforeStyle.backgroundColor,
+              backing: {
+                r: Math.round(raw[0] * scale),
+                g: Math.round(raw[1] * scale),
+                b: Math.round(raw[2] * scale),
+              },
+            };
+          });
+        });
+
+        for (const entry of itemsContrast) {
+          const surfaceRgb = parseRgb(entry.surfaceBg);
+          assert(surfaceRgb && surfaceRgb.a >= 0.9, `${surfaceMode}/${glassStyle}: suggestion ::before alpha must be >= 0.9, got ${entry.surfaceBg}`);
+          let effectiveBg = compositeOver(surfaceRgb, entry.backing);
+          const itemBgRgb = parseRgb(entry.itemBg);
+          if (itemBgRgb && itemBgRgb.a > 0) {
+            effectiveBg = compositeOver(itemBgRgb, effectiveBg);
+          }
+          const ratio = contrastRatio(parseRgb(entry.fg), effectiveBg);
+          assert(
+            ratio >= 4.5,
+            `${surfaceMode}/${glassStyle} item #${entry.idx + 1} (active=${entry.active}) contrast ${ratio.toFixed(2)} < 4.5 (fg=${entry.fg}, surface=${entry.surfaceBg}, itemBg=${entry.itemBg})`,
+          );
+        }
+
+        await darkLightPage.keyboard.press('Escape');
+        await darkLightPage.fill('#search-input', '');
+        await darkLightPage.waitForTimeout(100);
+        const collapsedAlpha = await darkLightPage.evaluate(() => (
+          getComputedStyle(document.querySelector('.search-input-wrapper'), '::before').backgroundColor
+        ));
+        const collapsedRgb = parseRgb(collapsedAlpha);
+        assert(collapsedRgb && collapsedRgb.a < 0.7, `${surfaceMode}/${glassStyle}: collapsed ::before must revert to translucent glass, got ${collapsedAlpha}`);
+      }
+    }
+    await darkLightContext.close();
+
+    // 15. Phase 2 UX & IA regressions (#5 switches, #6 aria-disabled + drag-drop, #7 smart toast, #8 2560px scaling, #9 390/800 panels, #10 EN single-line pills, #11 focus ring gap)
+    // 15a. #5 & #6 & #7 in Chrome Store (denied permission rollback + rotation aria-disabled + empty drop + concise toast)
+    const p2CsCtx = await setupContext(browser, { viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
+    await p2CsCtx.addInitScript(() => {
+      window.chrome = window.chrome || {};
+      window.chrome.permissions = {
+        async contains() { return false; },
+        async request() { return false; },
+        async remove() { return true; },
+        onAdded: { addListener() {} },
+        onRemoved: { addListener() {} },
+      };
+    });
+    const p2CsPage = await p2CsCtx.newPage();
+    p2CsPage.on('pageerror', (err) => errors.push(`p2-cs pageerror: ${err.message}`));
+    await p2CsPage.goto(`${baseUrl}/chrome-store/newtab.html`, { waitUntil: 'networkidle' });
+    await openSettings(p2CsPage);
+    await p2CsPage.click('#settings-tab-general');
+    const sugSwitchInfo = await p2CsPage.evaluate(() => {
+      const el = document.getElementById('suggestions-toggle');
+      return { tag: el.tagName, type: el.type, hasSwitchClass: el.classList.contains('setting-switch'), checked: el.checked };
+    });
+    assert.strictEqual(sugSwitchInfo.tag, 'INPUT', '#suggestions-toggle must be checkbox input');
+    assert.strictEqual(sugSwitchInfo.type, 'checkbox');
+    assert.strictEqual(sugSwitchInfo.hasSwitchClass, true);
+    assert.strictEqual(sugSwitchInfo.checked, false);
+    await p2CsPage.click('#suggestions-toggle');
+    await p2CsPage.waitForTimeout(120);
+    assert.strictEqual(await p2CsPage.evaluate(() => document.getElementById('suggestions-toggle').checked), false, 'Denied Chrome Store permission must roll back checkbox to unchecked');
+    await p2CsCtx.close();
+
+    const p2Ctx = await setupContext(browser, { viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
+    const p2Page = await p2Ctx.newPage();
+    p2Page.on('pageerror', (err) => errors.push(`p2 pageerror: ${err.message}`));
+    p2Page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`p2 console.error: ${msg.text()}`);
+    });
+    await p2Page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+
+    // #11: Engine toggle focus ring must not overlap #search-motto
+    await p2Page.click('#search-input');
+    await p2Page.keyboard.press('Shift+Tab');
+    await p2Page.waitForTimeout(80);
+    const focusClearance = await p2Page.evaluate(() => {
+      const visual = document.querySelector('#engine-toggle .search-control-visual').getBoundingClientRect();
+      const motto = document.getElementById('search-motto').getBoundingClientRect();
+      return { gap: motto.left - visual.right, visualRight: visual.right, mottoLeft: motto.left };
+    });
+    assert(focusClearance.gap >= 8, `Engine focus visual must stay >= 8px left of motto text, got ${focusClearance.gap.toFixed(1)}px`);
+
+    // #6 & #7: Rotation aria-disabled focusable + hint, empty CTA, drag-drop import, concise non-zero toast
+    await openSettings(p2Page);
+    await p2Page.click('#settings-tab-wallpaper');
+    await p2Page.waitForSelector('#wallpaper-empty-add-btn');
+    await p2Page.click('#wallpaper-preferences-tab');
+    await p2Page.waitForSelector('#wallpaper-rotation-hint:not([hidden])');
+    const rotDisabledState = await p2Page.evaluate(() => {
+      const btn = document.querySelector('#wallpaper-rotation-options [data-rotation="30m"]');
+      btn.focus();
+      return {
+        focused: document.activeElement === btn,
+        nativeDisabled: btn.disabled,
+        ariaDisabled: btn.getAttribute('aria-disabled'),
+        describedBy: btn.getAttribute('aria-describedby'),
+        hintText: document.getElementById('wallpaper-rotation-hint').textContent.trim(),
+      };
+    });
+    assert.strictEqual(rotDisabledState.nativeDisabled, false, 'Disabled rotation option must use aria-disabled instead of native disabled');
+    assert.strictEqual(rotDisabledState.ariaDisabled, 'true');
+    assert.strictEqual(rotDisabledState.focused, true, 'aria-disabled rotation option must remain keyboard focusable');
+    assert.strictEqual(rotDisabledState.describedBy, 'wallpaper-rotation-hint');
+    assert(rotDisabledState.hintText.length > 0, 'Rotation hint must explain why options are disabled');
+
+    await p2Page.click('#wallpaper-library-tab');
+    const dropWallBytes = Array.from(encodePng(160, 120, () => [48, 96, 152, 255]));
+    await p2Page.evaluate((bytes) => {
+      const panelEl = document.getElementById('wallpaper-library-panel');
+      const file = new File([new Uint8Array(bytes)], 'dropped-wall.png', { type: 'image/png' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      panelEl.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      panelEl.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      panelEl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    }, dropWallBytes);
+    await p2Page.waitForSelector('.wallpaper-thumb[data-id]');
+    await p2Page.waitForFunction(() => document.getElementById('toast-region').classList.contains('visible'));
+    const toastMeta = await p2Page.evaluate(() => {
+      const region = document.getElementById('toast-region');
+      return { text: region.textContent, duration: Number(region.dataset.duration || 0) };
+    });
+    assert(toastMeta.text.includes('1'), `Drop import toast must mention imported count, got "${toastMeta.text}"`);
+    assert(!toastMeta.text.includes('0 张') && !toastMeta.text.includes('跳过 0'), `Import toast must omit zero counts, got "${toastMeta.text}"`);
+    assert(toastMeta.duration >= 2500, `Toast duration must be >= 2500ms, got ${toastMeta.duration}`);
+    await p2Page.click('#settings-close');
+    await p2Page.waitForTimeout(300);
+
+    // #8: 2560x1440 large-screen scaling (container, clock, symmetric 24px search controls & focus-ring clearance)
+    await p2Page.setViewportSize({ width: 2560, height: 1440 });
+    await p2Page.waitForTimeout(100);
+    const largeScreenMetrics = await p2Page.evaluate(() => {
+      const wrapRect = document.querySelector('.search-input-wrapper').getBoundingClientRect();
+      const engineSvg = document.querySelector('#engine-toggle svg').getBoundingClientRect();
+      const submitSvg = document.querySelector('#search-submit svg').getBoundingClientRect();
+      const visual = document.querySelector('#engine-toggle .search-control-visual').getBoundingClientRect();
+      const motto = document.getElementById('search-motto').getBoundingClientRect();
+      return {
+        searchWidth: document.querySelector('.search-section').getBoundingClientRect().width,
+        timeFontSize: parseFloat(getComputedStyle(document.querySelector('.time-display')).fontSize),
+        engineW: engineSvg.width,
+        engineH: engineSvg.height,
+        submitW: submitSvg.width,
+        submitH: submitSvg.height,
+        visualW: visual.width,
+        visualH: visual.height,
+        leftInsetCenter: (engineSvg.left + engineSvg.width / 2) - wrapRect.left,
+        rightInsetCenter: wrapRect.right - (submitSvg.left + submitSvg.width / 2),
+        svgVisualDeltaX: Math.abs((engineSvg.left + engineSvg.width / 2) - (visual.left + visual.width / 2)),
+        svgVisualDeltaY: Math.abs((engineSvg.top + engineSvg.height / 2) - (visual.top + visual.height / 2)),
+        focusClearance: motto.left - (visual.right + 3),
+      };
+    });
+    assert(largeScreenMetrics.searchWidth >= 660, `2560px search bar must scale >= 660px, got ${largeScreenMetrics.searchWidth}`);
+    assert(largeScreenMetrics.timeFontSize > 88, `2560px clock font must scale above 5.5rem (88px), got ${largeScreenMetrics.timeFontSize}`);
+    for (const dim of [largeScreenMetrics.engineW, largeScreenMetrics.engineH, largeScreenMetrics.submitW, largeScreenMetrics.submitH]) {
+      assert(Math.abs(dim - 24) <= 0.5, `2560px search SVG icons must scale symmetrically to 24px, got ${JSON.stringify(largeScreenMetrics)}`);
+    }
+    assert(Math.abs(largeScreenMetrics.visualW - 40) <= 0.5 && Math.abs(largeScreenMetrics.visualH - 40) <= 0.5, `2560px control visual circle must scale to 40px, got ${JSON.stringify(largeScreenMetrics)}`);
+    assert(Math.abs(largeScreenMetrics.leftInsetCenter - largeScreenMetrics.rightInsetCenter) <= 0.5, `2560px left/right search icons must be mirror-symmetric: ${JSON.stringify(largeScreenMetrics)}`);
+    assert(largeScreenMetrics.svgVisualDeltaX <= 0.5 && largeScreenMetrics.svgVisualDeltaY <= 0.5, `2560px engine SVG must stay concentric with visual circle: ${JSON.stringify(largeScreenMetrics)}`);
+    assert(largeScreenMetrics.focusClearance >= 6, `2560px focus ring must maintain >= 6px clearance from motto, got ${largeScreenMetrics.focusClearance}`);
+
+    // #9: 390x844 full-width bottom sheet
+    await p2Page.setViewportSize({ width: 390, height: 844 });
+    await openSettings(p2Page);
+    await p2Page.waitForTimeout(280);
+    const sheetMetrics = await p2Page.evaluate(() => {
+      const r = document.getElementById('settings-panel').getBoundingClientRect();
+      return { left: r.left, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    });
+    assert(Math.abs(sheetMetrics.width - 390) <= 1, `390px sheet width expected ~390, got ${sheetMetrics.width}`);
+    assert(Math.abs(sheetMetrics.bottom - 844) <= 1.5, `390px sheet must dock to bottom, got bottom=${sheetMetrics.bottom}`);
+    assert(sheetMetrics.height >= 700, `390px sheet must utilize ~90dvh height, got ${sheetMetrics.height}`);
+    await p2Page.click('#settings-close');
+    await p2Page.waitForTimeout(280);
+    await p2Ctx.close();
+
+    // #9 & #10: 800x600 English split preview + 4 single-row nav tabs + non-wrapping segmented buttons
+    const medEnCtx = await setupContext(browser, { viewport: { width: 800, height: 600 }, locale: 'en-US' });
+    const medEnPage = await medEnCtx.newPage();
+    medEnPage.on('pageerror', (err) => errors.push(`med-en pageerror: ${err.message}`));
+    await medEnPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await openSettings(medEnPage);
+    await medEnPage.waitForTimeout(280);
+    const medMetrics = await medEnPage.evaluate(() => {
+      const panelRect = document.getElementById('settings-panel').getBoundingClientRect();
+      const stageRect = document.getElementById('newtab-stage').getBoundingClientRect();
+      const navItems = Array.from(document.querySelectorAll('#settings-nav .settings-nav-item'));
+      const navTops = navItems.map((el) => Math.round(el.getBoundingClientRect().top));
+      const checkGroup = (selector) => {
+        const btns = Array.from(document.querySelectorAll(selector));
+        const heights = btns.map((el) => Math.round(el.getBoundingClientRect().height));
+        return {
+          heightsEqual: Math.max(...heights) - Math.min(...heights) <= 1,
+          singleLine: heights.every((h) => h <= 42),
+          noOverflow: btns.every((el) => el.scrollWidth <= el.clientWidth + 1),
+        };
+      };
+      return {
+        panelWidth: panelRect.width,
+        stageLeft: stageRect.left,
+        panelRight: panelRect.right,
+        navSingleRow: Math.max(...navTops) - Math.min(...navTops) <= 1,
+        navNoClip: navItems.every((el) => el.scrollWidth <= el.clientWidth + 1),
+        displayGroup: checkGroup('#theme-options .theme-option'),
+        glassGroup: checkGroup('#search-glass-options .theme-option'),
+      };
+    });
+    assert(medMetrics.panelWidth <= 345, `800px split sidebar must stay <= 345px, got ${medMetrics.panelWidth}`);
+    assert(medMetrics.stageLeft >= medMetrics.panelRight - 2, `800px must show live split preview to right of sidebar (${medMetrics.stageLeft} vs ${medMetrics.panelRight})`);
+    assert.strictEqual(medMetrics.navSingleRow, true, '800px EN 4 tabs must stay single row');
+    assert.strictEqual(medMetrics.navNoClip, true, '800px EN 4 tabs must not clip');
+    assert.strictEqual(medMetrics.displayGroup.heightsEqual && medMetrics.displayGroup.singleLine && medMetrics.displayGroup.noOverflow, true, `800px EN Display Mode pills wrapped/clipped: ${JSON.stringify(medMetrics.displayGroup)}`);
+    assert.strictEqual(medMetrics.glassGroup.heightsEqual && medMetrics.glassGroup.singleLine && medMetrics.glassGroup.noOverflow, true, `800px EN Search Glass pills wrapped/clipped: ${JSON.stringify(medMetrics.glassGroup)}`);
+
+    const inspectNav = async () => medEnPage.evaluate(() => {
+      const nav = document.getElementById('settings-nav');
+      const items = [...document.querySelectorAll('#settings-nav .settings-nav-item')];
+      const labels = [...document.querySelectorAll('#settings-nav .settings-nav-label')];
+      const tops = items.map((el) => Math.round(el.getBoundingClientRect().top));
+      return {
+        navSingleRow: tops.length === 4 && tops.every((t) => Math.abs(t - tops[0]) <= 2),
+        navNoOverflow: nav.scrollWidth <= nav.clientWidth + 1,
+        itemsNoClip: items.every((el) => el.scrollWidth <= el.clientWidth + 1),
+        labelsNoClip: labels.map((el) => ({
+          text: el.textContent.trim(),
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          ok: el.scrollWidth <= el.clientWidth + 1,
+        })),
+      };
+    });
+    const nav800 = await inspectNav();
+    assert.strictEqual(nav800.navSingleRow && nav800.navNoOverflow && nav800.itemsNoClip && nav800.labelsNoClip.every((l) => l.ok), true, `800px EN nav clipped/wrapped: ${JSON.stringify(nav800)}`);
+
+    await medEnPage.setViewportSize({ width: 1280, height: 800 });
+    await medEnPage.waitForTimeout(180);
+    const nav1280 = await inspectNav();
+    assert.strictEqual(nav1280.navSingleRow && nav1280.navNoOverflow && nav1280.itemsNoClip && nav1280.labelsNoClip.every((l) => l.ok), true, `1280px EN nav clipped/wrapped: ${JSON.stringify(nav1280)}`);
+
+    await medEnCtx.close();
+
+    // 16. Regression checks: search motto vertical centering (1920px 1.25x DPR across system/serif/mono) & wallpaper dominant-hue-tinted suggestions
+    const mottoCtx = await setupContext(browser, {
+      viewport: { width: 1920, height: 1080 },
+      deviceScaleFactor: 1.25,
+      locale: 'zh-CN',
+    });
+    const mottoPage = await mottoCtx.newPage();
+    mottoPage.on('pageerror', (err) => errors.push(`motto-align pageerror: ${err.message}`));
+    await mottoPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    for (const fontName of ['system', 'serif', 'mono']) {
+      await mottoPage.evaluate((f) => {
+        window.__willowPreferences.write('font', f);
+        window.__willowPreferences.write('bgColor', 'dark');
+      }, fontName);
+      await mottoPage.waitForFunction((expected) => document.documentElement.dataset.font === expected, fontName);
+      const mottoDom = await mottoPage.evaluate(() => {
+        const inp = document.getElementById('search-input');
+        const m = document.getElementById('search-motto');
+        inp.style.background = '#000';
+        inp.style.borderColor = '#fff';
+        inp.style.boxShadow = 'none';
+        m.style.color = '#fff';
+        m.textContent = 'Think';
+        return {
+          rw: document.querySelector('.search-input-wrapper').getBoundingClientRect().toJSON(),
+          rm: m.getBoundingClientRect().toJSON(),
+        };
+      });
+      const mottoPng = await mottoPage.locator('.search-input-wrapper').screenshot();
+      const mottoDelta = await mottoPage.evaluate(async ({ src, rw, rm }) => {
+        const img = new Image();
+        img.src = 'data:image/png;base64,' + src;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        const lum = (x, y) => {
+          const idx = (y * c.width + x) * 4;
+          return 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+        };
+        let minY = 9999;
+        let maxY = -1;
+        const x0 = Math.floor((rm.left - rw.left) * 1.25) - 2;
+        const x1 = Math.ceil((rm.left - rw.left + 75) * 1.25);
+        for (let y = 6; y <= c.height - 7; y += 1) {
+          for (let x = x0; x <= x1; x += 1) {
+            if (lum(x, y) > 120) {
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        return ((minY + maxY) / 2) - ((c.height - 1) / 2);
+      }, { src: mottoPng.toString('base64'), rw: mottoDom.rw, rm: mottoDom.rm });
+      assert(
+        Math.abs(mottoDelta) <= 1.2,
+        `1920px 1.25x ${fontName} #search-motto ink vertically off-center by ${mottoDelta.toFixed(2)}px`,
+      );
+    }
+    await mottoCtx.close();
+
+    // Wallpaper-tinted suggestions: warm amber vs cool ocean wallpapers must tint expanded surface differently while keeping >= 4.5:1 contrast
+    const tintCtx = await setupContext(browser, {
+      viewport: { width: 1280, height: 800 },
+      colorScheme: 'light',
+      locale: 'zh-CN',
+    });
+    const tintPage = await tintCtx.newPage();
+    tintPage.on('pageerror', (err) => errors.push(`wallpaper-tint pageerror: ${err.message}`));
+    await tintPage.route(/^https:\/\/suggestqueries\.google\.com\//, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(['tint', ['tint 1', 'tint 2', 'tint 3', 'tint 4']]),
+      });
+    });
+    const warmAmberPng = encodePng(640, 400, () => [164, 106, 44, 255]);
+    const coolOceanPng = encodePng(640, 400, () => [28, 108, 184, 255]);
+    await tintPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await openSettings(tintPage);
+    await tintPage.click('#mode-toggle [data-mode="wallpaper"]');
+    await tintPage.click('#settings-tab-wallpaper');
+    await tintPage.setInputFiles('#wallpaper-photo-input', [
+      { name: 'warm-amber.png', mimeType: 'image/png', buffer: warmAmberPng },
+      { name: 'cool-ocean.png', mimeType: 'image/png', buffer: coolOceanPng },
+    ]);
+    await tintPage.waitForFunction(() => document.querySelectorAll('.wallpaper-thumb[data-id]').length >= 2);
+    const measureWallpaperSuggest = async (thumbIndex) => {
+      if (await tintPage.evaluate(() => document.getElementById('settings-panel').hidden)) {
+        await openSettings(tintPage);
+        await tintPage.click('#settings-tab-wallpaper');
+      }
+      await tintPage.locator('.wallpaper-thumb[data-id]').nth(thumbIndex).locator('.wallpaper-thumb-main').click();
+      await tintPage.waitForTimeout(260);
+      await tintPage.click('#settings-close');
+      await tintPage.waitForTimeout(280);
+      await tintPage.click('#search-input');
+      await tintPage.fill('#search-input', 'tint');
+      await tintPage.waitForFunction(() => document.querySelectorAll('#suggestions-dropdown .suggest-item').length === 4);
+      await tintPage.waitForTimeout(160);
+      const metrics = await tintPage.evaluate(() => {
+        const wrap = document.querySelector('.search-input-wrapper');
+        const item = document.querySelector('#suggestions-dropdown .suggest-item');
+        const activeEngine = document.querySelector('#engine-dropdown .engine-dropdown-item.active');
+        return {
+          surfaceBg: getComputedStyle(wrap, '::before').backgroundColor,
+          itemFg: getComputedStyle(item).color,
+          menuSelectedBg: getComputedStyle(activeEngine).backgroundColor,
+          menuSelectedFg: getComputedStyle(activeEngine).color,
+        };
+      });
+      await tintPage.keyboard.press('Escape');
+      await tintPage.fill('#search-input', '');
+      await tintPage.waitForTimeout(80);
+      return metrics;
+    };
+    const firstSuggest = await measureWallpaperSuggest(0);
+    const secondSuggest = await measureWallpaperSuggest(1);
+    const firstRgb = parseRgb(firstSuggest.surfaceBg);
+    const secondRgb = parseRgb(secondSuggest.surfaceBg);
+    const warmSuggest = firstRgb.r > firstRgb.b ? firstSuggest : secondSuggest;
+    const coolSuggest = firstRgb.r > firstRgb.b ? secondSuggest : firstSuggest;
+    const warmRgb = parseRgb(warmSuggest.surfaceBg);
+    const coolRgb = parseRgb(coolSuggest.surfaceBg);
+    const warmMenuRgb = parseRgb(warmSuggest.menuSelectedBg);
+    const coolMenuRgb = parseRgb(coolSuggest.menuSelectedBg);
+    assert(warmRgb.r > warmRgb.b + 6, `Warm amber wallpaper suggestions surface must be warm-tinted, got ${JSON.stringify(warmRgb)}`);
+    assert(coolRgb.b > coolRgb.r + 6, `Cool ocean wallpaper suggestions surface must be cool-tinted, got ${JSON.stringify(coolRgb)}`);
+    assert(warmMenuRgb.r > warmMenuRgb.b + 6, `Warm amber wallpaper active menu item must be warm-tinted, got ${JSON.stringify(warmMenuRgb)}`);
+    assert(coolMenuRgb.b > coolMenuRgb.r + 6, `Cool ocean wallpaper active menu item must be cool-tinted, got ${JSON.stringify(coolMenuRgb)}`);
+    assert(contrastRatio(parseRgb(firstSuggest.itemFg), compositeOver(firstRgb, { r: 255, g: 255, b: 255 })) >= 4.5, 'Tinted wallpaper suggestion contrast < 4.5 over white');
+    assert(contrastRatio(parseRgb(secondSuggest.itemFg), compositeOver(secondRgb, { r: 255, g: 255, b: 255 })) >= 4.5, 'Tinted wallpaper suggestion contrast < 4.5 over white');
+    await tintCtx.close();
+
+    // 17. Issue #11 regressions:
+    // 17a. Short-viewport (340x400 & 340x480) mandatory onboarding mouse completion in generic & chrome-store
+    for (const variant of [
+      { label: 'generic', pagePath: 'newtab.html' },
+      { label: 'chrome-store', pagePath: 'chrome-store/newtab.html' },
+    ]) {
+      for (const vp of [{ width: 340, height: 400 }, { width: 340, height: 480 }]) {
+        const shortCtx = await setupContext(browser, {
+          viewport: vp,
+          locale: 'zh-CN',
+          skipOnboarding: false,
+        });
+        const shortPage = await shortCtx.newPage();
+        shortPage.on('pageerror', (err) => errors.push(`issue11-short-${variant.label}-${vp.height} pageerror: ${err.message}`));
+        await shortPage.goto(`${baseUrl}/${variant.pagePath}`, { waitUntil: 'networkidle' });
+        await shortPage.waitForSelector('#onboarding-card:not([hidden])');
+        await shortPage.click('#onboarding-next');
+        await shortPage.click('#onboarding-next');
+        await shortPage.waitForFunction(() => document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'));
+        await shortPage.waitForTimeout(180);
+
+        const toggleHitInfo = await shortPage.evaluate(() => {
+          const toggle = document.getElementById('engine-toggle');
+          const visual = toggle.querySelector('.search-control-visual') || toggle;
+          const vRect = visual.getBoundingClientRect();
+          const cRect = document.getElementById('onboarding-card').getBoundingClientRect();
+          const cx = vRect.left + vRect.width / 2;
+          const cy = vRect.top + vRect.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          const overlaps = !(
+            cRect.right <= vRect.left + 1
+            || cRect.left >= vRect.right - 1
+            || cRect.bottom <= vRect.top + 1
+            || cRect.top >= vRect.bottom - 1
+          );
+          return {
+            cx,
+            cy,
+            overlaps,
+            hitOk: Boolean(hit && (hit === toggle || toggle.contains(hit))),
+            hitId: hit?.id || hit?.className || '',
+          };
+        });
+        assert.strictEqual(
+          toggleHitInfo.overlaps,
+          false,
+          `${variant.label} ${vp.width}x${vp.height}: onboarding card overlaps spotlighted #engine-toggle (${JSON.stringify(toggleHitInfo)})`,
+        );
+        assert.strictEqual(
+          toggleHitInfo.hitOk,
+          true,
+          `${variant.label} ${vp.width}x${vp.height}: pointer hit on #engine-toggle blocked by ${toggleHitInfo.hitId}`,
+        );
+
+        await shortPage.mouse.click(toggleHitInfo.cx, toggleHitInfo.cy);
+        await shortPage.waitForSelector('#engine-dropdown.visible');
+        await shortPage.waitForTimeout(200);
+
+        const settingsHitInfo = await shortPage.evaluate(() => {
+          const dd = document.getElementById('engine-dropdown');
+          const settingsBtn = dd.querySelector('.engine-dropdown-settings');
+          const ddRect = dd.getBoundingClientRect();
+          const sRect = settingsBtn.getBoundingClientRect();
+          const cRect = document.getElementById('onboarding-card').getBoundingClientRect();
+          const cx = sRect.left + sRect.width / 2;
+          const cy = sRect.top + sRect.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          const overlapsSettings = !(
+            cRect.right <= sRect.left + 1
+            || cRect.left >= sRect.right - 1
+            || cRect.bottom <= sRect.top + 1
+            || cRect.top >= sRect.bottom - 1
+          );
+          return {
+            cx,
+            cy,
+            inViewport: sRect.top >= 0 && sRect.bottom <= window.innerHeight + 1,
+            inDropdown: sRect.top >= ddRect.top - 1 && sRect.bottom <= ddRect.bottom + 1,
+            overlapsSettings,
+            hitOk: Boolean(hit && (hit === settingsBtn || settingsBtn.contains(hit))),
+            hitId: hit?.id || hit?.className || '',
+          };
+        });
+        assert.strictEqual(
+          settingsHitInfo.inViewport && settingsHitInfo.inDropdown,
+          true,
+          `${variant.label} ${vp.width}x${vp.height}: Settings item must be visible inside dropdown & viewport (${JSON.stringify(settingsHitInfo)})`,
+        );
+        assert.strictEqual(
+          settingsHitInfo.overlapsSettings,
+          false,
+          `${variant.label} ${vp.width}x${vp.height}: onboarding card overlaps Settings menu item (${JSON.stringify(settingsHitInfo)})`,
+        );
+        assert.strictEqual(
+          settingsHitInfo.hitOk,
+          true,
+          `${variant.label} ${vp.width}x${vp.height}: pointer click on Settings item blocked by ${settingsHitInfo.hitId}`,
+        );
+
+        await shortPage.mouse.click(settingsHitInfo.cx, settingsHitInfo.cy);
+        await shortPage.waitForSelector('#settings-panel.is-open');
+        assert.strictEqual(await shortPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), '1');
+        assert.strictEqual(await shortPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
+        await shortCtx.close();
+      }
+    }
+
+    // 17b. Issue #11 #2: Shrinking viewport keeps active 8th suggestion scrolled into view or clears invisible highlight before Enter
+    const resizeSugCtx = await setupContext(browser, { viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
+    const resizeSugPage = await resizeSugCtx.newPage();
+    resizeSugPage.on('pageerror', (err) => errors.push(`issue11-resize-sug pageerror: ${err.message}`));
+    const submittedResizeUrls = [];
+    await resizeSugPage.route(/^https:\/\/(suggestqueries\.google\.com|www\.google\.com)\//, async (route) => {
+      const url = route.request().url();
+      if (url.startsWith('https://suggestqueries.google.com/')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify(['resize', ['resize 1', 'resize 2', 'resize 3', 'resize 4', 'resize 5', 'resize 6', 'resize 7', 'resize 8']]),
+        });
+        return;
+      }
+      submittedResizeUrls.push(url);
+      await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Mock</title>' });
+    });
+    await resizeSugPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await resizeSugPage.click('#search-input');
+    await resizeSugPage.fill('#search-input', 'resize');
+    await resizeSugPage.waitForFunction(() => document.querySelectorAll('#suggestions-dropdown .suggest-item').length === 8);
+    for (let i = 0; i < 8; i += 1) await resizeSugPage.keyboard.press('ArrowDown');
+    await resizeSugPage.waitForTimeout(80);
+    assert.strictEqual(await resizeSugPage.evaluate(() => document.getElementById('search-input').getAttribute('aria-activedescendant')), 'suggestion-7');
+
+    // Shrink viewport from 1280x800 to 1280x600 while dropdown stays open
+    await resizeSugPage.setViewportSize({ width: 1280, height: 600 });
+    await resizeSugPage.waitForTimeout(200);
+    const afterShrink600 = await resizeSugPage.evaluate(() => {
+      const list = document.getElementById('suggestions-dropdown');
+      const item = document.getElementById('suggestion-7');
+      const lRect = list.getBoundingClientRect();
+      const iRect = item.getBoundingClientRect();
+      return {
+        activeDesc: document.getElementById('search-input').getAttribute('aria-activedescendant'),
+        listTop: lRect.top,
+        listBottom: lRect.bottom,
+        itemTop: iRect.top,
+        itemBottom: iRect.bottom,
+        viewportHeight: window.innerHeight,
+      };
+    });
+    assert.strictEqual(afterShrink600.activeDesc, 'suggestion-7', 'At 1280x600, 8th suggestion should remain selected after scrolling into view');
+    assert(
+      afterShrink600.itemTop >= afterShrink600.listTop - 1
+      && afterShrink600.itemBottom <= afterShrink600.listBottom + 1
+      && afterShrink600.itemBottom <= afterShrink600.viewportHeight + 1,
+      `At 1280x600, active 8th suggestion must be fully visible after shrink: ${JSON.stringify(afterShrink600)}`,
+    );
+
+    // Extreme shrink where dropdown height becomes too short to fully display the active item: highlight must clear and Enter must submit typed text, not hidden item
+    await resizeSugPage.setViewportSize({ width: 1280, height: 180 });
+    await resizeSugPage.waitForTimeout(200);
+    const extremeState = await resizeSugPage.evaluate(() => {
+      const list = document.getElementById('suggestions-dropdown');
+      const item = document.getElementById('suggestion-7');
+      const lRect = list.getBoundingClientRect();
+      const iRect = item.getBoundingClientRect();
+      return {
+        activeDesc: document.getElementById('search-input').getAttribute('aria-activedescendant'),
+        fullyVisible: iRect.top >= lRect.top - 1 && iRect.bottom <= lRect.bottom + 1 && iRect.bottom <= window.innerHeight + 1,
+      };
+    });
+    assert(
+      extremeState.fullyVisible || extremeState.activeDesc === null,
+      `Invisible active suggestion must clear aria-activedescendant: ${JSON.stringify(extremeState)}`,
+    );
+    await Promise.all([
+      resizeSugPage.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+      resizeSugPage.keyboard.press('Enter'),
+    ]);
+    if (!extremeState.fullyVisible) {
+      assert.strictEqual(submittedResizeUrls[0], 'https://www.google.com/search?q=resize', 'Enter must submit typed input when active suggestion is not visibly shown');
+    }
+    await resizeSugCtx.close();
+
+    // 17c. Issue #11 #3: Onboarding Tab & Shift+Tab focus trap + inert isolation across all steps in generic & chrome-store
+    for (const variant of [
+      { label: 'generic', pagePath: 'newtab.html' },
+      { label: 'chrome-store', pagePath: 'chrome-store/newtab.html' },
+    ]) {
+      const tabCtx = await setupContext(browser, {
+        viewport: { width: 1280, height: 800 },
+        locale: 'zh-CN',
+        skipOnboarding: false,
+      });
+      const tabPage = await tabCtx.newPage();
+      tabPage.on('pageerror', (err) => errors.push(`issue11-tab-${variant.label} pageerror: ${err.message}`));
+      await tabPage.goto(`${baseUrl}/${variant.pagePath}`, { waitUntil: 'networkidle' });
+      await tabPage.waitForSelector('#onboarding-card:not([hidden])');
+
+      const verifyTabLoop = async (allowEngineToggle, stepLabel) => {
+        for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+          await tabPage.keyboard.press(key);
+          const focusCheck = await tabPage.evaluate((allowEngine) => {
+            const active = document.activeElement;
+            const card = document.getElementById('onboarding-card');
+            const engineToggle = document.getElementById('engine-toggle');
+            const inCard = Boolean(active && card.contains(active));
+            const isEngine = Boolean(allowEngine && active === engineToggle);
+            return {
+              ok: inCard || isEngine,
+              tag: active?.tagName || '',
+              id: active?.id || '',
+              cls: active?.className || '',
+            };
+          }, allowEngineToggle);
+          assert.strictEqual(
+            focusCheck.ok,
+            true,
+            `${variant.label} ${stepLabel} after ${key}: focus leaked to background element ${JSON.stringify(focusCheck)}`,
+          );
+        }
+      };
+
+      await verifyTabLoop(false, 'step1');
+      await tabPage.click('#onboarding-next');
+      await tabPage.waitForTimeout(80);
+      await verifyTabLoop(false, 'step2');
+      await tabPage.click('#onboarding-next');
+      await tabPage.waitForFunction(() => document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'));
+      await tabPage.waitForTimeout(80);
+      await verifyTabLoop(true, 'step3-spotlight');
+
+      // Complete via Alt+, -> open Settings -> close Settings -> verify no leftover inert and focus is valid
+      await tabPage.keyboard.press('Alt+,');
+      await tabPage.waitForSelector('#settings-panel.is-open');
+      await tabPage.click('#settings-close');
+      await tabPage.waitForTimeout(300);
+      const afterCompleteInert = await tabPage.evaluate(() => ({
+        anyInert: Boolean(document.querySelector('[inert]')),
+        inputDisabled: document.getElementById('search-input').inert,
+        clockInert: document.querySelector('.clock-section').inert,
+      }));
+      assert.strictEqual(afterCompleteInert.anyInert, false, `${variant.label}: background inert must clear after onboarding completes`);
+
+      // Replay mode: Escape closes and restores focus to #search-input with zero inert remaining
+      await openSettings(tabPage);
+      await tabPage.click('#settings-tab-general');
+      await tabPage.click('#onboarding-replay-btn');
+      await tabPage.waitForSelector('#onboarding-card:not([hidden])');
+      await verifyTabLoop(false, 'replay-step1');
+      await tabPage.keyboard.press('Escape');
+      await tabPage.waitForTimeout(120);
+      const afterReplayClose = await tabPage.evaluate(() => ({
+        hidden: document.getElementById('onboarding-card').hidden,
+        anyInert: Boolean(document.querySelector('[inert]')),
+        activeId: document.activeElement?.id || '',
+      }));
+      assert.strictEqual(afterReplayClose.hidden, true);
+      assert.strictEqual(afterReplayClose.anyInert, false, `${variant.label}: inert must clear after replay Escape`);
+      assert.strictEqual(afterReplayClose.activeId, 'search-input', `${variant.label}: replay Escape must restore focus to #search-input`);
+
+      await tabCtx.close();
+    }
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow EN, short 480p, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow/wide EN settings nav, concentric spotlight, 1920px motto alignment, wallpaper-tinted suggestions, Issue #11 short-viewport onboarding + resize suggestions + Tab focus trap, short 480p, and dark privacy-policy.');
   } finally {
     await browser.close().catch(() => {});
     server.close();

@@ -122,7 +122,7 @@ export function initWallpaperBing({
     const hasPerm = await bingWallpaperProvider.hasPermission();
     hasGrantedPermission = hasPerm;
     if (!hasPerm) {
-      if (manual) showToast(t('toast.bingPermissionDenied'));
+      if (manual) showToast(t('toast.bingPermissionDenied'), { isError: true });
       syncUI();
       return false;
     }
@@ -167,7 +167,7 @@ export function initWallpaperBing({
       return true;
     } catch (error) {
       if (error?.name !== 'AbortError' && manual) {
-        showToast(t('toast.bingSyncFailed'));
+        showToast(t('toast.bingSyncFailed'), { isError: true });
       }
       return false;
     } finally {
@@ -265,7 +265,7 @@ export function initWallpaperBing({
         });
       }
       if (!granted) {
-        showToast(t('toast.bingPermissionDenied'));
+        showToast(t('toast.bingPermissionDenied'), { isError: true });
       }
       hasGrantedPermission = committedEnable && await bingWallpaperProvider.hasPermission();
       if (committedEnable && hasGrantedPermission) {
@@ -281,7 +281,7 @@ export function initWallpaperBing({
       }
     } catch (error) {
       console.error('Failed to update Bing wallpaper setting', error);
-      showToast(t('error.settingsSaveFailed'));
+      showToast(t('error.settingsSaveFailed'), { isError: true });
     } finally {
       permissionRequestPending = false;
       disablingBing = false;
@@ -302,7 +302,7 @@ export function initWallpaperBing({
       try {
         await downloadAndStoreItem(item);
       } catch (_) {
-        showToast(t('toast.bingSyncFailed'));
+        showToast(t('toast.bingSyncFailed'), { isError: true });
       }
     }
   }
@@ -322,10 +322,10 @@ export function initWallpaperBing({
       } else if (res?.added) {
         showToast(t('toast.bingSavedToLocal'));
       } else {
-        showToast(t('toast.bingSaveFailed'));
+        showToast(t('toast.bingSaveFailed'), { isError: true });
       }
     } catch (_) {
-      showToast(t('toast.bingSaveFailed'));
+      showToast(t('toast.bingSaveFailed'), { isError: true });
     } finally {
       syncUI();
     }

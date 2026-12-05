@@ -1,4 +1,4 @@
-export function initSearch({ openSettings } = {}) {
+export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   const preferences = window.__willowPreferences;
   const { isChromeStore } = preferences;
   const t = (key, vars) => (window.__i18n ? window.__i18n.t(key, vars) : key);
@@ -114,7 +114,8 @@ export function initSearch({ openSettings } = {}) {
       </li>
     `).join('');
 
-    const settingsLabel = t('search.settings') === 'search.settings' ? '设置' : t('search.settings');
+    const isZh = (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('zh');
+    const settingsLabel = t('search.settings') === 'search.settings' ? (isZh ? '设置' : 'Settings') : t('search.settings');
     const gearIcon = '<svg class="engine-dropdown-icon" aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
     const suffix = `
       <li class="engine-dropdown-separator" role="separator"></li>
@@ -143,6 +144,61 @@ export function initSearch({ openSettings } = {}) {
     items[selectedMenuIndex].focus();
   }
 
+  function clearEngineDropdownBounds() {
+    engineDropdown.style.removeProperty('top');
+    engineDropdown.style.removeProperty('bottom');
+    engineDropdown.style.removeProperty('margin-top');
+    engineDropdown.style.removeProperty('margin-bottom');
+    engineDropdown.style.removeProperty('max-height');
+    engineDropdown.style.removeProperty('overflow-y');
+  }
+
+  function syncEngineDropdownBounds() {
+    if (!engineDropdown.classList.contains('visible')) return;
+    clearEngineDropdownBounds();
+    const wrapperRect = wrapper.getBoundingClientRect();
+    const stageRect = stage ? stage.getBoundingClientRect() : null;
+    const scale = stage && stage.clientHeight > 0 && stageRect && stageRect.height > 0
+      ? stageRect.height / stage.clientHeight
+      : 1;
+    const topEdge = stageRect ? Math.max(stageRect.top, 0) : 0;
+    const bottomEdge = stageRect ? Math.min(stageRect.bottom, window.innerHeight) : window.innerHeight;
+    const spaceBelow = Math.floor((bottomEdge - wrapperRect.bottom) / scale - 14);
+    const spaceAbove = Math.floor((wrapperRect.top - topEdge) / scale - 14);
+    const naturalHeight = engineDropdown.scrollHeight || 220;
+
+    if (spaceBelow >= naturalHeight || (spaceBelow >= spaceAbove && spaceBelow >= 120)) {
+      engineDropdown.style.top = '100%';
+      engineDropdown.style.bottom = 'auto';
+      engineDropdown.style.marginTop = '6px';
+      engineDropdown.style.marginBottom = '0';
+      if (spaceBelow < naturalHeight) {
+        engineDropdown.style.maxHeight = `${Math.max(88, spaceBelow)}px`;
+        engineDropdown.style.overflowY = 'auto';
+      }
+      return;
+    }
+
+    if (spaceAbove > spaceBelow) {
+      engineDropdown.style.top = 'auto';
+      engineDropdown.style.bottom = '100%';
+      engineDropdown.style.marginTop = '0';
+      engineDropdown.style.marginBottom = '6px';
+      if (spaceAbove < naturalHeight) {
+        engineDropdown.style.maxHeight = `${Math.max(88, spaceAbove)}px`;
+        engineDropdown.style.overflowY = 'auto';
+      }
+      return;
+    }
+
+    engineDropdown.style.top = '100%';
+    engineDropdown.style.bottom = 'auto';
+    engineDropdown.style.marginTop = '6px';
+    engineDropdown.style.marginBottom = '0';
+    engineDropdown.style.maxHeight = `${Math.max(88, spaceBelow)}px`;
+    engineDropdown.style.overflowY = 'auto';
+  }
+
   function openEngineDropdown(source = 'pointer', focusIndex = activeIndex) {
     cancelSuggestions();
     clearTimeout(dropdownFocusTimer);
@@ -151,19 +207,29 @@ export function initSearch({ openSettings } = {}) {
     renderEngineDropdown();
     engineDropdown.dataset.openSource = source;
     engineDropdown.classList.add('visible');
+    syncEngineDropdownBounds();
     toggle.setAttribute('aria-expanded', 'true');
+    onEngineDropdownToggle?.(true);
     dropdownFocusTimer = setTimeout(() => {
       dropdownFocusTimer = null;
-      if (engineDropdown.classList.contains('visible')) focusEngineMenuItem(selectedMenuIndex);
+      if (!engineDropdown.classList.contains('visible')) return;
+      const items = getEngineMenuItems();
+      const targetIndex = (source === 'pointer' && toggle.classList.contains('onboarding-spotlight') && items.length > 0)
+        ? items.length - 1
+        : selectedMenuIndex;
+      focusEngineMenuItem(targetIndex);
     }, source === 'keyboard' ? 0 : 50);
   }
 
   function closeEngineDropdown() {
     clearTimeout(dropdownFocusTimer);
     dropdownFocusTimer = null;
+    const wasVisible = engineDropdown.classList.contains('visible');
     engineDropdown.classList.remove('visible');
+    clearEngineDropdownBounds();
     toggle.setAttribute('aria-expanded', 'false');
     getEngineMenuItems().forEach((item) => { item.tabIndex = -1; });
+    if (wasVisible) onEngineDropdownToggle?.(false);
   }
 
   function updateToggleIcon() {
@@ -518,6 +584,36 @@ export function initSearch({ openSettings } = {}) {
     if (document.hidden) cancelSuggestions();
   });
 
+  function isSuggestionItemFullyVisible(item) {
+    if (!item || suggestionsEl.hidden) return false;
+    const listRect = suggestionsEl.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    if (listRect.height <= 0 || itemRect.height <= 0) return false;
+    const viewportBottom = window.innerHeight || document.documentElement.clientHeight;
+    return itemRect.top >= listRect.top - 1
+      && itemRect.bottom <= listRect.bottom + 1
+      && itemRect.top >= 0
+      && itemRect.bottom <= viewportBottom + 1;
+  }
+
+  function scrollActiveSuggestionIntoView(items) {
+    if (selectedSuggestIndex < 0 || !items[selectedSuggestIndex]) return;
+    const selected = items[selectedSuggestIndex];
+    if (selectedSuggestIndex === 0) {
+      if (suggestionsEl.scrollTop > 0) suggestionsEl.scrollTop = 0;
+    } else if (selectedSuggestIndex === items.length - 1) {
+      const maxScroll = Math.max(0, suggestionsEl.scrollHeight - suggestionsEl.clientHeight);
+      if (suggestionsEl.scrollTop < maxScroll) suggestionsEl.scrollTop = maxScroll;
+    } else {
+      const itemTop = selected.offsetTop;
+      const itemBottom = itemTop + selected.offsetHeight;
+      if (itemTop < suggestionsEl.scrollTop) suggestionsEl.scrollTop = itemTop;
+      else if (itemBottom > suggestionsEl.scrollTop + suggestionsEl.clientHeight) {
+        suggestionsEl.scrollTop = itemBottom - suggestionsEl.clientHeight;
+      }
+    }
+  }
+
   function updateSuggestHighlight(items) {
     items.forEach((item, i) => {
       const selected = i === selectedSuggestIndex;
@@ -527,21 +623,25 @@ export function initSearch({ openSettings } = {}) {
     if (selectedSuggestIndex >= 0 && items[selectedSuggestIndex]) {
       const selected = items[selectedSuggestIndex];
       input.setAttribute('aria-activedescendant', selected.id);
-      if (selectedSuggestIndex === 0) {
-        if (suggestionsEl.scrollTop > 0) suggestionsEl.scrollTop = 0;
-      } else if (selectedSuggestIndex === items.length - 1) {
-        const maxScroll = Math.max(0, suggestionsEl.scrollHeight - suggestionsEl.clientHeight);
-        if (suggestionsEl.scrollTop < maxScroll) suggestionsEl.scrollTop = maxScroll;
-      } else {
-        const itemTop = selected.offsetTop;
-        const itemBottom = itemTop + selected.offsetHeight;
-        if (itemTop < suggestionsEl.scrollTop) suggestionsEl.scrollTop = itemTop;
-        else if (itemBottom > suggestionsEl.scrollTop + suggestionsEl.clientHeight) {
-          suggestionsEl.scrollTop = itemBottom - suggestionsEl.clientHeight;
-        }
-      }
+      scrollActiveSuggestionIntoView(items);
     } else {
       input.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function reconcileActiveSuggestionVisibility() {
+    if (suggestionsEl.hidden || selectedSuggestIndex < 0) return;
+    const items = suggestionsEl.querySelectorAll('.suggest-item');
+    const selected = items[selectedSuggestIndex];
+    if (!selected) {
+      selectedSuggestIndex = -1;
+      updateSuggestHighlight(items);
+      return;
+    }
+    scrollActiveSuggestionIntoView(items);
+    if (!isSuggestionItemFullyVisible(selected)) {
+      selectedSuggestIndex = -1;
+      updateSuggestHighlight(items);
     }
   }
 
@@ -566,8 +666,13 @@ export function initSearch({ openSettings } = {}) {
       selectedSuggestIndex = Math.max(selectedSuggestIndex - 1, -1);
       updateSuggestHighlight(items);
     } else if (event.key === 'Enter' && items[selectedSuggestIndex]) {
-      event.preventDefault();
-      doSearch(items[selectedSuggestIndex].querySelector('.suggest-text').textContent);
+      if (isSuggestionItemFullyVisible(items[selectedSuggestIndex])) {
+        event.preventDefault();
+        doSearch(items[selectedSuggestIndex].querySelector('.suggest-text').textContent);
+      } else {
+        selectedSuggestIndex = -1;
+        updateSuggestHighlight(items);
+      }
     }
   });
 
@@ -615,12 +720,19 @@ export function initSearch({ openSettings } = {}) {
   window.__willowSearch = api;
 
   window.addEventListener('resize', () => {
+    if (engineDropdown.classList.contains('visible')) {
+      syncEngineDropdownBounds();
+    }
     if (!suggestionsEl.hidden) {
       syncSuggestionBounds();
       syncSuggestionHeight();
+      reconcileActiveSuggestionVisibility();
     }
   });
-  new ResizeObserver(syncSuggestionHeight).observe(suggestionsEl, { box: 'border-box' });
+  new ResizeObserver(() => {
+    syncSuggestionHeight();
+    reconcileActiveSuggestionVisibility();
+  }).observe(suggestionsEl, { box: 'border-box' });
   renderEngineDropdown();
   updateToggleIcon();
   syncMottoVisibility();

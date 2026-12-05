@@ -275,6 +275,88 @@
     return { id: best.id, exact: false };
   }
 
+  function deriveWallpaperSuggestionsPalette(dominantColor, tone = 'light') {
+    const parsed = typeof dominantColor === 'string'
+      ? parseHex(dominantColor)
+      : (dominantColor && typeof dominantColor === 'object' ? dominantColor : null);
+    const sourceOklch = parsed ? rgbToOklch(parsed) : null;
+    const hasChroma = Boolean(sourceOklch && sourceOklch.c >= 0.015);
+    const hue = hasChroma ? sourceOklch.h : 220;
+    const baseChroma = hasChroma ? sourceOklch.c : 0.014;
+    const rgbaStr = (rgb, alpha) => `rgba(${Math.round(clamp(rgb.r, 0, 255))}, ${Math.round(clamp(rgb.g, 0, 255))}, ${Math.round(clamp(rgb.b, 0, 255))}, ${alpha})`;
+
+    if (tone === 'dark') {
+      const surfaceRgb = gamutMappedOklch({ l: 0.962, c: Math.min(baseChroma * 0.28, 0.032), h: hue });
+      const borderRgb = gamutMappedOklch({ l: 0.30, c: Math.min(baseChroma * 0.36, 0.042), h: hue });
+      const textRgb = gamutMappedOklch({ l: 0.22, c: Math.min(baseChroma * 0.32, 0.038), h: hue });
+      const activeTextRgb = gamutMappedOklch({ l: 0.16, c: Math.min(baseChroma * 0.35, 0.04), h: hue });
+      const iconRgb = gamutMappedOklch({ l: 0.32, c: Math.min(baseChroma * 0.30, 0.036), h: hue });
+      const hoverRgb = gamutMappedOklch({ l: 0.26, c: Math.min(baseChroma * 0.34, 0.04), h: hue });
+      return {
+        tone: 'dark',
+        surfaceRgb,
+        surfaceAlpha: 0.94,
+        surface: rgbaStr(surfaceRgb, 0.94),
+        border: rgbaStr(borderRgb, 0.24),
+        text: toHex(textRgb),
+        activeText: toHex(activeTextRgb),
+        icon: rgbaStr(iconRgb, 0.84),
+        hoverBg: rgbaStr(hoverRgb, 0.11),
+        controlHoverBg: rgbaStr(hoverRgb, 0.10),
+        hoverRgb,
+        hoverAlpha: 0.11,
+      };
+    }
+
+    const surfaceRgb = gamutMappedOklch({ l: 0.215, c: Math.min(baseChroma * 0.44, 0.052), h: hue });
+    const borderRgb = gamutMappedOklch({ l: 0.86, c: Math.min(baseChroma * 0.35, 0.042), h: hue });
+    const textRgb = gamutMappedOklch({ l: 0.975, c: Math.min(baseChroma * 0.14, 0.008), h: hue });
+    const iconRgb = gamutMappedOklch({ l: 0.92, c: Math.min(baseChroma * 0.18, 0.014), h: hue });
+    const hoverRgb = gamutMappedOklch({ l: 0.95, c: Math.min(baseChroma * 0.22, 0.02), h: hue });
+    return {
+      tone: 'light',
+      surfaceRgb,
+      surfaceAlpha: 0.92,
+      surface: rgbaStr(surfaceRgb, 0.92),
+      border: rgbaStr(borderRgb, 0.32),
+      text: toHex(textRgb),
+      activeText: '#ffffff',
+      icon: rgbaStr(iconRgb, 0.86),
+      hoverBg: rgbaStr(hoverRgb, 0.16),
+      controlHoverBg: rgbaStr(hoverRgb, 0.14),
+      hoverRgb,
+      hoverAlpha: 0.16,
+    };
+  }
+
+  function deriveWallpaperMenuSelectionPalette(dominantColor, isDarkSurface = false) {
+    const parsed = typeof dominantColor === 'string'
+      ? parseHex(dominantColor)
+      : (dominantColor && typeof dominantColor === 'object' ? dominantColor : null);
+    const sourceOklch = parsed ? rgbToOklch(parsed) : null;
+    const hasChroma = Boolean(sourceOklch && sourceOklch.c >= 0.015);
+    const hue = hasChroma ? sourceOklch.h : 225;
+    const baseChroma = hasChroma ? sourceOklch.c : 0.04;
+
+    if (isDarkSurface) {
+      const surfaceRgb = gamutMappedOklch({ l: 0.34, c: Math.min(baseChroma * 0.52, 0.056), h: hue });
+      const textRgb = gamutMappedOklch({ l: 0.965, c: Math.min(baseChroma * 0.16, 0.012), h: hue });
+      return {
+        surfaceRgb,
+        surfaceAlpha: 0.78,
+        textHex: toHex(textRgb),
+      };
+    }
+
+    const surfaceRgb = gamutMappedOklch({ l: 0.925, c: Math.min(baseChroma * 0.48, 0.042), h: hue });
+    const textRgb = gamutMappedOklch({ l: 0.30, c: Math.min(baseChroma * 0.55, 0.065), h: hue });
+    return {
+      surfaceRgb,
+      surfaceAlpha: 0.84,
+      textHex: toHex(textRgb),
+    };
+  }
+
   const api = {
     LIGHT_PRESETS,
     DARK_PRESETS,
@@ -293,6 +375,8 @@
     readableColor,
     colorDistance,
     findNearestLightPalette,
+    deriveWallpaperSuggestionsPalette,
+    deriveWallpaperMenuSelectionPalette,
   };
 
   if (typeof window !== 'undefined') window.__willowColor = api;

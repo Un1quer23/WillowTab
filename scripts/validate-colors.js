@@ -435,4 +435,48 @@ const darkFlipWorstRatio = color.contrast(
 assert(lightFlipWorstRatio >= 4.5, `Light wallpaper flip card worst-case contrast ${lightFlipWorstRatio.toFixed(2)} < 4.5`);
 assert(darkFlipWorstRatio >= 4.5, `Dark wallpaper flip card worst-case contrast ${darkFlipWorstRatio.toFixed(2)} < 4.5`);
 
-console.log('Validated 6 Light + 4 Dark palettes, panel/toast/focus tokens, flip clock contrast, and wallpaper color solvers.');
+// Validate wallpaper-tinted frosted suggestions palette across chromatic & achromatic wallpapers.
+const suggestSeedSamples = ['#a86c2c', '#2b7a4b', '#1f6fb8', '#c94f6d', '#ffffff', '#000000', '#808080'];
+for (const seed of suggestSeedSamples) {
+  for (const tone of ['light', 'dark']) {
+    const pal = color.deriveWallpaperSuggestionsPalette(seed, tone);
+    const surfaceRgba = parseRgbaColor(pal.surface);
+    const hoverRgba = parseRgbaColor(pal.hoverBg);
+    const textRgb = color.parseHex(pal.text);
+    const activeRgb = color.parseHex(pal.activeText);
+    assert(surfaceRgba.a >= 0.9, `Wallpaper suggestions (${seed}/${tone}) alpha must stay >= 0.9`);
+    for (const worstBg of [{ r: 0, g: 0, b: 0 }, { r: 255, g: 255, b: 255 }]) {
+      const effectiveBase = compositeOver(surfaceRgba, worstBg);
+      const effectiveHover = compositeOver(hoverRgba, effectiveBase);
+      const baseRatio = color.contrast(textRgb, effectiveBase);
+      const hoverRatio = color.contrast(activeRgb, effectiveHover);
+      assert(baseRatio >= 4.5, `Wallpaper suggestions (${seed}/${tone}) base contrast ${baseRatio.toFixed(2)} < 4.5`);
+      assert(hoverRatio >= 4.5, `Wallpaper suggestions (${seed}/${tone}) hover contrast ${hoverRatio.toFixed(2)} < 4.5`);
+    }
+  }
+}
+const warmDarkSuggest = parseRgbaColor(color.deriveWallpaperSuggestionsPalette('#a86c2c', 'light').surface);
+const coolDarkSuggest = parseRgbaColor(color.deriveWallpaperSuggestionsPalette('#1f6fb8', 'light').surface);
+const warmLightSuggest = parseRgbaColor(color.deriveWallpaperSuggestionsPalette('#a86c2c', 'dark').surface);
+const coolLightSuggest = parseRgbaColor(color.deriveWallpaperSuggestionsPalette('#1f6fb8', 'dark').surface);
+assert(warmDarkSuggest.r > warmDarkSuggest.b + 8, `Warm dark suggestions surface must lean warm: ${JSON.stringify(warmDarkSuggest)}`);
+assert(coolDarkSuggest.b > coolDarkSuggest.r + 8, `Cool dark suggestions surface must lean cool: ${JSON.stringify(coolDarkSuggest)}`);
+assert(warmLightSuggest.r > warmLightSuggest.b + 4, `Warm light suggestions surface must lean warm: ${JSON.stringify(warmLightSuggest)}`);
+assert(coolLightSuggest.b > coolLightSuggest.r + 4, `Cool light suggestions surface must lean cool: ${JSON.stringify(coolLightSuggest)}`);
+
+// Validate wallpaper-tinted menu selection palette
+const warmLightMenu = color.deriveWallpaperMenuSelectionPalette('#a86c2c', false);
+const coolLightMenu = color.deriveWallpaperMenuSelectionPalette('#1f6fb8', false);
+const warmDarkMenu = color.deriveWallpaperMenuSelectionPalette('#a86c2c', true);
+const coolDarkMenu = color.deriveWallpaperMenuSelectionPalette('#1f6fb8', true);
+assert(warmLightMenu.surfaceRgb.r > warmLightMenu.surfaceRgb.b + 6, `Warm light menu selection must lean warm: ${JSON.stringify(warmLightMenu.surfaceRgb)}`);
+assert(coolLightMenu.surfaceRgb.b > coolLightMenu.surfaceRgb.r + 6, `Cool light menu selection must lean cool: ${JSON.stringify(coolLightMenu.surfaceRgb)}`);
+assert(warmDarkMenu.surfaceRgb.r > warmDarkMenu.surfaceRgb.b + 6, `Warm dark menu selection must lean warm: ${JSON.stringify(warmDarkMenu.surfaceRgb)}`);
+assert(coolDarkMenu.surfaceRgb.b > coolDarkMenu.surfaceRgb.r + 6, `Cool dark menu selection must lean cool: ${JSON.stringify(coolDarkMenu.surfaceRgb)}`);
+
+assert(
+  /@media\s*\(prefers-reduced-transparency:\s*reduce\)/.test(styleSource),
+  'css/style.css must include @media (prefers-reduced-transparency: reduce) fallback',
+);
+
+console.log('Validated 6 Light + 4 Dark palettes, panel/toast/focus tokens, flip clock contrast, wallpaper suggestions tinting, and wallpaper color solvers.');

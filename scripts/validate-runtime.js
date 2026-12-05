@@ -64,10 +64,13 @@ function assertRuntimeWiring() {
     assert.match(html, /id="clock-stage"/);
     assert.match(html, /id="settings-panel"/);
     assert.match(html, /id="settings-nav"[^>]*role="tablist"/);
-    for (const tab of ['appearance', 'wallpaper', 'clock', 'general', 'about']) {
+    for (const tab of ['appearance', 'wallpaper', 'clock', 'general']) {
       assert.match(html, new RegExp(`id="settings-tab-${tab}"[^>]*data-settings-tab="${tab}"`), `${label} missing settings tab ${tab}`);
       assert.match(html, new RegExp(`id="settings-pane-${tab}"`), `${label} missing settings pane ${tab}`);
     }
+    assert.doesNotMatch(html, /id="settings-tab-about"/, `${label} #settings-tab-about must be merged into General`);
+    assert.doesNotMatch(html, /id="settings-pane-about"/, `${label} #settings-pane-about must be merged into General`);
+    assert.match(html, /id="settings-pane-general"[\s\S]*?id="settings-about-card"/, `${label} About card must live inside General pane`);
     assert.doesNotMatch(html, /id="theme-atmosphere-options"/, `${label} #theme-atmosphere-options must be removed`);
     assert.doesNotMatch(html, /id="glass-style-options"/, `${label} panel-level #glass-style-options must be removed`);
     assert.doesNotMatch(html, /id="radius-options"/, `${label} #radius-options must be removed`);
@@ -894,39 +897,45 @@ async function assertBingLibraryRotation() {
     return sb.window.__wallpaperAssets;
   }
 
+  const formatDateKey = (offsetDays) => {
+    const d = new Date(Date.now() - offsetDays * 24 * 60 * 60 * 1000);
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const [dk0, dk1, dk2] = [formatDateKey(0), formatDateKey(1), formatDateKey(2)];
+
   let assets = createSandbox();
   await assets.initialize('旧壁纸');
   await assets.upsertOnlineWallpapers([
     {
-      id: 'bing:20261122',
+      id: `bing:${dk0}`,
       provider: 'bing',
-      dateKey: '20261122',
+      dateKey: dk0,
       title: 'Day 0',
       copyright: 'Day 0',
       imageUrl: 'https://www.bing.com/d0.jpg',
       uhdImageUrl: 'https://www.bing.com/d0_uhd.jpg',
     },
     {
-      id: 'bing:20261121',
+      id: `bing:${dk1}`,
       provider: 'bing',
-      dateKey: '20261121',
+      dateKey: dk1,
       title: 'Day 1',
       copyright: 'Day 1',
       imageUrl: 'https://www.bing.com/d1.jpg',
       uhdImageUrl: 'https://www.bing.com/d1_uhd.jpg',
     },
     {
-      id: 'bing:20261120',
+      id: `bing:${dk2}`,
       provider: 'bing',
-      dateKey: '20261120',
+      dateKey: dk2,
       title: 'Day 2',
       copyright: 'Day 2',
       imageUrl: 'https://www.bing.com/d2.jpg',
       uhdImageUrl: 'https://www.bing.com/d2_uhd.jpg',
     },
-  ], { activateSource: true, activateDateKey: '20261122' });
+  ], { activateSource: true, activateDateKey: dk0 });
 
-  for (const dk of ['20261122', '20261121', '20261120']) {
+  for (const dk of [dk0, dk1, dk2]) {
     await assets.setOnlineWallpaperAsset(`bing:${dk}`, {
       data: 'data:image/png;base64,AAAA',
       thumbnail: 'data:image/png;base64,AAAA',
@@ -954,17 +963,17 @@ async function assertBingLibraryRotation() {
   // Rotate sequentially through cached Bing items
   const seq1 = await assets.rotateIfDue(Date.now() + 31 * 60 * 1000);
   assert.strictEqual(seq1.changed, true);
-  assert.strictEqual(seq1.state.activeBingDateKey, '20261121');
+  assert.strictEqual(seq1.state.activeBingDateKey, dk1);
 
   const seq2 = await assets.rotateIfDue(Date.now() + 62 * 60 * 1000);
   assert.strictEqual(seq2.changed, true);
-  assert.strictEqual(seq2.state.activeBingDateKey, '20261120');
+  assert.strictEqual(seq2.state.activeBingDateKey, dk2);
 
   // Switch to random mode and confirm active key advances to another cached candidate
   await assets.setRotation({ wallpaperRotationMode: 'random' });
   const randRes = await assets.rotateIfDue(Date.now() + 93 * 60 * 1000);
   assert.strictEqual(randRes.changed, true);
-  assert.notStrictEqual(randRes.state.activeBingDateKey, '20261120');
+  assert.notStrictEqual(randRes.state.activeBingDateKey, dk2);
 }
 
 async function assertStartupPreviewAndPreload() {

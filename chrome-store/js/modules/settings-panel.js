@@ -15,7 +15,7 @@ import { initWallpaperBing } from './wallpaper-bing.js';
 import { initWallpaperGallery } from './wallpaper-gallery.js';
 import { createWallpaperView } from './wallpaper-view.js';
 
-const SETTINGS_CATEGORIES = ['appearance', 'wallpaper', 'clock', 'general', 'about'];
+const SETTINGS_CATEGORIES = ['appearance', 'wallpaper', 'clock', 'general'];
 
 export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   const preferences = window.__willowPreferences;
@@ -60,7 +60,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   const panel = document.getElementById('settings-panel');
   const newtabStage = document.getElementById('newtab-stage');
   const closeBtn = document.getElementById('settings-close');
-  const DESKTOP_SPLIT_MIN_WIDTH = 900;
+  const DESKTOP_SPLIT_MIN_WIDTH = 760;
   const settingsNav = document.getElementById('settings-nav');
   const modeToggle = document.getElementById('mode-toggle');
   const overlaySlider = document.getElementById('overlay-slider');
@@ -92,7 +92,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       preferences.write(field, settings[field]);
     } catch (error) {
       console.error('Preference update failed', error);
-      showToast(t('error.settingsSaveFailed'));
+      showToast(t('error.settingsSaveFailed'), { isError: true });
     }
   }
 
@@ -181,7 +181,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       return result;
     } catch (error) {
       console.error('Wallpaper library update failed', error);
-      if (reportFailure) showToast(t('error.wallpaperStorageUnavailable'));
+      if (reportFailure) showToast(t('error.wallpaperStorageUnavailable'), { isError: true });
       return null;
     }
   }
@@ -248,7 +248,9 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       themeApi.setFont(settings.font);
       return;
     }
-    const stack = themeApi?.fontStacks?.[settings.font] || themeApi?.fontStacks?.system;
+    const resolved = themeApi?.fontStacks?.[settings.font] ? settings.font : 'system';
+    const stack = themeApi?.fontStacks?.[resolved];
+    document.documentElement.dataset.font = resolved;
     if (stack) document.documentElement.style.setProperty('--font-body', stack);
   }
 
@@ -261,8 +263,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     const enabled = searchApi.suggestionsEnabled;
     document.body.dataset.suggestionsEnabled = String(enabled);
     suggestionsToggle.dataset.enabled = String(enabled);
-    suggestionsToggle.setAttribute('aria-pressed', String(enabled));
-    suggestionsToggle.textContent = t(enabled ? 'settings.suggestionsOn' : 'settings.suggestionsOff');
+    suggestionsToggle.checked = enabled;
   }
 
   const themePicker = initThemePicker({
@@ -440,11 +441,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       clearStagePreviewVars();
       return false;
     }
-    const sidebarWidth = vw >= 1120 ? 448 : 390;
+    const sidebarWidth = vw >= 1120 ? 448 : (vw >= 900 ? 390 : 340);
     const sidebarOuter = sidebarWidth + 14;
     const padX = Math.max(24, Math.round(vw * 0.03));
     const padY = Math.max(32, Math.round(vh * 0.05));
-    const availW = Math.max(320, vw - sidebarOuter - padX * 2);
+    const availW = Math.max(240, vw - sidebarOuter - padX * 2);
     const availH = Math.max(220, vh - padY * 2);
     const scale = Math.max(0.36, Math.min(availW / vw, availH / vh, 0.72));
     const tx = Math.round(sidebarOuter / 2);
@@ -456,7 +457,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   }
 
   function openPanel(returnFocus = document.activeElement, category = 'appearance') {
-    onboardingApi?.close(false);
+    onboardingApi?.completeBySettingsOpen?.();
     if (!panel.hasAttribute('hidden') && !panel.classList.contains('is-closing')) {
       setSettingsCategory(category);
       syncUI();
@@ -585,7 +586,15 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   });
 
   if (suggestionsToggle && searchApi) {
-    suggestionsToggle.addEventListener('click', () => searchApi.toggleSuggestions());
+    suggestionsToggle.addEventListener('change', async () => {
+      suggestionsToggle.disabled = true;
+      try {
+        await searchApi.toggleSuggestions();
+      } finally {
+        suggestionsToggle.disabled = false;
+        syncUISuggestions();
+      }
+    });
   }
 
   fontOptions.addEventListener('click', (e) => {
@@ -602,7 +611,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   if (onboardingReplayBtn && onboardingApi) {
     onboardingReplayBtn.addEventListener('click', () => {
       closePanel(() => {
-        onboardingApi.start();
+        onboardingApi.start({ mandatory: false });
       });
     });
   }

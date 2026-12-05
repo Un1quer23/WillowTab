@@ -415,8 +415,9 @@
   }
 
   function setFont(font) {
-    const stack = FONT_STACKS[font] || FONT_STACKS.system;
-    html.style.setProperty('--font-body', stack);
+    const resolved = Object.hasOwn(FONT_STACKS, font) ? font : 'system';
+    html.dataset.font = resolved;
+    html.style.setProperty('--font-body', FONT_STACKS[resolved]);
   }
 
   function isLightWallpaperSurface(brightness, effective) {

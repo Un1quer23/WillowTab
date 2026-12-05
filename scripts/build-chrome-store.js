@@ -68,7 +68,7 @@ const sharedOverrideBlocks = [
   },
   {
     file: 'js/i18n.js',
-    start: "      'settings.suggestionsOn': '已开启',",
+    start: "      'about.title': '关于 WillowTab',",
     end: '    en: {',
   },
   {
@@ -83,7 +83,7 @@ const sharedOverrideBlocks = [
   },
   {
     file: 'js/i18n.js',
-    start: "      'settings.suggestionsOn': 'On',",
+    start: "      'about.title': 'About WillowTab',",
     end: '  if (document.readyState === \'loading\') {',
   },
 ];
