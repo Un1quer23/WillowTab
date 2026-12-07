@@ -1,6 +1,6 @@
+import { CLOCK_STYLES } from './clock-renderers.js';
 import { enableRadioKeyboard, syncRadioOptions } from './modal.js';
 
-const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip'];
 const SUBTITLE_MODES = ['none', 'greeting', 'date', 'custom'];
 const MOTTO_MODES = ['default', 'custom', 'none'];
 const MAX_SUBTITLE_LENGTH = 80;

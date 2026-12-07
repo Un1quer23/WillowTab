@@ -84,9 +84,11 @@ function assertRuntimeWiring() {
     assert.match(html, /id="onboarding-replay-btn"/);
     assert.match(html, /id="onboarding-backdrop"/);
     assert.match(html, /id="onboarding-card"/);
-    for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
+    for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip', 'swiss', 'dotmatrix', 'editorial']) {
       assert.match(html, new RegExp(`data-clock-style="${style}"`), `${label} missing clock style ${style}`);
     }
+    assert.match(html, /class="font-preview"[^>]*data-i18n="settings\.fontPreview"/, `${label} font preview must use data-i18n`);
+    assert.doesNotMatch(html, /class="font-preview"[^>]*style=/, `${label} font preview must not hardcode inline font-family`);
     assert.doesNotMatch(html, /id="settings-btn"/, `${label} bottom #settings-btn footer must be removed`);
     assert.doesNotMatch(html, /id="about-panel"/, `${label} standalone #about-panel modal must be merged into settings`);
     assert.doesNotMatch(html, /id="btn-pos-options"/, `${label} #btn-pos-options must be removed`);
@@ -138,6 +140,8 @@ function assertRuntimeWiring() {
     assert.doesNotMatch(theme, /setThemeAtmosphere|setGlassStyle|setSettingsButtonPosition|defaultRadius|--radius-ui/);
     assert.match(theme, /syncPalette\(/);
     assert.match(theme, /addEventListener\('storage'/);
+    assert.match(theme, /html\.dataset\.font\s*=/);
+    assert.doesNotMatch(theme, /SimSun|NSimSun|FangSong|STSong/, `${label} theme.js font stacks must avoid thin/bitmap CJK Songti fallbacks`);
     assert.doesNotMatch(theme, /applySolidPalette/);
 
     const wallpaperView = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-view.js'), 'utf8');
@@ -559,9 +563,9 @@ function assertMinuteClock() {
   listeners.preferences('clockSubtitleText');
   assert.strictEqual(greetingEl.hidden, true);
 
-  // All 6 render styles preserve #time and render expected structure
+  // All 9 render styles preserve #time and render expected structure
   prefs.clockFormat = '12h';
-  for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
+  for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip', 'swiss', 'dotmatrix', 'editorial']) {
     prefs.showSeconds = false;
     prefs.clockStyle = style;
     listeners.preferences('clockStyle');
@@ -569,6 +573,37 @@ function assertMinuteClock() {
     assert.strictEqual(sandbox.document.documentElement.dataset.clockStyle, style);
     assert(stageEl.querySelector('#time') === timeEl, `${style} must preserve #time inside #clock-stage`);
   }
+  assert.strictEqual(countByClass(stageEl, 'clock-editorial-hours'), 1);
+  assert.strictEqual(countByClass(stageEl, 'clock-editorial-divider'), 1);
+  prefs.showSeconds = true;
+  listeners.preferences('showSeconds');
+  assert.strictEqual(countByClass(stageEl, 'clock-editorial-seconds'), 1);
+
+  prefs.clockStyle = 'dotmatrix';
+  prefs.showSeconds = false;
+  listeners.preferences('clockStyle');
+  assert.strictEqual(countByClass(stageEl, 'clock-dotmatrix-svg'), 1);
+  assert.strictEqual(countByClass(stageEl, 'clock-dotmatrix-digit'), 4);
+  assert.strictEqual(countByClass(stageEl, 'clock-dot'), 4 * 35 + 2);
+  prefs.showSeconds = true;
+  listeners.preferences('showSeconds');
+  assert.strictEqual(countByClass(stageEl, 'clock-dotmatrix-digit'), 6);
+  assert.strictEqual(countByClass(stageEl, 'clock-dot'), 6 * 35 + 2);
+
+  prefs.clockStyle = 'swiss';
+  prefs.showSeconds = false;
+  listeners.preferences('clockStyle');
+  assert.strictEqual(countByClass(stageEl, 'clock-swiss-svg'), 1);
+  assert.strictEqual(countByClass(stageEl, 'clock-swiss-tick'), 60);
+  assert.strictEqual(countByClass(stageEl, 'clock-swiss-num'), 12);
+  assert.strictEqual(countByClass(stageEl, 'clock-swiss-second-group'), 0);
+  prefs.showSeconds = true;
+  listeners.preferences('showSeconds');
+  assert.strictEqual(countByClass(stageEl, 'clock-swiss-second-group'), 1);
+
+  prefs.clockStyle = 'flip';
+  prefs.showSeconds = false;
+  listeners.preferences('clockStyle');
   assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 4);
   prefs.showSeconds = true;
   listeners.preferences('showSeconds');

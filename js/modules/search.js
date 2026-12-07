@@ -460,6 +460,8 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     return { mode, text };
   }
 
+  const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/;
+
   function syncMottoVisibility() {
     if (!motto) return;
     const { mode, text } = readMottoConfig();
@@ -470,6 +472,11 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
       display = t('search.motto');
     }
     motto.textContent = display;
+    if (CJK_CHAR_RE.test(display)) {
+      motto.dataset.cjk = 'true';
+    } else {
+      delete motto.dataset.cjk;
+    }
     motto.hidden = !display || input.value.length > 0;
   }
 
