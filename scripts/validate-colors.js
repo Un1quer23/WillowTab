@@ -91,7 +91,8 @@ for (const preset of color.LIGHT_PRESETS) {
   assert(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} textSecondary < 4.5`);
   assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 7.0, `Light ${preset.id} searchText < 7.0`);
   assert(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']) >= 4.5, `Light ${preset.id} placeholder < 4.5`);
-  assert(contrastHex(tokens['motto-text'], tokens['input-bg']) >= 3.8, `Light ${preset.id} motto < 3.8`);
+  const lightMottoRatio = contrastHex(tokens['motto-text'], tokens['input-bg']);
+  assert(lightMottoRatio >= 2.4 && lightMottoRatio <= 3.5, `Light ${preset.id} motto contrast ${lightMottoRatio.toFixed(2)} out of [2.4, 3.5]`);
   assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 4.5, `Light ${preset.id} searchControl < 4.5`);
   assert(contrastHex(tokens['accent'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} accent vs bg < 4.5`);
   assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 4.5, `Light ${preset.id} accent vs input < 4.5`);
@@ -114,7 +115,8 @@ for (const preset of color.DARK_PRESETS) {
   assert(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} textSecondary < 4.5`);
   assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 7.0, `Dark ${preset.id} searchText < 7.0`);
   assert(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} placeholder < 4.5`);
-  assert(contrastHex(tokens['motto-text'], tokens['input-bg']) >= 3.8, `Dark ${preset.id} motto < 3.8`);
+  const darkMottoRatio = contrastHex(tokens['motto-text'], tokens['input-bg']);
+  assert(darkMottoRatio >= 2.4 && darkMottoRatio <= 3.5, `Dark ${preset.id} motto contrast ${darkMottoRatio.toFixed(2)} out of [2.4, 3.5]`);
   assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} searchControl < 4.5`);
   assert(contrastHex(tokens['accent'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} accent vs bg < 4.5`);
   assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} accent vs input < 4.5`);

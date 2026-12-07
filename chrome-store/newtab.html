@@ -165,15 +165,15 @@
               <div class="setting-label" data-i18n="settings.canvasFont">画布字体</div>
               <div class="font-options" id="font-options" role="radiogroup" data-i18n-aria="settings.canvasFont" aria-label="画布字体">
                 <button type="button" class="font-option active" data-font="system">
-                  <span class="font-preview" style="font-family: var(--font-ui);">Aa</span>
+                  <span class="font-preview" data-i18n="settings.fontPreview">Aa 永</span>
                   <span class="font-name" data-i18n="settings.fontSystem">系统无衬线</span>
                 </button>
                 <button type="button" class="font-option" data-font="serif">
-                  <span class="font-preview" style="font-family: Georgia, 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STSong', 'STZhongsong', 'SimSun', 'NSimSun', 'FangSong', serif;">Aa</span>
+                  <span class="font-preview" data-i18n="settings.fontPreview">Aa 永</span>
                   <span class="font-name" data-i18n="settings.fontSerif">衬线体</span>
                 </button>
                 <button type="button" class="font-option" data-font="mono">
-                  <span class="font-preview" style="font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Sarasa Mono SC', 'LXGW WenKai Mono', 'Consolas', 'Courier New', 'NSimSun', 'SimSun', 'FangSong', monospace;">Aa</span>
+                  <span class="font-preview" data-i18n="settings.fontPreview">Aa 永</span>
                   <span class="font-name" data-i18n="settings.fontMono">等宽体</span>
                 </button>
               </div>
@@ -349,6 +349,37 @@
                   <span class="clock-preview-chip">30</span>
                 </span>
                 <span class="clock-style-name" data-i18n="clock.style.flip">翻页</span>
+              </button>
+              <button type="button" class="clock-style-card" data-clock-style="swiss">
+                <span class="clock-style-preview clock-style-preview--swiss" aria-hidden="true">
+                  <svg viewBox="0 0 40 40" width="30" height="30" fill="none">
+                    <circle cx="20" cy="20" r="16.5" stroke="currentColor" stroke-width="1.5" opacity="0.82"/>
+                    <text x="20" y="10.4" text-anchor="middle" fill="currentColor" font-size="6.8" font-weight="600">12</text>
+                    <circle cx="32.4" cy="20" r="1.15" fill="currentColor" opacity="0.65"/>
+                    <circle cx="20" cy="32.4" r="1.15" fill="currentColor" opacity="0.65"/>
+                    <circle cx="7.6" cy="20" r="1.15" fill="currentColor" opacity="0.65"/>
+                    <line x1="20" y1="20" x2="13.4" y2="16.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+                    <line x1="20" y1="20" x2="28" y2="14.6" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+                    <line x1="18.4" y1="17.8" x2="25.2" y2="27.2" stroke="var(--clock-swiss-accent)" stroke-width="1.15" stroke-linecap="round"/>
+                    <circle cx="25.2" cy="27.2" r="1.45" fill="var(--clock-swiss-accent)"/>
+                    <circle cx="20" cy="20" r="1.6" fill="var(--clock-swiss-accent)"/>
+                  </svg>
+                </span>
+                <span class="clock-style-name" data-i18n="clock.style.swiss">经典表盘</span>
+              </button>
+              <button type="button" class="clock-style-card" data-clock-style="dotmatrix">
+                <span class="clock-style-preview clock-style-preview--dotmatrix" aria-hidden="true">
+                  <svg viewBox="0 0 119 35" width="56" height="17" fill="none">
+                    <path d="M7.5 2.5h0.01 M12.5 2.5h0.01 M17.5 2.5h0.01 M2.5 7.5h0.01 M22.5 7.5h0.01 M2.5 12.5h0.01 M22.5 12.5h0.01 M2.5 17.5h0.01 M22.5 17.5h0.01 M2.5 22.5h0.01 M22.5 22.5h0.01 M2.5 27.5h0.01 M22.5 27.5h0.01 M7.5 32.5h0.01 M12.5 32.5h0.01 M17.5 32.5h0.01 M36.5 2.5h0.01 M41.5 2.5h0.01 M46.5 2.5h0.01 M31.5 7.5h0.01 M51.5 7.5h0.01 M31.5 12.5h0.01 M51.5 12.5h0.01 M36.5 17.5h0.01 M41.5 17.5h0.01 M46.5 17.5h0.01 M51.5 17.5h0.01 M51.5 22.5h0.01 M31.5 27.5h0.01 M51.5 27.5h0.01 M36.5 32.5h0.01 M41.5 32.5h0.01 M46.5 32.5h0.01 M59.5 12.5h0.01 M59.5 22.5h0.01 M72.5 2.5h0.01 M77.5 2.5h0.01 M82.5 2.5h0.01 M67.5 7.5h0.01 M87.5 7.5h0.01 M87.5 12.5h0.01 M77.5 17.5h0.01 M82.5 17.5h0.01 M87.5 22.5h0.01 M67.5 27.5h0.01 M87.5 27.5h0.01 M72.5 32.5h0.01 M77.5 32.5h0.01 M82.5 32.5h0.01 M101.5 2.5h0.01 M106.5 2.5h0.01 M111.5 2.5h0.01 M96.5 7.5h0.01 M116.5 7.5h0.01 M96.5 12.5h0.01 M116.5 12.5h0.01 M96.5 17.5h0.01 M116.5 17.5h0.01 M96.5 22.5h0.01 M116.5 22.5h0.01 M96.5 27.5h0.01 M116.5 27.5h0.01 M101.5 32.5h0.01 M106.5 32.5h0.01 M111.5 32.5h0.01" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="clock-style-name" data-i18n="clock.style.dotmatrix">极简点阵</span>
+              </button>
+              <button type="button" class="clock-style-card" data-clock-style="editorial">
+                <span class="clock-style-preview clock-style-preview--editorial" aria-hidden="true">
+                  <span>09</span><span class="clock-preview-editorial-bar"></span><span>30</span>
+                </span>
+                <span class="clock-style-name" data-i18n="clock.style.editorial">刊物斜体</span>
               </button>
             </div>
           </section>

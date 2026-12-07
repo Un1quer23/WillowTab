@@ -12,7 +12,9 @@
 
 @layer tokens {
   :root {
-    --font-ui: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'MiSans', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+    --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+    --font-serif: 'Charter', 'Iowan Old Style', Georgia, 'Times New Roman', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', serif;
+    --font-mono: 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', 'Fira Code', 'Menlo', 'Consolas', 'Courier New', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', monospace;
     --font-body: var(--font-ui);
     --text-shadow-time: 0 2px 12px rgba(8, 36, 68, 0.14);
     --text-shadow-greeting: 0 1px 6px rgba(8, 36, 68, 0.1);
@@ -20,6 +22,7 @@
     --clock-flip-text: var(--canvas-large-text);
     --clock-flip-border: color-mix(in srgb, var(--border) 82%, transparent);
     --clock-flip-hinge: color-mix(in srgb, var(--canvas-large-text) 14%, transparent);
+    --clock-swiss-accent: #d83b2d;
     --wallpaper-background-color: #131e2c;
     --wallpaper-text-color: var(--text-primary);
     --wallpaper-motto-text: var(--motto-text);
@@ -77,14 +80,29 @@
     --search-glass-inner-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
     --search-control-glow: none;
     --search-motto-optical-y: 0px;
+    --search-motto-scale: 1;
+  }
+
+  @media (min-width: 1920px) {
+    :root {
+      --radius-ui: 31px;
+    }
+  }
+
+  @media (max-width: 480px) {
+    :root {
+      --radius-ui: 26px;
+    }
   }
 
   html[data-font="serif"] {
-    --search-motto-optical-y: 0.085em;
+    --search-motto-optical-y: 0.04em;
+    --search-motto-scale: 1.04;
   }
 
   html[data-font="mono"] {
-    --search-motto-optical-y: 0.05em;
+    --search-motto-optical-y: 0.04em;
+    --search-motto-scale: 0.96;
   }
 
   /* Search Bar Style 1: Crystal Vista (airy frosted translucent + 1px specular ridge + soft glow) */
@@ -183,6 +201,7 @@
   /* Dark mode UI chrome, refined neutral smoked charcoal settings panel, modal, toast & focus ring tokens */
   html[data-color-scheme="dark"] {
     color-scheme: dark;
+    --clock-swiss-accent: #f05a4d;
     --scrollbar-thumb: rgba(255, 255, 255, 0.2);
     --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
     --panel-bg: #171a20;
@@ -246,7 +265,7 @@
     --text-tertiary: #4f6880;
     --search-input-text: #162638;
     --search-placeholder-color: #4f6880;
-    --motto-text: #587088;
+    --motto-text: #9099a3;
     --search-control-color: #1b5d99;
     --search-control-hover-color: #104373;
     --search-control-hover-surface: #e4eff8;
@@ -280,7 +299,7 @@
     --text-tertiary: #4c6b6e;
     --search-input-text: #142a2c;
     --search-placeholder-color: #4c6b6e;
-    --motto-text: #557376;
+    --motto-text: #8e9b9c;
     --search-control-color: #136368;
     --search-control-hover-color: #0d4c50;
     --search-control-hover-surface: #e1f1f0;
@@ -314,7 +333,7 @@
     --text-tertiary: #4f6956;
     --search-input-text: #18291d;
     --search-placeholder-color: #4f6956;
-    --motto-text: #58725f;
+    --motto-text: #919b93;
     --search-control-color: #276138;
     --search-control-hover-color: #1c4b2a;
     --search-control-hover-surface: #e5f0e5;
@@ -348,7 +367,7 @@
     --text-tertiary: #536679;
     --search-input-text: #182430;
     --search-placeholder-color: #536679;
-    --motto-text: #5d6f82;
+    --motto-text: #949aa2;
     --search-control-color: #24578f;
     --search-control-hover-color: #19416e;
     --search-control-hover-surface: #e8eff6;
@@ -382,7 +401,7 @@
     --text-tertiary: #55597d;
     --search-input-text: #1c1e36;
     --search-placeholder-color: #55597d;
-    --motto-text: #5e6285;
+    --motto-text: #9697a4;
     --search-control-color: #424494;
     --search-control-hover-color: #313375;
     --search-control-hover-surface: #e8e9f6;
@@ -416,7 +435,7 @@
     --text-tertiary: #6b564a;
     --search-input-text: #2d2018;
     --search-placeholder-color: #6b564a;
-    --motto-text: #735e52;
+    --motto-text: #9f9793;
     --search-control-color: #8c4824;
     --search-control-hover-color: #6b3417;
     --search-control-hover-surface: #f4ebe4;
@@ -451,7 +470,7 @@
     --text-tertiary: #8ea6bf;
     --search-input-text: #edf4fc;
     --search-placeholder-color: #8ea6bf;
-    --motto-text: #829ab3;
+    --motto-text: #5e6978;
     --search-control-color: #7cc8ff;
     --search-control-hover-color: #a6dbff;
     --search-control-hover-surface: #22364d;
@@ -485,7 +504,7 @@
     --text-tertiary: #85b3ae;
     --search-input-text: #eafaf8;
     --search-placeholder-color: #85b3ae;
-    --motto-text: #7aa8a3;
+    --motto-text: #5a6f72;
     --search-control-color: #67dfd3;
     --search-control-hover-color: #94f0e6;
     --search-control-hover-surface: #1e3d44;
@@ -519,7 +538,7 @@
     --text-tertiary: #99a0c9;
     --search-input-text: #f0f2ff;
     --search-placeholder-color: #99a0c9;
-    --motto-text: #8d94bd;
+    --motto-text: #646679;
     --search-control-color: #a8b3ff;
     --search-control-hover-color: #c5cdff;
     --search-control-hover-surface: #2b2e52;
@@ -553,7 +572,7 @@
     --text-tertiary: #90a0b2;
     --search-input-text: #eef3f8;
     --search-placeholder-color: #90a0b2;
-    --motto-text: #8494a6;
+    --motto-text: #5f656d;
     --search-control-color: #8ac4f7;
     --search-control-hover-color: #b0d9fc;
     --search-control-hover-surface: #26303d;
@@ -621,16 +640,29 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 40px;
+    gap: var(--stage-gap, 40px);
     width: 100%;
     max-width: 640px;
-    padding: 40px 24px;
+    padding: var(--stage-pad-top, 40px) 24px var(--stage-pad-bottom, 40px);
+  }
+
+  html:is([data-clock-style="analog"], [data-clock-style="swiss"]) {
+    --stage-gap: 32px;
+    --stage-pad-top: 40px;
+    --stage-pad-bottom: calc(40px + var(--clock-analog-size) - 96px);
+    --clock-analog-size: clamp(128px, min(17vw, 22dvh), 176px);
   }
 
   @media (min-width: 1920px) {
     .container {
-      gap: 48px;
+      gap: var(--stage-gap, 48px);
       max-width: 740px;
+    }
+
+    html:is([data-clock-style="analog"], [data-clock-style="swiss"]) {
+      --stage-gap: 38px;
+      --stage-pad-bottom: calc(40px + var(--clock-analog-size) - 98px);
+      --clock-analog-size: clamp(172px, min(11vw, 21.5dvh), 208px);
     }
   }
 
@@ -676,12 +708,17 @@
     visibility: hidden;
   }
 
-  html[data-clock-pending="true"][data-clock-style="analog"] #clock-stage {
-    min-height: var(--clock-analog-size, clamp(128px, 18vw, 184px));
+  html[data-clock-pending="true"][data-clock-style="analog"] #clock-stage,
+  html[data-clock-pending="true"][data-clock-style="swiss"] #clock-stage {
+    min-height: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
   }
 
   html[data-clock-pending="true"][data-clock-style="flip"] #clock-stage {
     min-height: clamp(64px, 9.5vw, 96px);
+  }
+
+  html[data-clock-pending="true"][data-clock-style="dotmatrix"] #clock-stage {
+    min-height: clamp(56px, 8vw, 84px);
   }
 
   html[data-clock-pending="true"][data-clock-style="stacked"] #clock-stage {
@@ -705,7 +742,7 @@
   }
 
   .time-display--serif {
-    font-family: Georgia, 'Times New Roman', 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STSong', 'SimSun', serif;
+    font-family: Georgia, 'Times New Roman', 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STZhongsong', serif;
     font-weight: 500;
     letter-spacing: -0.015em;
   }
@@ -780,8 +817,8 @@
   }
 
   .clock-analog-svg {
-    width: var(--clock-analog-size, clamp(128px, 18vw, 184px));
-    height: var(--clock-analog-size, clamp(128px, 18vw, 184px));
+    width: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
+    height: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
     overflow: visible;
     filter: drop-shadow(0 3px 10px rgba(8, 28, 56, 0.16));
   }
@@ -931,14 +968,228 @@
     pointer-events: none;
   }
 
+  /* Clock Style: Swiss Railway / Bauhaus Precision Dial */
+  .clock-swiss {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: var(--canvas-large-text);
+  }
+
+  .clock-swiss-svg {
+    width: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
+    height: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
+    overflow: visible;
+    filter: drop-shadow(0 3px 10px rgba(8, 28, 56, 0.14));
+  }
+
+  .clock-swiss-halo {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    opacity: 0.1;
+  }
+
+  .clock-swiss-tick {
+    stroke: currentColor;
+    stroke-linecap: butt;
+  }
+
+  .clock-swiss-tick--minute {
+    stroke-width: 1.1;
+    opacity: 0.36;
+  }
+
+  .clock-swiss-tick--hour {
+    stroke-width: 2.5;
+    opacity: 0.84;
+  }
+
+  .clock-swiss-tick--quarter {
+    stroke-width: 3.4;
+    opacity: 0.96;
+  }
+
+  .clock-swiss-num {
+    fill: currentColor;
+    font-family: var(--font-ui);
+    font-size: 12.6px;
+    font-weight: 450;
+    opacity: 0.82;
+    user-select: none;
+  }
+
+  .clock-swiss-num--quarter {
+    font-size: 14.2px;
+    font-weight: 600;
+    opacity: 0.96;
+  }
+
+  .clock-swiss-hand {
+    stroke: currentColor;
+    stroke-linecap: butt;
+  }
+
+  .clock-swiss-hand--hour {
+    stroke-width: 5.8;
+  }
+
+  .clock-swiss-hand--minute {
+    stroke-width: 3.8;
+  }
+
+  .clock-swiss-hand--second {
+    stroke: var(--clock-swiss-accent);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .clock-swiss-second-tip,
+  .clock-swiss-pivot {
+    fill: var(--clock-swiss-accent);
+  }
+
+  .clock-period--swiss {
+    margin-top: 8px;
+    font-family: var(--font-ui);
+    font-size: 0.78rem;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    color: var(--canvas-large-text);
+    opacity: 0.78;
+    text-shadow: var(--text-shadow-greeting);
+  }
+
+  /* Clock Style: Nothing-inspired Circular Dot-Matrix Display */
+  .clock-dotmatrix {
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 12px;
+    max-width: 100%;
+    color: var(--canvas-large-text);
+  }
+
+  .clock-dotmatrix-svg {
+    display: block;
+    height: clamp(56px, 8vw, 84px);
+    width: auto;
+    max-width: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 2px 10px rgba(8, 28, 56, 0.12));
+  }
+
+  .clock-dot {
+    fill: currentColor;
+    opacity: 0.065;
+    transition: opacity 160ms var(--ease-out);
+  }
+
+  .clock-dot.is-on {
+    opacity: 1;
+  }
+
+  .clock-dotmatrix-colon .clock-dot.is-on {
+    opacity: 0.84;
+  }
+
+  .clock-dotmatrix-seconds .clock-dot.is-on {
+    opacity: 0.78;
+  }
+
+  .clock-period--dotmatrix {
+    margin-bottom: 3px;
+    font-family: var(--font-ui);
+    font-size: 0.84rem;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    color: var(--canvas-large-text);
+    opacity: 0.72;
+    text-shadow: var(--text-shadow-greeting);
+  }
+
+  /* Clock Style: Editorial Italic Serif with Hairline Divider */
+  .time-display--editorial {
+    gap: 0;
+    align-items: baseline;
+    font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
+    font-size: clamp(3.75rem, 8.6vw, 5.9rem);
+    font-weight: 400;
+    font-style: italic;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  .clock-editorial-divider {
+    position: relative;
+    display: inline-block;
+    width: 0.32em;
+    height: 0.78em;
+    color: transparent;
+    text-shadow: none;
+    user-select: none;
+    vertical-align: baseline;
+  }
+
+  .clock-editorial-divider::after {
+    content: '';
+    position: absolute;
+    top: 52%;
+    left: 52%;
+    width: 1.6px;
+    height: 0.66em;
+    border-radius: 1px;
+    background: var(--canvas-large-text);
+    opacity: 0.36;
+    transform: translate(-50%, -50%) rotate(13deg);
+  }
+
+  .clock-editorial-sec-sep {
+    display: inline-block;
+    width: 0.24em;
+    color: transparent;
+    text-shadow: none;
+    user-select: none;
+  }
+
+  .clock-editorial-seconds {
+    font-style: normal;
+    font-size: 0.34em;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    opacity: 0.62;
+  }
+
+  .clock-period--editorial {
+    margin-left: 0.34em;
+    font-style: normal;
+    font-size: 0.24em;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    opacity: 0.68;
+  }
+
   .greeting {
     margin-top: 12px;
     font-family: var(--font-body);
     font-size: clamp(0.95rem, 2.2vw, 1.15rem);
     font-weight: 400;
+    line-height: 1.45;
     color: var(--canvas-text-secondary);
     letter-spacing: 0.03em;
+    font-variant-numeric: lining-nums tabular-nums;
+    text-rendering: optimizeLegibility;
     text-shadow: var(--text-shadow-greeting);
+  }
+
+  html[data-font="mono"] .greeting {
+    font-size: clamp(0.92rem, 2.05vw, 1.08rem);
+    letter-spacing: 0.04em;
+  }
+
+  html[data-font="serif"] .greeting {
+    letter-spacing: 0.04em;
   }
 
   html[data-clock-subtitle-pending="true"] .greeting[hidden] {
@@ -978,7 +1229,7 @@
   .search-input-wrapper {
     --search-control-inset: 4px;
     --search-control-size: 44px;
-    --search-control-gap: 14px;
+    --search-control-gap: 8px;
     --search-control-optical-shift: 0px;
     position: relative;
     display: flex;
@@ -1008,12 +1259,12 @@
 
   .engine-toggle {
     left: var(--search-control-inset);
-    --search-control-optical-shift: 4px;
+    --search-control-optical-shift: 2px;
   }
 
   .search-submit {
     right: var(--search-control-inset);
-    --search-control-optical-shift: -4px;
+    --search-control-optical-shift: -2px;
   }
 
   .search-control-visual {
@@ -1148,7 +1399,7 @@
     min-height: 40px;
     padding: 11px 14px;
     border: 0;
-    border-radius: calc(var(--radius-ui) * 0.7);
+    border-radius: calc(var(--radius-ui) - 6px);
     background: transparent;
     cursor: pointer;
     color: var(--engine-menu-text);
@@ -1195,7 +1446,7 @@
 
   .search-input {
     width: 100%;
-    padding: 16px calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap));
+    padding: 17px calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap)) 15px;
     border: 1px solid color-mix(in srgb, var(--search-glass-border) 58%, var(--border));
     border-radius: var(--radius-ui);
     background: color-mix(in srgb, var(--search-surface) 84%, transparent);
@@ -1205,6 +1456,7 @@
     color: var(--search-input-text);
     font-family: var(--font-body);
     font-size: 1.05rem;
+    line-height: 1.3;
     outline: none;
     user-select: text;
     box-shadow: var(--search-glass-inner-shadow), var(--input-shadow);
@@ -1217,6 +1469,7 @@
   }
 
   .search-motto {
+    --search-motto-base-size: 1rem;
     position: absolute;
     top: 50%;
     left: calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap));
@@ -1225,7 +1478,7 @@
     overflow: hidden;
     color: var(--motto-text);
     font-family: var(--font-body);
-    font-size: 1rem;
+    font-size: calc(var(--search-motto-base-size) * var(--search-motto-scale, 1));
     font-style: italic;
     line-height: 1.2;
     text-overflow: ellipsis;
@@ -1233,6 +1486,21 @@
     pointer-events: none;
     user-select: none;
     transform: translateY(calc(-50% + var(--search-motto-optical-y, 0px)));
+  }
+
+  @supports (text-box-trim: trim-both) {
+    .search-motto {
+      padding-block: 0.35em;
+      text-box-trim: trim-both;
+      text-box-edge: cap alphabetic;
+      transform: translateY(calc(-50% + 0.04em));
+    }
+  }
+
+  .search-motto[data-cjk="true"] {
+    font-size: var(--search-motto-base-size);
+    font-style: normal;
+    letter-spacing: 0.02em;
   }
 
   .search-motto[hidden] {
@@ -1321,8 +1589,8 @@
   .suggest-item {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 9px 18px 9px 22px;
+    gap: 20px;
+    padding: 9px 18px 9px 20px;
     border-radius: 0;
     cursor: pointer;
     color: var(--search-input-text);
@@ -2940,11 +3208,12 @@
   }
 
   .font-option[data-font="serif"] .font-preview {
-    font-family: Georgia, 'Times New Roman', serif;
+    font-family: var(--font-serif);
   }
 
   .font-option[data-font="mono"] .font-preview {
-    font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
+    font-family: var(--font-mono);
+    font-size: 1.04rem;
   }
 
   .font-name {
@@ -3060,6 +3329,35 @@
     font-size: 0.74rem;
     font-weight: 700;
     font-family: var(--font-ui);
+  }
+
+  .clock-style-preview--swiss svg {
+    display: block;
+    width: 30px;
+    height: 30px;
+  }
+
+  .clock-style-preview--dotmatrix svg {
+    display: block;
+    width: 56px;
+    height: 17px;
+  }
+
+  .clock-style-preview--editorial {
+    gap: 4px;
+    font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+    font-size: 1.1rem;
+    font-style: italic;
+    font-weight: 400;
+  }
+
+  .clock-preview-editorial-bar {
+    display: inline-block;
+    width: 1px;
+    height: 15px;
+    background: currentColor;
+    opacity: 0.4;
+    transform: rotate(12deg);
   }
 
   .clock-style-name {
@@ -3537,17 +3835,22 @@
     }
 
     .search-input {
-      padding-top: 18px;
-      padding-bottom: 18px;
+      padding-top: 19px;
+      padding-bottom: 17px;
       font-size: 1.125rem;
     }
 
     .search-motto {
-      font-size: 1.0625rem;
+      --search-motto-base-size: 1.0625rem;
+    }
+
+    .suggestions-dropdown {
+      --suggestions-cap: 360px;
     }
 
     .suggest-item {
-      padding: 10px 20px 10px 23px;
+      gap: 21px;
+      padding: 10px 20px 10px 21px;
       font-size: 0.98rem;
     }
 
@@ -3581,8 +3884,12 @@
       font-size: clamp(4.5rem, 3.8vw, 5.6rem);
     }
 
-    .clock-analog {
-      --clock-analog-size: clamp(184px, 11.5vw, 228px);
+    .clock-dotmatrix-svg {
+      height: clamp(80px, 5.2vw, 100px);
+    }
+
+    .time-display--editorial {
+      font-size: clamp(5.6rem, 4.8vw, 7.2rem);
     }
 
     .clock-flip {
@@ -3679,6 +3986,14 @@
       font-size: clamp(2.4rem, 12vw, 3.35rem);
     }
 
+    .clock-dotmatrix-svg {
+      height: clamp(38px, 12vw, 56px);
+    }
+
+    .time-display--editorial {
+      font-size: clamp(2.3rem, 11.4vw, 3.5rem);
+    }
+
     .clock-flip {
       gap: 6px;
     }
@@ -3697,10 +4012,11 @@
     }
 
     .search-input {
-      padding: 14px calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap));
+      padding: 15px calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap)) 13px;
     }
 
     .suggest-item {
+      gap: 20px;
       padding-left: 18px;
     }
 
@@ -3801,8 +4117,13 @@
       font-size: clamp(1.9rem, 9vh, 2.75rem);
     }
 
-    .clock-analog {
+    .clock-analog,
+    .clock-swiss {
       --clock-analog-size: clamp(92px, 24vh, 132px);
+    }
+
+    .clock-dotmatrix-svg {
+      height: clamp(38px, 10.5vh, 56px);
     }
 
     .clock-flip,
@@ -4197,8 +4518,33 @@
     color: var(--wallpaper-menu-selected-text);
   }
 
-  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.time-display, .clock-analog, .clock-period, .clock-flip-sep) {
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.time-display, .clock-analog, .clock-swiss, .clock-dotmatrix, .clock-period, .clock-flip-sep) {
     color: var(--wallpaper-time-color, var(--wallpaper-text-color));
+  }
+
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-swiss {
+    --clock-swiss-accent: #f05a4d;
+  }
+
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-dot {
+    opacity: 0.12;
+  }
+
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-dot.is-on {
+    opacity: 1;
+  }
+
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-dotmatrix-colon .clock-dot.is-on {
+    opacity: 0.86;
+  }
+
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-dotmatrix-seconds .clock-dot.is-on {
+    opacity: 0.8;
+  }
+
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-editorial-divider::after {
+    background: var(--wallpaper-time-color, var(--wallpaper-text-color));
+    opacity: 0.42;
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .greeting {
@@ -4210,7 +4556,7 @@
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22);
   }
 
-  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-analog {
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.clock-analog, .clock-swiss, .clock-dotmatrix) {
     filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.35));
   }
 
@@ -4231,8 +4577,15 @@
   :is(
     html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"],
     body.has-wallpaper[data-wallpaper-time-tone="dark"]
-  ) .clock-analog {
+  ) :is(.clock-analog, .clock-swiss, .clock-dotmatrix) {
     filter: drop-shadow(0 1px 8px rgba(255, 255, 255, 0.52));
+  }
+
+  :is(
+    html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"],
+    body.has-wallpaper[data-wallpaper-time-tone="dark"]
+  ) .clock-swiss {
+    --clock-swiss-accent: #d83b2d;
   }
 
   :is(
@@ -4927,6 +5280,7 @@
 
     .setting-switch::before,
     .clock-flip-card.is-flipping,
+    .clock-dot,
     .engine-toggle.onboarding-spotlight,
     .engine-toggle.onboarding-spotlight .search-control-visual,
     .engine-dropdown-settings.onboarding-menu-spotlight,

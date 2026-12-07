@@ -2,14 +2,26 @@
   const STORAGE_KEY = 'theme';
   const DEFAULT_LIGHT_PALETTE = 'sky-aero';
   const DEFAULT_DARK_PALETTE = 'midnight-aero';
-  const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip'];
+  const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip', 'swiss', 'dotmatrix', 'editorial'];
   const DEFAULT_CLOCK_STYLE = 'mono';
+  const DOT_GLYPHS = {
+    0: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+    1: ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+    2: ['01110', '10001', '00001', '00110', '01000', '10000', '11111'],
+    3: ['01110', '10001', '00001', '00110', '00001', '10001', '01110'],
+    4: ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+    5: ['11111', '10000', '10000', '11110', '00001', '10001', '01110'],
+    6: ['01110', '10001', '10000', '11110', '10001', '10001', '01110'],
+    7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+    8: ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+    9: ['01110', '10001', '10001', '01111', '00001', '10001', '01110'],
+  };
   const SEARCH_GLASS_STYLES = ['crystal', 'classic', 'minimal'];
   const DEFAULT_SEARCH_GLASS_STYLE = 'minimal';
   const FONT_STACKS = {
-    system: "'Segoe UI Variable Text', 'Segoe UI Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'MiSans', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif",
-    serif: "Georgia, 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STSong', 'STZhongsong', 'SimSun', 'NSimSun', 'FangSong', serif",
-    mono: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Sarasa Mono SC', 'LXGW WenKai Mono', 'Consolas', 'Courier New', 'NSimSun', 'SimSun', 'FangSong', monospace",
+    system: "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif",
+    serif: "'Charter', 'Iowan Old Style', Georgia, 'Times New Roman', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', serif",
+    mono: "'SF Mono', 'Cascadia Mono', 'JetBrains Mono', 'Fira Code', 'Menlo', 'Consolas', 'Courier New', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', monospace",
   };
   const LIGHT_PALETTE_IDS = ['sky-aero', 'aqua-mint', 'meadow-breeze', 'morning-pearl', 'iris-mist', 'sunlit-peach'];
   const DARK_PALETTE_IDS = ['midnight-aero', 'aurora-teal', 'twilight-iris', 'obsidian-glass'];
@@ -323,7 +335,219 @@
         showSeconds,
         refs: { kind: 'flip', cards, periodEl, prevDigits: digits },
       };
+    } else if (style === 'swiss') {
+      delete timeEl.dataset.hasSeconds;
+      timeEl.className = 'time-display visually-hidden';
+      timeEl.dateTime = parts.dateTime;
+      timeEl.textContent = parts.period ? `${parts.text} ${parts.period}` : parts.text;
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'clock-swiss';
+      wrapper.setAttribute('aria-hidden', 'true');
+
+      const svg = createSvgNode('svg', { class: 'clock-swiss-svg', viewBox: '0 0 200 200' });
+      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-halo', cx: 100, cy: 100, r: 95 }));
+      for (let i = 0; i < 60; i += 1) {
+        const isQuarter = i % 15 === 0;
+        const isHour = i % 5 === 0;
+        const cls = isQuarter
+          ? 'clock-swiss-tick clock-swiss-tick--quarter'
+          : isHour
+            ? 'clock-swiss-tick clock-swiss-tick--hour'
+            : 'clock-swiss-tick clock-swiss-tick--minute';
+        svg.appendChild(createSvgNode('line', {
+          class: cls,
+          x1: 100,
+          y1: 7,
+          x2: 100,
+          y2: isQuarter ? 16 : isHour ? 14.5 : 11.5,
+          transform: `rotate(${i * 6} 100 100)`,
+        }));
+      }
+
+      for (let h = 1; h <= 12; h += 1) {
+        const angle = (h * 30 - 90) * (Math.PI / 180);
+        const isQuarter = h % 3 === 0;
+        const label = createSvgNode('text', {
+          class: isQuarter ? 'clock-swiss-num clock-swiss-num--quarter' : 'clock-swiss-num',
+          x: (100 + 70 * Math.cos(angle)).toFixed(2),
+          y: (100 + 70 * Math.sin(angle)).toFixed(2),
+          'text-anchor': 'middle',
+          'dominant-baseline': 'central',
+        });
+        label.textContent = String(h);
+        svg.appendChild(label);
+      }
+
+      const secondDeg = parts.seconds * 6;
+      const minuteDeg = parts.minutes * 6 + (showSeconds ? parts.seconds * 0.1 : 0);
+      const hourDeg = (parts.hours24 % 12) * 30 + parts.minutes * 0.5;
+      const hourHand = createSvgNode('line', {
+        class: 'clock-swiss-hand clock-swiss-hand--hour',
+        x1: 100,
+        y1: 116,
+        x2: 100,
+        y2: 54,
+        transform: `rotate(${hourDeg} 100 100)`,
+      });
+      const minuteHand = createSvgNode('line', {
+        class: 'clock-swiss-hand clock-swiss-hand--minute',
+        x1: 100,
+        y1: 120,
+        x2: 100,
+        y2: 39,
+        transform: `rotate(${minuteDeg} 100 100)`,
+      });
+      svg.append(hourHand, minuteHand);
+
+      let secondHand = null;
+      if (showSeconds) {
+        secondHand = createSvgNode('g', {
+          class: 'clock-swiss-second-group',
+          transform: `rotate(${secondDeg} 100 100)`,
+        });
+        secondHand.append(
+          createSvgNode('line', { class: 'clock-swiss-hand--second', x1: 100, y1: 122, x2: 100, y2: 44 }),
+          createSvgNode('circle', { class: 'clock-swiss-second-tip', cx: 100, cy: 44, r: 4.0 }),
+        );
+        svg.appendChild(secondHand);
+      }
+
+      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-pivot', cx: 100, cy: 100, r: 4.2 }));
+
+      const periodEl = document.createElement('span');
+      periodEl.className = 'clock-period clock-period--swiss';
+      periodEl.textContent = parts.period || '';
+      periodEl.hidden = !parts.period;
+
+      wrapper.append(svg, periodEl);
+      stageEl.appendChild(wrapper);
+      stageEl._clockRenderState = {
+        style,
+        showSeconds,
+        refs: { kind: 'swiss', hourHand, minuteHand, secondHand, periodEl },
+      };
+    } else if (style === 'dotmatrix') {
+      delete timeEl.dataset.hasSeconds;
+      timeEl.className = 'time-display visually-hidden';
+      timeEl.dateTime = parts.dateTime;
+      timeEl.textContent = parts.period ? `${parts.text} ${parts.period}` : parts.text;
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'clock-dotmatrix';
+      wrapper.dataset.hasSeconds = showSeconds ? 'true' : 'false';
+      wrapper.setAttribute('aria-hidden', 'true');
+
+      const svgWidth = showSeconds ? 278 : 202;
+      const svg = createSvgNode('svg', {
+        class: 'clock-dotmatrix-svg',
+        viewBox: `0 0 ${svgWidth} 60`,
+      });
+
+      const digitValues = (showSeconds
+        ? `${parts.hoursStr}${parts.minutesStr}${parts.secondsStr}`
+        : `${parts.hoursStr}${parts.minutesStr}`).split('');
+      const digitCells = [];
+
+      const buildDigitGroup = (parent, offsetX, digitChar) => {
+        const glyph = DOT_GLYPHS[digitChar] || DOT_GLYPHS[0];
+        const g = createSvgNode('g', { class: 'clock-dotmatrix-digit' });
+        const cells = [];
+        for (let r = 0; r < 7; r += 1) {
+          for (let c = 0; c < 5; c += 1) {
+            const on = glyph[r][c] === '1';
+            const dot = createSvgNode('circle', {
+              class: on ? 'clock-dot is-on' : 'clock-dot',
+              cx: (offsetX + 3.2 + c * 8.4).toFixed(1),
+              cy: (4.8 + r * 8.4).toFixed(1),
+              r: '3.15',
+            });
+            g.appendChild(dot);
+            cells.push(dot);
+          }
+        }
+        parent.appendChild(g);
+        return cells;
+      };
+
+      [0, 50, 112, 162].forEach((offsetX, idx) => {
+        digitCells.push(buildDigitGroup(svg, offsetX, digitValues[idx]));
+      });
+
+      const colonGroup = createSvgNode('g', { class: 'clock-dotmatrix-colon' });
+      colonGroup.append(
+        createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '21.6', r: '3.15' }),
+        createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '38.4', r: '3.15' }),
+      );
+      svg.appendChild(colonGroup);
+
+      if (showSeconds) {
+        const secGroup = createSvgNode('g', {
+          class: 'clock-dotmatrix-seconds',
+          transform: 'translate(216 19.2) scale(0.66)',
+        });
+        [0, 50].forEach((offsetX, idx) => {
+          digitCells.push(buildDigitGroup(secGroup, offsetX, digitValues[4 + idx]));
+        });
+        svg.appendChild(secGroup);
+      }
+
+      const periodEl = document.createElement('span');
+      periodEl.className = 'clock-period clock-period--dotmatrix';
+      periodEl.textContent = parts.period || '';
+      periodEl.hidden = !parts.period;
+
+      wrapper.append(svg, periodEl);
+      stageEl.appendChild(wrapper);
+      stageEl._clockRenderState = {
+        style,
+        showSeconds,
+        refs: { kind: 'dotmatrix', digitCells, periodEl, prevDigits: digitValues },
+      };
+    } else if (style === 'editorial') {
+      timeEl.className = 'time-display time-display--editorial';
+      timeEl.dataset.hasSeconds = showSeconds ? 'true' : 'false';
+      timeEl.textContent = '';
+      timeEl.dateTime = parts.dateTime;
+
+      const hoursEl = document.createElement('span');
+      hoursEl.className = 'clock-editorial-hours';
+      hoursEl.textContent = parts.hoursStr;
+
+      const dividerEl = document.createElement('span');
+      dividerEl.className = 'clock-editorial-divider';
+      dividerEl.textContent = ':';
+
+      const minutesEl = document.createElement('span');
+      minutesEl.className = 'clock-editorial-minutes';
+      minutesEl.textContent = parts.minutesStr;
+
+      const children = [hoursEl, dividerEl, minutesEl];
+      let secondsEl = null;
+      if (showSeconds) {
+        const secSepEl = document.createElement('span');
+        secSepEl.className = 'clock-editorial-sec-sep';
+        secSepEl.textContent = ':';
+        secondsEl = document.createElement('span');
+        secondsEl.className = 'clock-editorial-seconds';
+        secondsEl.textContent = parts.secondsStr;
+        children.push(secSepEl, secondsEl);
+      }
+
+      const periodEl = document.createElement('span');
+      periodEl.className = 'clock-period clock-period--editorial';
+      periodEl.textContent = parts.period ? ` ${parts.period}` : '';
+      periodEl.hidden = !parts.period;
+      children.push(periodEl);
+
+      timeEl.append(...children);
+      stageEl._clockRenderState = {
+        style,
+        showSeconds,
+        refs: { kind: 'editorial', hoursEl, minutesEl, secondsEl, periodEl },
+      };
     } else {
+      delete timeEl.dataset.hasSeconds;
       timeEl.className = `time-display time-display--${style}`;
       timeEl.textContent = '';
       timeEl.dateTime = parts.dateTime;

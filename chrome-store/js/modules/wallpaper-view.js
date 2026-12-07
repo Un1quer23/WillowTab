@@ -284,8 +284,24 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }
     const inputSurface = colorApi.mix(wallpaperSurface, inputSurfaceColor, resolvedInputAlpha);
     const useDarkText = primaryLuminance < colorApi.relativeLuminance(inputSurface);
-    const desired = colorApi.parseHex(useDarkText ? '#43627f' : '#e2ecf7');
-    const motto = pickReadableColor([inputSurface], desired, primaryText, 4.0);
+    const minAlpha = useDarkText ? 0.44 : 0.50;
+    const maxAlpha = useDarkText ? 0.68 : 0.72;
+    let mottoAlpha = minAlpha;
+    const mottoContrastAt = (alpha) => colorApi.contrast(
+      colorApi.relativeLuminance(colorApi.mix(inputSurface, primaryText, alpha)),
+      colorApi.relativeLuminance(inputSurface),
+    );
+    if (mottoContrastAt(minAlpha) < 2.6) {
+      let lo = minAlpha;
+      let hi = maxAlpha;
+      for (let i = 0; i < 16; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (mottoContrastAt(mid) >= 2.6) hi = mid;
+        else lo = mid;
+      }
+      mottoAlpha = hi;
+    }
+    const motto = `rgba(${primaryText.r}, ${primaryText.g}, ${primaryText.b}, ${mottoAlpha.toFixed(2)})`;
     const root = document.documentElement;
     root.style.setProperty('--wallpaper-motto-text', motto);
     root.style.setProperty('--wallpaper-search-control-color', textColor);

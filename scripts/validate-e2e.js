@@ -643,12 +643,12 @@ async function main() {
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'twilight-iris');
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.searchGlass), 'classic');
 
-    // Phase 2: Clock styles (6), 12h + seconds live tick, Escape restore, reload persistence
+    // Phase 2: Clock styles (9), 12h + seconds live tick, Escape restore, reload persistence
     await openSettings(page);
     await page.click('#settings-tab-clock');
     await page.waitForSelector('#settings-pane-clock:not([hidden])');
 
-    for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip']) {
+    for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'swiss', 'dotmatrix', 'editorial', 'flip']) {
       await page.click(`#clock-style-options .clock-style-card[data-clock-style="${style}"]`);
       const state = await page.evaluate((s) => ({
         sectionStyle: document.getElementById('clock-section').dataset.clockStyle,
@@ -657,6 +657,10 @@ async function main() {
         hasTime: !!document.querySelector('#clock-stage #time'),
         analogCount: document.querySelectorAll('#clock-stage .clock-analog-svg').length,
         flipCount: document.querySelectorAll('#clock-stage .clock-flip-card').length,
+        swissCount: document.querySelectorAll('#clock-stage .clock-swiss-svg').length,
+        swissNumCount: document.querySelectorAll('#clock-stage .clock-swiss-num').length,
+        dotmatrixCount: document.querySelectorAll('#clock-stage .clock-dotmatrix-svg').length,
+        editorialCount: document.querySelectorAll('#clock-stage .clock-editorial-hours').length,
       }), style);
       assert.strictEqual(state.sectionStyle, style);
       assert.strictEqual(state.docStyle, style);
@@ -664,6 +668,10 @@ async function main() {
       assert.strictEqual(state.hasTime, true, `${style} must preserve #time`);
       assert.strictEqual(state.analogCount, style === 'analog' ? 1 : 0);
       assert.strictEqual(state.flipCount, style === 'flip' ? 4 : 0);
+      assert.strictEqual(state.swissCount, style === 'swiss' ? 1 : 0);
+      assert.strictEqual(state.swissNumCount, style === 'swiss' ? 12 : 0);
+      assert.strictEqual(state.dotmatrixCount, style === 'dotmatrix' ? 1 : 0);
+      assert.strictEqual(state.editorialCount, style === 'editorial' ? 1 : 0);
     }
 
     await page.click('#clock-format-options [data-clock-format="12h"]');
@@ -734,9 +742,33 @@ async function main() {
     await page.locator('#clock-subtitle-input').dispatchEvent('blur');
 
     await page.click('#search-motto-mode-options [data-motto-mode="custom"]');
+    await page.fill('#search-motto-input', '专注当下，思考不同');
+    await page.locator('#search-motto-input').dispatchEvent('blur');
+    const cjkMottoState = await page.evaluate(() => {
+      const el = document.getElementById('search-motto');
+      return {
+        text: el.textContent,
+        cjk: el.dataset.cjk,
+        fontStyle: getComputedStyle(el).fontStyle,
+      };
+    });
+    assert.strictEqual(cjkMottoState.text, '专注当下，思考不同');
+    assert.strictEqual(cjkMottoState.cjk, 'true', 'CJK custom motto must set data-cjk="true"');
+    assert.strictEqual(cjkMottoState.fontStyle, 'normal', 'CJK custom motto must avoid faux italic');
+
     await page.fill('#search-motto-input', 'Stay curious.');
     await page.locator('#search-motto-input').dispatchEvent('blur');
-    assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').textContent), 'Stay curious.');
+    const latinMottoState = await page.evaluate(() => {
+      const el = document.getElementById('search-motto');
+      return {
+        text: el.textContent,
+        cjk: el.dataset.cjk,
+        fontStyle: getComputedStyle(el).fontStyle,
+      };
+    });
+    assert.strictEqual(latinMottoState.text, 'Stay curious.');
+    assert.strictEqual(latinMottoState.cjk, undefined, 'Latin motto must not set data-cjk');
+    assert.strictEqual(latinMottoState.fontStyle, 'italic', 'Latin motto must stay italic');
     await page.click('#settings-close');
     await page.waitForTimeout(320);
 
@@ -1057,15 +1089,20 @@ async function main() {
     await page.fill('#search-input', 'hi');
     await page.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
     const fontIsolation = await page.evaluate(() => ({
+      dataFont: document.documentElement.dataset.font,
+      previewTexts: Array.from(document.querySelectorAll('#font-options .font-preview')).map((el) => el.textContent.trim()),
       bodyFont: getComputedStyle(document.body).fontFamily,
       panelFont: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
       greetingFont: getComputedStyle(document.getElementById('greeting')).fontFamily,
       inputFont: getComputedStyle(document.getElementById('search-input')).fontFamily,
       suggestFont: getComputedStyle(document.querySelector('#suggestions-dropdown .suggest-item')).fontFamily,
     }));
+    assert.strictEqual(fontIsolation.dataFont, 'serif', 'html[data-font] must sync to serif');
+    assert(fontIsolation.previewTexts.every((txt) => txt.includes('永')), `Chinese font previews must include CJK sample, got ${JSON.stringify(fontIsolation.previewTexts)}`);
     assert.strictEqual(fontIsolation.panelFont, panelFontBefore, 'UI chrome font must stay isolated from canvas serif font');
-    assert(fontIsolation.bodyFont.includes('Georgia'), `Expected canvas body font Georgia, got ${fontIsolation.bodyFont}`);
-    assert(fontIsolation.greetingFont.includes('SimSun') || fontIsolation.greetingFont.includes('STSong'), `Greeting font must include CJK serif fallback, got ${fontIsolation.greetingFont}`);
+    assert(fontIsolation.bodyFont.includes('Cambria') || fontIsolation.bodyFont.includes('Georgia'), `Expected canvas body serif stack, got ${fontIsolation.bodyFont}`);
+    assert(fontIsolation.greetingFont.includes('PingFang SC') && fontIsolation.greetingFont.includes('Noto Sans SC') && fontIsolation.greetingFont.includes('Microsoft YaHei'), `Serif canvas font must pair Georgia with universal CJK sans fallbacks, got ${fontIsolation.greetingFont}`);
+    assert(!/PingFang UI SC|Noto Serif SC|SimSun|NSimSun|FangSong|STSong|STZhongsong/.test(fontIsolation.greetingFont), `Serif canvas font must exclude non-standard or thin Songti fallbacks, got ${fontIsolation.greetingFont}`);
     assert.strictEqual(
       fontIsolation.greetingFont,
       fontIsolation.inputFont,
@@ -1079,8 +1116,13 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.fill('#search-input', '');
     await page.click('#font-options [data-font="mono"]');
-    const monoGreetingFont = await page.evaluate(() => getComputedStyle(document.getElementById('greeting')).fontFamily);
-    assert(monoGreetingFont.includes('NSimSun') || monoGreetingFont.includes('SimSun'), `Mono font must include CJK monospace fallback, got ${monoGreetingFont}`);
+    const monoFontState = await page.evaluate(() => ({
+      dataFont: document.documentElement.dataset.font,
+      greetingFont: getComputedStyle(document.getElementById('greeting')).fontFamily,
+    }));
+    assert.strictEqual(monoFontState.dataFont, 'mono', 'html[data-font] must sync to mono');
+    assert(monoFontState.greetingFont.includes('Noto Sans SC') && monoFontState.greetingFont.includes('Microsoft YaHei'), `Mono font must fall back to modern CJK sans, got ${monoFontState.greetingFont}`);
+    assert(!/SimSun|NSimSun|FangSong/.test(monoFontState.greetingFont), `Mono font must not fall back to SimSun/NSimSun, got ${monoFontState.greetingFont}`);
     await page.click('#font-options [data-font="system"]');
 
     // Verify embedded About card inside General settings pane
@@ -2141,6 +2183,9 @@ async function main() {
     for (const startupClockCase of [
       { style: 'flip', clockFormat: '12h', showSeconds: true },
       { style: 'analog', clockFormat: '24h', showSeconds: false },
+      { style: 'swiss', clockFormat: '12h', showSeconds: true },
+      { style: 'dotmatrix', clockFormat: '24h', showSeconds: true },
+      { style: 'editorial', clockFormat: '24h', showSeconds: false },
     ]) {
       const clockContext = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });
       const clockPage = await clockContext.newPage();
@@ -2181,8 +2226,14 @@ async function main() {
           const timeEl = document.getElementById('time');
           const flipEl = document.querySelector('#clock-stage .clock-flip');
           const analogSvg = document.querySelector('#clock-stage .clock-analog-svg');
+          const swissSvg = document.querySelector('#clock-stage .clock-swiss-svg');
+          const dotmatrixSvg = document.querySelector('#clock-stage .clock-dotmatrix-svg');
+          const editorialHours = document.querySelector('#clock-stage .clock-editorial-hours');
           if (style === 'flip') window.__preModuleClockEl = flipEl;
           if (style === 'analog') window.__preModuleClockEl = analogSvg;
+          if (style === 'swiss') window.__preModuleClockEl = swissSvg;
+          if (style === 'dotmatrix') window.__preModuleClockEl = dotmatrixSvg;
+          if (style === 'editorial') window.__preModuleClockEl = editorialHours;
           return {
             docStyle: document.documentElement.dataset.clockStyle,
             sectionStyle: document.getElementById('clock-section')?.dataset.clockStyle,
@@ -2192,19 +2243,37 @@ async function main() {
             dateTime: timeEl?.dateTime || '',
             flipCards: document.querySelectorAll('#clock-stage .clock-flip-card').length,
             analogSvgs: document.querySelectorAll('#clock-stage .clock-analog-svg').length,
+            swissSvgs: document.querySelectorAll('#clock-stage .clock-swiss-svg').length,
+            swissNums: document.querySelectorAll('#clock-stage .clock-swiss-num').length,
+            swissSeconds: document.querySelectorAll('#clock-stage .clock-swiss-second-group').length,
+            dotmatrixSvgs: document.querySelectorAll('#clock-stage .clock-dotmatrix-svg').length,
+            dotmatrixDigits: document.querySelectorAll('#clock-stage .clock-dotmatrix-digit').length,
+            editorialHoursCount: document.querySelectorAll('#clock-stage .clock-editorial-hours').length,
           };
         }, startupClockCase.style);
 
         assert.strictEqual(preModule.docStyle, startupClockCase.style, `Pre-module html[data-clock-style] must match ${startupClockCase.style}`);
         assert.strictEqual(preModule.sectionStyle, startupClockCase.style, `Pre-module #clock-section must match ${startupClockCase.style}`);
         assert.strictEqual(preModule.hasClockPending, false, 'Pre-module hydration must clear data-clock-pending');
-        assert.strictEqual(preModule.timeHidden, true, `${startupClockCase.style} must hide #time visually-hidden before main.js`);
+        if (startupClockCase.style === 'editorial') {
+          assert.strictEqual(preModule.timeHidden, false, 'Editorial clock must render directly inside #time before main.js');
+          assert.strictEqual(preModule.editorialHoursCount, 1, 'Editorial clock hours element must render before main.js');
+        } else {
+          assert.strictEqual(preModule.timeHidden, true, `${startupClockCase.style} must hide #time visually-hidden before main.js`);
+        }
         if (startupClockCase.style === 'flip') {
           assert.strictEqual(preModule.flipCards, 6, 'Flip 12h+seconds clock must render all 6 flip cards before main.js');
           assert.match(preModule.dateTime, /^\d{2}:\d{2}:\d{2}$/, `Expected HH:MM:SS dateTime before main.js, got ${preModule.dateTime}`);
           assert.strictEqual(preModule.hasSubtitlePending, true, 'Greeting subtitle height placeholder must be reserved before main.js');
-        } else {
+        } else if (startupClockCase.style === 'analog') {
           assert.strictEqual(preModule.analogSvgs, 1, 'Analog clock SVG must render before main.js');
+        } else if (startupClockCase.style === 'swiss') {
+          assert.strictEqual(preModule.swissSvgs, 1, 'Swiss clock SVG must render before main.js');
+          assert.strictEqual(preModule.swissNums, 12, 'Swiss dial must render 12 numerals before main.js');
+          assert.strictEqual(preModule.swissSeconds, 1, 'Swiss 12h+seconds clock must render second hand before main.js');
+        } else if (startupClockCase.style === 'dotmatrix') {
+          assert.strictEqual(preModule.dotmatrixSvgs, 1, 'Dot-matrix clock SVG must render before main.js');
+          assert.strictEqual(preModule.dotmatrixDigits, 6, 'Dot-matrix 24h+seconds clock must render 6 digits before main.js');
         }
       } finally {
         releaseMainJs();
@@ -2212,9 +2281,15 @@ async function main() {
       await gotoPromise;
 
       const postModule = await clockPage.evaluate((style) => {
-        const selector = style === 'flip' ? '#clock-stage .clock-flip' : '#clock-stage .clock-analog-svg';
+        const selectorMap = {
+          flip: '#clock-stage .clock-flip',
+          analog: '#clock-stage .clock-analog-svg',
+          swiss: '#clock-stage .clock-swiss-svg',
+          dotmatrix: '#clock-stage .clock-dotmatrix-svg',
+          editorial: '#clock-stage .clock-editorial-hours',
+        };
         return {
-          sameDomNode: document.querySelector(selector) === window.__preModuleClockEl,
+          sameDomNode: document.querySelector(selectorMap[style]) === window.__preModuleClockEl,
           hasSubtitlePending: document.documentElement.hasAttribute('data-clock-subtitle-pending'),
           hasClockPending: document.documentElement.hasAttribute('data-clock-pending'),
           greetingVisible: !document.getElementById('greeting')?.hidden,
@@ -2668,8 +2743,12 @@ async function main() {
       const submitSvg = document.querySelector('#search-submit svg').getBoundingClientRect();
       const visual = document.querySelector('#engine-toggle .search-control-visual').getBoundingClientRect();
       const motto = document.getElementById('search-motto').getBoundingClientRect();
+      const searchInput = document.getElementById('search-input');
+      const searchRect = searchInput.getBoundingClientRect();
       return {
         searchWidth: document.querySelector('.search-section').getBoundingClientRect().width,
+        searchHeight: searchRect.height,
+        searchRadius: parseFloat(getComputedStyle(searchInput).borderTopLeftRadius),
         timeFontSize: parseFloat(getComputedStyle(document.querySelector('.time-display')).fontSize),
         engineW: engineSvg.width,
         engineH: engineSvg.height,
@@ -2685,6 +2764,10 @@ async function main() {
       };
     });
     assert(largeScreenMetrics.searchWidth >= 660, `2560px search bar must scale >= 660px, got ${largeScreenMetrics.searchWidth}`);
+    assert(
+      largeScreenMetrics.searchRadius >= (largeScreenMetrics.searchHeight / 2) - 0.5,
+      `2560px search bar must remain a full semicircle capsule without flat ends (h=${largeScreenMetrics.searchHeight}, r=${largeScreenMetrics.searchRadius})`,
+    );
     assert(largeScreenMetrics.timeFontSize > 88, `2560px clock font must scale above 5.5rem (88px), got ${largeScreenMetrics.timeFontSize}`);
     for (const dim of [largeScreenMetrics.engineW, largeScreenMetrics.engineH, largeScreenMetrics.submitW, largeScreenMetrics.submitH]) {
       assert(Math.abs(dim - 24) <= 0.5, `2560px search SVG icons must scale symmetrically to 24px, got ${JSON.stringify(largeScreenMetrics)}`);
@@ -2789,52 +2872,59 @@ async function main() {
         window.__willowPreferences.write('bgColor', 'dark');
       }, fontName);
       await mottoPage.waitForFunction((expected) => document.documentElement.dataset.font === expected, fontName);
-      const mottoDom = await mottoPage.evaluate(() => {
-        const inp = document.getElementById('search-input');
-        const m = document.getElementById('search-motto');
-        inp.style.background = '#000';
-        inp.style.borderColor = '#fff';
-        inp.style.boxShadow = 'none';
-        m.style.color = '#fff';
-        m.textContent = 'Think';
-        return {
-          rw: document.querySelector('.search-input-wrapper').getBoundingClientRect().toJSON(),
-          rm: m.getBoundingClientRect().toJSON(),
-        };
-      });
-      const mottoPng = await mottoPage.locator('.search-input-wrapper').screenshot();
-      const mottoDelta = await mottoPage.evaluate(async ({ src, rw, rm }) => {
-        const img = new Image();
-        img.src = 'data:image/png;base64,' + src;
-        await img.decode();
-        const c = document.createElement('canvas');
-        c.width = img.width;
-        c.height = img.height;
-        const ctx = c.getContext('2d');
-        ctx.drawImage(img, 0, 0);
-        const d = ctx.getImageData(0, 0, c.width, c.height).data;
-        const lum = (x, y) => {
-          const idx = (y * c.width + x) * 4;
-          return 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
-        };
-        let minY = 9999;
-        let maxY = -1;
-        const x0 = Math.floor((rm.left - rw.left) * 1.25) - 2;
-        const x1 = Math.ceil((rm.left - rw.left + 75) * 1.25);
-        for (let y = 6; y <= c.height - 7; y += 1) {
-          for (let x = x0; x <= x1; x += 1) {
-            if (lum(x, y) > 120) {
-              if (y < minY) minY = y;
-              if (y > maxY) maxY = y;
+      for (const sample of [
+        { label: 'latin', text: 'Think', cjk: false },
+        { label: 'cjk', text: '专注当下', cjk: true },
+      ]) {
+        const mottoDom = await mottoPage.evaluate(({ text, cjk }) => {
+          const inp = document.getElementById('search-input');
+          const m = document.getElementById('search-motto');
+          inp.style.background = '#000';
+          inp.style.borderColor = '#fff';
+          inp.style.boxShadow = 'none';
+          m.style.color = '#fff';
+          m.textContent = text;
+          if (cjk) m.dataset.cjk = 'true';
+          else delete m.dataset.cjk;
+          return {
+            rw: document.querySelector('.search-input-wrapper').getBoundingClientRect().toJSON(),
+            rm: m.getBoundingClientRect().toJSON(),
+          };
+        }, sample);
+        const mottoPng = await mottoPage.locator('.search-input-wrapper').screenshot();
+        const mottoDelta = await mottoPage.evaluate(async ({ src, rw, rm }) => {
+          const img = new Image();
+          img.src = 'data:image/png;base64,' + src;
+          await img.decode();
+          const c = document.createElement('canvas');
+          c.width = img.width;
+          c.height = img.height;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const d = ctx.getImageData(0, 0, c.width, c.height).data;
+          const lum = (x, y) => {
+            const idx = (y * c.width + x) * 4;
+            return 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+          };
+          let minY = 9999;
+          let maxY = -1;
+          const x0 = Math.floor((rm.left - rw.left) * 1.25) - 2;
+          const x1 = Math.ceil((rm.left - rw.left + 75) * 1.25);
+          for (let y = 6; y <= c.height - 7; y += 1) {
+            for (let x = x0; x <= x1; x += 1) {
+              if (lum(x, y) > 120) {
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
             }
           }
-        }
-        return ((minY + maxY) / 2) - ((c.height - 1) / 2);
-      }, { src: mottoPng.toString('base64'), rw: mottoDom.rw, rm: mottoDom.rm });
-      assert(
-        Math.abs(mottoDelta) <= 1.2,
-        `1920px 1.25x ${fontName} #search-motto ink vertically off-center by ${mottoDelta.toFixed(2)}px`,
-      );
+          return ((minY + maxY) / 2) - ((c.height - 1) / 2);
+        }, { src: mottoPng.toString('base64'), rw: mottoDom.rw, rm: mottoDom.rm });
+        assert(
+          Math.abs(mottoDelta) <= 1.2,
+          `1920px 1.25x ${fontName} ${sample.label} #search-motto ink vertically off-center by ${mottoDelta.toFixed(2)}px`,
+        );
+      }
     }
     await mottoCtx.close();
 
@@ -3175,6 +3265,71 @@ async function main() {
       assert.strictEqual(afterReplayClose.activeId, 'search-input', `${variant.label}: replay Escape must restore focus to #search-input`);
 
       await tabCtx.close();
+    }
+
+    // 17. Pointer dial styles (analog & swiss) keep search bar vertically aligned with standard clocks
+    for (const vp of [{ width: 1280, height: 800 }, { width: 1536, height: 740 }, { width: 1920, height: 940 }]) {
+      const dialCtx = await setupContext(browser, { viewport: vp, locale: 'zh-CN' });
+      const dialPage = await dialCtx.newPage();
+      dialPage.on('pageerror', (err) => errors.push(`dial-layout pageerror: ${err.message}`));
+      await dialPage.route(/^https:\/\/suggestqueries\.google\.com\//, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify(['dial', ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8']]),
+        });
+      });
+      await dialPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await dialPage.evaluate(() => {
+        window.__willowPreferences.write('clockStyle', 'mono');
+        window.__willowPreferences.write('clockSubtitleMode', 'none');
+      });
+      await dialPage.waitForTimeout(40);
+      const monoInputTop = await dialPage.evaluate(() => document.getElementById('search-input').getBoundingClientRect().top);
+
+      for (const dialStyle of ['analog', 'swiss']) {
+        await dialPage.evaluate((s) => {
+          window.__willowPreferences.write('clockStyle', s);
+          window.__willowPreferences.write('clockSubtitleMode', 'none');
+          window.__willowPreferences.write('showSeconds', true);
+        }, dialStyle);
+        await dialPage.click('#search-input');
+        await dialPage.fill('#search-input', '');
+        await dialPage.fill('#search-input', 'dial');
+        await dialPage.waitForFunction(() => document.querySelectorAll('#suggestions-dropdown .suggest-item').length === 8);
+        await dialPage.waitForTimeout(60);
+        const m = await dialPage.evaluate(() => {
+          const clk = document.getElementById('clock-section').getBoundingClientRect();
+          const inp = document.getElementById('search-input').getBoundingClientRect();
+          const dd = document.getElementById('suggestions-dropdown');
+          const ddr = dd.getBoundingClientRect();
+          return {
+            clkTop: clk.top,
+            inpTop: inp.top,
+            ddHeight: ddr.height,
+            ddScrollHeight: dd.scrollHeight,
+            ddBottom: ddr.bottom,
+            viewportHeight: window.innerHeight,
+          };
+        });
+        assert(m.clkTop >= 80, `${vp.width}x${vp.height} ${dialStyle}: clock must preserve >= 80px top margin, got ${m.clkTop}`);
+        assert(
+          Math.abs(m.inpTop - monoInputTop) <= 4,
+          `${vp.width}x${vp.height} ${dialStyle}: search input top (${m.inpTop}) must stay aligned with mono (${monoInputTop})`,
+        );
+        assert(
+          m.ddBottom <= m.viewportHeight,
+          `${vp.width}x${vp.height} ${dialStyle}: suggestions dropdown must stay within viewport (${JSON.stringify(m)})`,
+        );
+        if (vp.height >= 940) {
+          assert(
+            m.ddScrollHeight <= m.ddHeight + 1,
+            `${vp.width}x${vp.height} ${dialStyle}: all 8 suggestions must fit without scrolling (${JSON.stringify(m)})`,
+          );
+        }
+      }
+      await dialCtx.close();
     }
 
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
