@@ -61,12 +61,14 @@ export function getPaletteLabelKey(paletteId) {
   return presets.find((preset) => preset.id === paletteId)?.labelKey || '';
 }
 
-export function initThemePicker({ settings, saveSetting, onAppearanceChange, t }) {
+export function initThemePicker({ settings, saveSetting, onAppearanceChange, onOpenWallpapers, t }) {
   const modeToggle = document.getElementById('mode-toggle');
   const colorSection = document.getElementById('color-section');
   const colorPresets = document.getElementById('color-presets');
   const wallpaperSection = document.getElementById('wallpaper-section');
+  const wallpaperModeHintRow = document.getElementById('wallpaper-mode-hint-row');
   const wallpaperModeHint = document.getElementById('wallpaper-mode-hint');
+  const goToWallpaperBtn = document.getElementById('go-to-wallpaper-btn');
   const themeSection = document.getElementById('theme-section');
   const themeOptions = document.getElementById('theme-options');
   const searchGlassOptions = document.getElementById('search-glass-options');
@@ -99,15 +101,13 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, t }
 
   function syncThemePickerUI() {
     const scheme = effectiveThemeIsDark() ? 'dark' : 'light';
-    const hasBingData = settings.wallpaperSource === 'bing'
-      && settings.bingEnabled
-      && Array.isArray(settings.onlineWallpapers)
-      && settings.onlineWallpapers.some((item) => item.hasData);
-    const hasWallpapers = settings.wallpapers.length > 0 || hasBingData;
+    const hasBingSource = settings.wallpaperSource === 'bing' && settings.bingEnabled;
+    const hasWallpapers = settings.wallpapers.length > 0 || hasBingSource;
     const wallpaperModeOption = modeToggle?.querySelector('[data-mode="wallpaper"]');
     const showEmptyHint = settings.bgMode === 'wallpaper' && !hasWallpapers;
 
-    if (wallpaperModeHint) wallpaperModeHint.hidden = !showEmptyHint;
+    if (wallpaperModeHintRow) wallpaperModeHintRow.hidden = !showEmptyHint;
+    else if (wallpaperModeHint) wallpaperModeHint.hidden = !showEmptyHint;
     if (wallpaperModeOption) {
       wallpaperModeOption.disabled = false;
       wallpaperModeOption.removeAttribute('aria-disabled');
@@ -137,6 +137,12 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, t }
     if (searchGlassOptions) {
       syncRadioOptions(searchGlassOptions, '.theme-option', 'searchGlass', settings.searchGlassStyle);
     }
+  }
+
+  if (goToWallpaperBtn) {
+    goToWallpaperBtn.addEventListener('click', () => {
+      onOpenWallpapers?.();
+    });
   }
 
   if (colorPresets) {

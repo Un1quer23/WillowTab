@@ -93,12 +93,12 @@
 
   function getStartupAppearanceKey({
     id,
-    overlayStrength = 25,
+    overlayStrength = 5,
     readability = true,
-    surfaceMode = 'light',
+    surfaceMode = 'unified-v1',
   } = {}) {
     if (!id) return '';
-    return `${id}|${Number(overlayStrength) || 0}|${readability ? 1 : 0}|${surfaceMode || 'light'}`;
+    return `${id}|${Number(overlayStrength) || 0}|${readability ? 1 : 0}|${surfaceMode || 'unified-v1'}`;
   }
 
   function getStartupAppearance(key) {
@@ -349,7 +349,7 @@
     state.bingAutoDaily = state.bingAutoDaily !== false;
     state.activeBingDateKey = typeof state.activeBingDateKey === 'string' ? state.activeBingDateKey : '';
     state.bingLastSyncDate = typeof state.bingLastSyncDate === 'string' ? state.bingLastSyncDate : '';
-    state.showWallpaperAttribution = state.showWallpaperAttribution !== false;
+    state.showWallpaperAttribution = state.showWallpaperAttribution === true;
     state.onlineWallpapers = Array.isArray(state.onlineWallpapers)
       ? state.onlineWallpapers.map(onlineMetadata).sort((a, b) => b.dateKey.localeCompare(a.dateKey))
       : [];
@@ -461,20 +461,27 @@
       const images = tx.objectStore(WALLPAPERS);
       const wallpapers = [];
       const seen = new Set();
+      const isChromeStore = Boolean(window.__willowPreferences?.isChromeStore);
+      const savedBingPref = window.__willowPreferences?.readEntry?.('bingEnabled')?.value;
+      const hasLegacyLocal = Boolean(legacy.wallpaper) || (Array.isArray(legacy.wallpapers) && legacy.wallpapers.length > 0);
+      const defaultBingOn = !isChromeStore
+        && savedBingPref !== false
+        && !hasLegacyLocal
+        && legacy.bgMode !== 'color';
       const next = {
         revision: 1,
         wallpapers,
-        bgMode: legacy.bgMode === 'wallpaper' ? 'wallpaper' : 'color',
+        bgMode: defaultBingOn ? 'wallpaper' : (legacy.bgMode === 'wallpaper' ? 'wallpaper' : 'color'),
         activeWallpaperId: legacy.activeWallpaperId || '',
         wallpaperRotation: legacy.wallpaperRotation || 'off',
         wallpaperRotationMode: legacy.wallpaperRotationMode === 'random' ? 'random' : 'sequence',
         lastWallpaperRotationAt: Number(legacy.lastWallpaperRotationAt) || 0,
-        wallpaperSource: 'local',
-        bingEnabled: false,
+        wallpaperSource: defaultBingOn ? 'bing' : 'local',
+        bingEnabled: defaultBingOn,
         bingAutoDaily: true,
         activeBingDateKey: '',
         bingLastSyncDate: '',
-        showWallpaperAttribution: true,
+        showWallpaperAttribution: false,
         onlineWallpapers: [],
       };
       const entries = Array.isArray(legacy.wallpapers) ? legacy.wallpapers : [];

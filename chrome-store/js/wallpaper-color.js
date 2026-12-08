@@ -1,6 +1,6 @@
 (() => {
   const ANALYSIS_CACHE_LIMIT = 32;
-  const SOLVER_VERSION = 'paired-4.5-polarity-locked-minimal-v12';
+  const SOLVER_VERSION = 'paired-4.5-unified-white-first-v13';
   const CONTROL_DARK_ENDPOINT = '#132336';
   const CONTROL_LIGHT_ENDPOINT = '#f4f8fc';
   const analysisCache = new Map();
@@ -655,21 +655,23 @@
     };
   }
 
-  function solveControlPair(engineAnalysis, submitAnalysis, desiredColor, target = 4.5) {
+  function solveControlPair(engineAnalysis, submitAnalysis, desiredColor, target = 4.5, lockedPolarity = null) {
     if (!engineAnalysis?.normal || !engineAnalysis?.hover
       || !submitAnalysis?.normal || !submitAnalysis?.hover) return null;
+    const enforcedPolarity = lockedPolarity === 'light' || lockedPolarity === 'dark' ? lockedPolarity : null;
     const normal = solvePairedState(
       engineAnalysis.normal,
       submitAnalysis.normal,
       desiredColor,
       target,
+      enforcedPolarity,
     );
     const hover = solvePairedState(
       engineAnalysis.hover,
       submitAnalysis.hover,
       desiredColor,
       target,
-      normal.diagnostics.selectedPolarity,
+      enforcedPolarity || normal.diagnostics.selectedPolarity,
     );
     return {
       engine: { normal: normal.engine, hover: hover.engine },
@@ -683,35 +685,48 @@
     };
   }
 
-  function solveControlStyle(analysis, desiredColor, target = 4.5) {
+  function solveControlStyle(analysis, desiredColor, target = 4.5, lockedPolarity = null) {
     if (!analysis?.normal || !analysis?.hover) return null;
+    const enforcedPolarity = lockedPolarity === 'light' || lockedPolarity === 'dark' ? lockedPolarity : null;
     return {
-      normal: solveState(analysis.normal, desiredColor, target),
-      hover: solveState(analysis.hover, desiredColor, target),
+      normal: solveState(analysis.normal, desiredColor, target, enforcedPolarity),
+      hover: solveState(analysis.hover, desiredColor, target, enforcedPolarity),
     };
   }
 
-  function solveTextStyle(analysis, desiredColor, target = 6.0) {
+  function solveTextStyle(analysis, desiredColor, target = 6.0, lockedPolarity = null) {
     if (!analysis?.surfaces?.length) return null;
     const color = colorApi();
     const darkEndpoint = color.parseHex(CONTROL_DARK_ENDPOINT);
     const lightEndpoint = color.parseHex(CONTROL_LIGHT_ENDPOINT);
-    const darkRatio = minimumContrast(darkEndpoint, analysis.surfaces);
-    const lightRatio = minimumContrast(lightEndpoint, analysis.surfaces);
+    const enforcedPolarity = lockedPolarity === 'light' || lockedPolarity === 'dark' ? lockedPolarity : null;
     let endpoint;
-    if (
-      Number.isFinite(analysis.medianLuminance)
-      && darkRatio < target
-      && lightRatio < target
-    ) {
-      endpoint = analysis.medianLuminance < 0.42 ? lightEndpoint : darkEndpoint;
+    if (enforcedPolarity === 'light') {
+      endpoint = lightEndpoint;
+    } else if (enforcedPolarity === 'dark') {
+      endpoint = darkEndpoint;
     } else {
-      endpoint = darkRatio >= lightRatio ? darkEndpoint : lightEndpoint;
+      const darkRatio = minimumContrast(darkEndpoint, analysis.surfaces);
+      const lightRatio = minimumContrast(lightEndpoint, analysis.surfaces);
+      if (
+        Number.isFinite(analysis.medianLuminance)
+        && darkRatio < target
+        && lightRatio < target
+      ) {
+        endpoint = analysis.medianLuminance < 0.42 ? lightEndpoint : darkEndpoint;
+      } else {
+        endpoint = darkRatio >= lightRatio ? darkEndpoint : lightEndpoint;
+      }
     }
     const readable = color.readableColor(analysis.surfaces, desiredColor, endpoint, target);
-    const resolved = readable.ratio >= target
+    const endpointHex = color.toHex(endpoint);
+    const endpointRatio = minimumContrast(endpoint, analysis.surfaces);
+    let resolved = readable.ratio >= target
       ? { color: readable.hex, ratio: readable.ratio }
-      : { color: color.toHex(endpoint), ratio: minimumContrast(endpoint, analysis.surfaces) };
+      : { color: endpointHex, ratio: endpointRatio };
+    if (enforcedPolarity && controlPolarity(resolved.color) !== enforcedPolarity) {
+      resolved = { color: endpointHex, ratio: endpointRatio };
+    }
     return {
       color: resolved.color,
       scrim: 'rgba(0, 0, 0, 0.0000)',

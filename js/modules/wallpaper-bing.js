@@ -68,9 +68,9 @@ export function initWallpaperBing({
   function savedBingEnabled() {
     try {
       const { value, version } = preferences.readEntry('bingEnabled');
-      return { enabled: value === true, version };
+      return { enabled: value === undefined ? !isChromeStore : value === true, version };
     } catch (_) {
-      return { enabled: false, version: null };
+      return { enabled: !isChromeStore, version: null };
     }
   }
 
@@ -502,7 +502,7 @@ export function initWallpaperBing({
     if (bingEnabledOptions) bingEnabledOptions.hidden = !enabled;
     if (bingEnabledControls) bingEnabledControls.hidden = !enabled;
     if (bingAutoDailyToggle) bingAutoDailyToggle.checked = settings.bingAutoDaily !== false;
-    if (bingAttributionToggle) bingAttributionToggle.checked = settings.showWallpaperAttribution !== false;
+    if (bingAttributionToggle) bingAttributionToggle.checked = settings.showWallpaperAttribution === true;
     if (bingStatusText) {
       const items = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
       const count = items.length;

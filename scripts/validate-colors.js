@@ -407,35 +407,47 @@ function compositeOver(fg, bg) {
   };
 }
 
-const lightWallpaperFlipBlock = extractBlock(
+const crystalWallpaperFlipBlock = extractBlock(
   /html\[data-startup-background="wallpaper"\]\s+body,\s*body\.has-wallpaper\s*\{([\s\S]*?)\r?\n\s*\}/,
-  'Light wallpaper flip tokens',
+  'Crystal wallpaper flip tokens',
+);
+const frostWallpaperFlipBlock = extractBlock(
+  /html\[data-startup-background="wallpaper"\]\[data-startup-wallpaper-time-tone="dark"\]:not\(\[data-startup-wallpaper-surface="dark"\]\)\s+body,\s*body\.has-wallpaper\[data-wallpaper-time-tone="dark"\]:not\(\[data-wallpaper-surface="dark"\]\)\s*\{([\s\S]*?)\r?\n\s*\}/,
+  'Light frost wallpaper flip tokens',
 );
 const darkWallpaperFlipBlock = extractBlock(
-  /body\.has-wallpaper\[data-wallpaper-surface="dark"\]\s*\{([\s\S]*?)\r?\n\s*\}/,
+  /html\[data-startup-background="wallpaper"\]\[data-startup-wallpaper-surface="dark"\]\s+body,\s*body\.has-wallpaper\[data-wallpaper-surface="dark"\]\s*\{([\s\S]*?)\r?\n\s*\}/,
   'Dark wallpaper flip tokens',
 );
-const startupDarkFlipBlock = extractBlock(
-  /html\[data-startup-wallpaper-surface="dark"\]\s*\{([\s\S]*?)\r?\n\s*\}/,
-  'Startup dark wallpaper flip tokens',
-);
 
-const lightFlipTokens = parseTokens(lightWallpaperFlipBlock);
+const crystalFlipTokens = parseTokens(crystalWallpaperFlipBlock);
+const frostFlipTokens = parseTokens(frostWallpaperFlipBlock);
 const darkFlipTokens = parseTokens(darkWallpaperFlipBlock);
-const startupDarkFlipTokens = parseTokens(startupDarkFlipBlock);
-assert.strictEqual(startupDarkFlipTokens['clock-flip-bg'], darkFlipTokens['clock-flip-bg']);
-assert.strictEqual(startupDarkFlipTokens['clock-flip-text'], darkFlipTokens['clock-flip-text']);
 
-const lightFlipWorstRatio = color.contrast(
-  color.parseHex(lightFlipTokens['clock-flip-text']),
-  compositeOver(parseRgbaColor(lightFlipTokens['clock-flip-bg']), { r: 0, g: 0, b: 0 }),
+const crystalFlipBg = parseRgbaColor(crystalFlipTokens['clock-flip-bg']);
+const frostFlipBg = parseRgbaColor(frostFlipTokens['clock-flip-bg']);
+const darkFlipBg = parseRgbaColor(darkFlipTokens['clock-flip-bg']);
+
+assert(crystalFlipBg.a > 0 && crystalFlipBg.a <= 0.25, `Crystal wallpaper flip card must stay translucent (alpha <= 0.25), got ${crystalFlipBg.a}`);
+assert(frostFlipBg.a > 0 && frostFlipBg.a <= 0.45, `Light frost wallpaper flip card must stay translucent (alpha <= 0.45), got ${frostFlipBg.a}`);
+assert(darkFlipBg.a > 0 && darkFlipBg.a <= 0.5, `Dark smoked wallpaper flip card must stay translucent (alpha <= 0.50), got ${darkFlipBg.a}`);
+
+// Contrast checks against each glass tone's active wallpaper luminance regime (accounting for backdrop brightness filter)
+const crystalFlipRatio = color.contrast(
+  color.parseHex(crystalFlipTokens['clock-flip-text']),
+  compositeOver(crystalFlipBg, { r: 108, g: 112, b: 118 }),
 );
-const darkFlipWorstRatio = color.contrast(
+const frostFlipRatio = color.contrast(
+  color.parseHex(frostFlipTokens['clock-flip-text']),
+  compositeOver(frostFlipBg, { r: 204, g: 210, b: 218 }),
+);
+const darkFlipRatio = color.contrast(
   color.parseHex(darkFlipTokens['clock-flip-text']),
-  compositeOver(parseRgbaColor(darkFlipTokens['clock-flip-bg']), { r: 255, g: 255, b: 255 }),
+  compositeOver(darkFlipBg, { r: 180, g: 180, b: 180 }),
 );
-assert(lightFlipWorstRatio >= 4.5, `Light wallpaper flip card worst-case contrast ${lightFlipWorstRatio.toFixed(2)} < 4.5`);
-assert(darkFlipWorstRatio >= 4.5, `Dark wallpaper flip card worst-case contrast ${darkFlipWorstRatio.toFixed(2)} < 4.5`);
+assert(crystalFlipRatio >= 4.5, `Crystal wallpaper flip card contrast ${crystalFlipRatio.toFixed(2)} < 4.5`);
+assert(frostFlipRatio >= 4.5, `Light frost wallpaper flip card contrast ${frostFlipRatio.toFixed(2)} < 4.5`);
+assert(darkFlipRatio >= 4.5, `Dark wallpaper flip card contrast ${darkFlipRatio.toFixed(2)} < 4.5`);
 
 // Validate wallpaper-tinted frosted suggestions palette across chromatic & achromatic wallpapers.
 const suggestSeedSamples = ['#a86c2c', '#2b7a4b', '#1f6fb8', '#c94f6d', '#ffffff', '#000000', '#808080'];

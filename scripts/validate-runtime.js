@@ -60,7 +60,7 @@ function assertRuntimeWiring() {
     assert.doesNotMatch(html.match(/<head>[\s\S]*?<\/head>/)[0], /js\/color\.js/, `${label} <head> must not block on color.js`);
     assert.match(html, /<script src="js\/i18n\.js"><\/script>\s*<script src="js\/color\.js"><\/script>\s*<script src="js\/wallpaper-policy\.js"><\/script>\s*<script src="js\/wallpaper-color\.js"><\/script>\s*<script type="module" src="js\/main\.js"><\/script>/);
     assert.match(html, /id="search-submit"[^>]*data-i18n-aria="search\.submit"[^>]*data-i18n-title="search\.submit"/);
-    assert.match(html, /id="clock-section"[^>]*data-clock-style="mono"/);
+    assert.match(html, /id="clock-section"[^>]*data-clock-style="sans"/);
     assert.match(html, /id="clock-stage"/);
     assert.match(html, /id="settings-panel"/);
     assert.match(html, /id="settings-nav"[^>]*role="tablist"/);
@@ -79,11 +79,25 @@ function assertRuntimeWiring() {
       assert.match(html, new RegExp(`data-search-glass="${style}"`), `${label} missing search glass style ${style}`);
     }
     assert.match(html, /id="clock-seconds-toggle"/);
-    assert.match(html, /id="clock-subtitle-mode-options"/);
-    assert.match(html, /id="search-motto-mode-options"/);
+    assert.doesNotMatch(html, /id="clock-subtitle-mode-options"/, `${label} #clock-subtitle-mode-options must be removed`);
+    assert.doesNotMatch(html, /id="greeting"/, `${label} #greeting subtitle must be removed`);
+    assert.doesNotMatch(html, /id="wallpaper-readability-toggle"/, `${label} #wallpaper-readability-toggle must be removed (always active)`);
+    assert.doesNotMatch(html, /id="wallpaper-surface-mode-options"/, `${label} #wallpaper-surface-mode-options must be removed (unified auto polarity)`);
+    assert.match(html, /id="go-to-wallpaper-btn"/, `${label} missing #go-to-wallpaper-btn shortcut`);
+    assert.match(html, /id="shadow-slider"[^>]*value="20"/, `${label} #shadow-slider default must be 20`);
+    assert.match(html, /id="overlay-slider"[^>]*value="5"/, `${label} #overlay-slider default must be 5`);
+    assert.match(html, /id="settings-pane-general"[\s\S]*?id="search-motto-mode-options"/, `${label} #search-motto-mode-options must live inside General pane`);
+    assert.doesNotMatch(
+      html.match(/id="settings-pane-clock"[\s\S]*?<section id="settings-pane-general"/)?.[0] || '',
+      /id="search-motto-mode-options"/,
+      `${label} Clock pane must not retain #search-motto-mode-options`,
+    );
     assert.match(html, /id="onboarding-replay-btn"/);
     assert.match(html, /id="onboarding-backdrop"/);
     assert.match(html, /id="onboarding-card"/);
+    assert.doesNotMatch(html, /id="onboarding-skip"/, `${label} #onboarding-skip must be removed`);
+    assert.doesNotMatch(html, /id="onboarding-open-settings"/, `${label} #onboarding-open-settings shortcut must be removed`);
+    assert.doesNotMatch(html, /id="onboarding-next"[^>]*data-i18n=/, `${label} #onboarding-next must not use data-i18n overwrite`);
     for (const style of ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip', 'swiss', 'dotmatrix', 'editorial']) {
       assert.match(html, new RegExp(`data-clock-style="${style}"`), `${label} missing clock style ${style}`);
     }
@@ -97,9 +111,10 @@ function assertRuntimeWiring() {
     assert.doesNotMatch(html, /id="wallpaper-open-btn"|id="clock-open-btn"/, `${label} legacy secondary view buttons must be removed`);
     assert.doesNotMatch(html, /id="greeting-toggle"/, `${label} legacy #greeting-toggle must be removed`);
     assert.doesNotMatch(html, /id="search-motto"[^>]*data-i18n=/, `${label} #search-motto must not use data-i18n overwrite`);
-    assert.match(html, /id="wallpaper-bing-tab"/);
-    assert.match(html, /id="wallpaper-bing-panel"/);
+    assert.match(html, /id="wallpaper-bing-tab"[^>]*class="wallpaper-tab active"/, `${label} Bing Daily must be the default active wallpaper sub-tab`);
+    assert.match(html, /id="wallpaper-bing-panel"(?![^>]*\bhidden\b)/, `${label} #wallpaper-bing-panel must be visible by default`);
     assert.match(html, /id="bing-enable-toggle"/);
+    assert.doesNotMatch(html, /id="bing-attribution-toggle"[^>]*\bchecked\b/, `${label} #bing-attribution-toggle must default to unchecked`);
     assert.doesNotMatch(html, /id="bing-enable-btn"/, `${label} duplicate #bing-enable-btn must be removed`);
     assert.match(html, /id="wallpaper-attribution"/);
     assert.match(html, /id="wallpaper-attribution-link"[^>]*rel="noopener noreferrer"/);
@@ -157,7 +172,7 @@ function assertRuntimeWiring() {
     const settingsPanel = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'settings-panel.js'), 'utf8');
     assert.match(settingsPanel, /wallpaperAssets\.initialize\(/);
     assert.match(settingsPanel, /preferences\.write\(field, value\)/);
-    assert.match(settingsPanel, /savedPreferences\.showGreeting === false/);
+    assert.doesNotMatch(settingsPanel, /clockSubtitleMode|showGreeting/, `${label} settings-panel must not retain removed clock subtitle state`);
     assert.match(settingsPanel, /setSettingsCategory/);
     assert.match(settingsPanel, /onboarding-replay-btn/);
     assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML|clock-open-btn|radiusOptions|applyRadius/);
@@ -408,14 +423,11 @@ function assertMinuteClock() {
   stageEl.append(timeEl);
   const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
   sectionEl.append(stageEl);
-  const greetingEl = createMockElement('p', { id: 'greeting', className: 'greeting' });
-  greetingEl.hidden = true;
 
   const elements = {
     'clock-section': sectionEl,
     'clock-stage': stageEl,
     time: timeEl,
-    greeting: greetingEl,
   };
   const i18n = { lang: 'zh-CN', t(key) { return key; } };
   const sandbox = {
@@ -452,11 +464,9 @@ function assertMinuteClock() {
     { filename: 'js/modules/clock.js' },
   );
 
-  // Minute alignment, default-hidden subtitle, greeting & visibility/BFCache lifecycle
+  // Minute alignment & visibility/BFCache lifecycle
   assert.strictEqual(scheduled.length, 1);
   assert(scheduled[0].delay > 0 && scheduled[0].delay <= 60025);
-  assert.strictEqual(greetingEl.hidden, true);
-  assert.strictEqual(greetingEl.textContent, '');
   assert.strictEqual(timeEl.textContent, '08:59');
   assert.strictEqual(timeEl.dateTime, '08:59');
   assert.strictEqual(typeof listeners['document:visibilitychange'], 'function');
@@ -472,24 +482,10 @@ function assertMinuteClock() {
   assert.strictEqual(scheduled.length, 2);
   assert.match(timeEl.textContent, /^\d{2}:\d{2}$/);
 
-  // Legacy showGreeting=true restores greeting and showGreeting=false hides subtitle without clockSubtitleMode
-  prefs.showGreeting = true;
-  listeners.preferences('showGreeting');
-  assert.strictEqual(greetingEl.hidden, false);
-  assert.strictEqual(greetingEl.textContent, 'greeting.早上好');
-
-  prefs.showGreeting = false;
-  listeners.preferences('showGreeting');
-  assert.strictEqual(greetingEl.hidden, true);
   now += 60000;
   scheduled.at(-1).callback();
   assert.strictEqual(timeEl.textContent, '09:00');
-  assert.strictEqual(greetingEl.hidden, true);
-
-  prefs.showGreeting = true;
-  listeners.preferences('showGreeting');
-  assert.strictEqual(greetingEl.hidden, false);
-  assert.strictEqual(greetingEl.textContent, 'greeting.上午好');
+  assert.strictEqual(timeEl.dateTime, '09:00');
 
   const clearsBeforePageHide = cleared.length;
   listeners['window:pagehide']();
@@ -532,36 +528,6 @@ function assertMinuteClock() {
   prefs.showSeconds = false;
   listeners.preferences('showSeconds');
   assert(scheduled.at(-1).delay > 1015 && scheduled.at(-1).delay <= 60025, 'showSeconds=false must restore minute alignment');
-
-  // resolveClockSubtitleMode & all 4 subtitle modes (zh-CN + en)
-  assert.strictEqual(sandbox.resolveClockSubtitleMode({}), 'none');
-  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: true }), 'greeting');
-  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: false }), 'none');
-  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: false, clockSubtitleMode: 'date' }), 'date');
-  assert.strictEqual(sandbox.resolveClockSubtitleMode({ showGreeting: true, clockSubtitleMode: 'none' }), 'none');
-
-  prefs.clockSubtitleMode = 'none';
-  listeners.preferences('clockSubtitleMode');
-  assert.strictEqual(greetingEl.hidden, true);
-
-  prefs.clockSubtitleMode = 'date';
-  listeners.preferences('clockSubtitleMode');
-  assert.strictEqual(greetingEl.hidden, false);
-  assert.strictEqual(greetingEl.textContent, '1月1日 星期四');
-
-  i18n.lang = 'en';
-  clockApi.refreshAndSchedule();
-  assert.strictEqual(greetingEl.textContent, 'Thursday, January 1');
-
-  prefs.clockSubtitleMode = 'custom';
-  prefs.clockSubtitleText = '  Deep Focus  ';
-  listeners.preferences('clockSubtitleMode');
-  assert.strictEqual(greetingEl.hidden, false);
-  assert.strictEqual(greetingEl.textContent, 'Deep Focus');
-
-  prefs.clockSubtitleText = '   ';
-  listeners.preferences('clockSubtitleText');
-  assert.strictEqual(greetingEl.hidden, true);
 
   // All 9 render styles preserve #time and render expected structure
   prefs.clockFormat = '12h';
@@ -610,34 +576,9 @@ function assertMinuteClock() {
   assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 6);
 }
 
-function assertRichGreetings() {
+function assertI18nInterpolation() {
   const i18nSource = fs.readFileSync(path.join(root, 'js', 'i18n.js'), 'utf8');
-  const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
-    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
-  const clockSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock.js'), 'utf8')
-    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
-    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
-
   const storage = new Map();
-  let now = new Date(2026, 10, 18, 3, 15, 0).getTime(); // Wednesday 03:15 (dawn)
-  const prefs = { clockSubtitleMode: 'greeting' };
-  const listeners = {};
-  const scheduled = [];
-
-  const timeEl = createMockElement('time', { id: 'time', className: 'time-display' });
-  const stageEl = createMockElement('div', { id: 'clock-stage', className: 'clock-stage' });
-  stageEl.append(timeEl);
-  const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
-  sectionEl.append(stageEl);
-  const greetingEl = createMockElement('p', { id: 'greeting', className: 'greeting' });
-  greetingEl.hidden = true;
-
-  const elements = {
-    'clock-section': sectionEl,
-    'clock-stage': stageEl,
-    time: timeEl,
-    greeting: greetingEl,
-  };
   const sandbox = {
     Math,
     Intl,
@@ -646,33 +587,12 @@ function assertRichGreetings() {
       getItem(k) { return storage.has(k) ? storage.get(k) : null; },
       setItem(k, v) { storage.set(k, String(v)); },
     },
-    Date: class extends Date {
-      constructor(...args) { super(...(args.length ? args : [now])); }
-      static now() { return now; }
-    },
     document: {
       readyState: 'complete',
-      hidden: false,
       documentElement: { dataset: {}, lang: 'zh-CN', getAttribute() { return null; } },
-      getElementById(id) { return elements[id] || null; },
       querySelectorAll() { return []; },
-      createElement(tag) { return createMockElement(tag); },
-      createElementNS(_ns, tag) { return createMockElement(tag); },
-      addEventListener(type, listener) { listeners[`document:${type}`] = listener; },
     },
-    window: {
-      matchMedia() { return { matches: false }; },
-      __willowPreferences: {
-        readEntry(key) { return { value: prefs[key] }; },
-        subscribe(listener) { listeners.preferences = listener; },
-      },
-      addEventListener(type, listener) { listeners[`window:${type}`] = listener; },
-    },
-    setTimeout(callback, delay) {
-      scheduled.push({ callback, delay });
-      return scheduled.length;
-    },
-    clearTimeout() {},
+    window: {},
   };
   sandbox.window.window = sandbox.window;
   sandbox.window.localStorage = sandbox.localStorage;
@@ -680,39 +600,10 @@ function assertRichGreetings() {
   sandbox.window.navigator = sandbox.navigator;
 
   vm.runInNewContext(i18nSource, sandbox, { filename: 'js/i18n.js' });
-  vm.runInNewContext(
-    `${renderersSource}\n${clockSource}\nconst __clockApi = initClock(); __clockApi;`,
-    sandbox,
-    { filename: 'js/modules/clock.js' },
-  );
-
   const i18n = sandbox.window.__i18n;
   assert.strictEqual(i18n.t('bing.cachingCount', { count: 8, cached: 3 }), '近 8 天壁纸 · 已缓存 3/8');
-  assert.strictEqual(i18n.list('greetings.dawn').includes(greetingEl.textContent), true, 'Dawn slot must render rich greeting');
-  assert.strictEqual(greetingEl.dataset.interactive, 'true');
-  assert.strictEqual(greetingEl.attributes.title, '点击换一句问候语');
-
-  const initialGreeting = greetingEl.textContent;
-  now += 60000;
-  scheduled.at(-1).callback();
-  assert.strictEqual(greetingEl.textContent, initialGreeting, 'Minute tick within same slot must not randomly swap greeting');
-
-  assert.strictEqual(typeof greetingEl.listeners.click?.[0], 'function', 'Greeting element must attach click handler');
-  greetingEl.listeners.click[0]();
-  const rotatedGreeting = greetingEl.textContent;
-  assert.notStrictEqual(rotatedGreeting, initialGreeting, 'Clicking greeting must switch to another message');
-  assert.strictEqual(i18n.list('greetings.dawn').includes(rotatedGreeting), true);
-  assert.strictEqual(storage.get('willowtab-last-greeting'), rotatedGreeting);
-
-  const friSlot = sandbox.getGreetingSlot(new Date(2026, 10, 20, 15, 0, 0));
-  assert.strictEqual(friSlot.bonusKey, 'greetings.fridayBonus');
-  const satSlot = sandbox.getGreetingSlot(new Date(2026, 10, 21, 10, 0, 0));
-  assert.strictEqual(satSlot.bonusKey, 'greetings.weekendBonus');
-
-  prefs.clockSubtitleMode = 'date';
-  listeners.preferences('clockSubtitleMode');
-  assert.strictEqual(greetingEl.dataset.interactive, undefined);
-  assert.strictEqual(greetingEl.attributes.title, undefined);
+  assert.strictEqual(i18n.t('onboarding.nextLocked', { seconds: 5 }), '下一步 (5s)');
+  assert.strictEqual(i18n.list('greetings.dawn').length, 0, 'Removed clock greeting lists must not remain in i18n');
 }
 
 function assertBingProviderSecurity() {
@@ -785,37 +676,37 @@ function assertOnboardingLogic() {
     .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
     .replace(/\bexport\s+(?=(const|function)\b)/g, '');
 
-  function checkFooterStep(userAgent, isChromeStore) {
+  function evalOnboarding(userAgent, isChromeStore) {
     const sandbox = {
       navigator: { userAgent },
       window: { __willowPreferences: { isChromeStore } },
       localStorage: { getItem() { return null; }, setItem() {} },
       document: { getElementById() { return null; } },
     };
-    vm.runInNewContext(source, sandbox, { filename: 'js/modules/onboarding.js' });
-    return sandbox.shouldShowChromeFooterStep();
+    vm.runInNewContext(`${source}\n__lockMs = ONBOARDING_STEP_LOCK_MS;`, sandbox, { filename: 'js/modules/onboarding.js' });
+    return {
+      footerStep: sandbox.shouldShowChromeFooterStep(),
+      stepIds: Array.from(sandbox.buildOnboardingSteps(), (step) => step.id),
+      lockMs: sandbox.__lockMs,
+    };
   }
 
-  assert.strictEqual(
-    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', false),
-    true,
-    'Chrome desktop must include Chrome footer onboarding step',
-  );
-  assert.strictEqual(
-    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 HeadlessChrome/131.0.0.0 Safari/537.36', false),
-    true,
-    'HeadlessChrome must include Chrome footer onboarding step',
-  );
-  assert.strictEqual(
-    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', false),
-    false,
-    'Edge must skip Chrome footer onboarding step',
-  );
-  assert.strictEqual(
-    checkFooterStep('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', true),
-    true,
-    'Chrome Web Store build must include Chrome footer onboarding step',
-  );
+  const chromeRes = evalOnboarding('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', false);
+  assert.strictEqual(chromeRes.footerStep, true, 'Chrome desktop must include Chrome footer onboarding step');
+  assert.deepStrictEqual(chromeRes.stepIds, ['footer', 'engine'], 'Chrome desktop onboarding must have exactly 2 steps');
+  assert.strictEqual(chromeRes.lockMs, 5000, 'Onboarding step lock duration must be 5000ms');
+
+  const headlessRes = evalOnboarding('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 HeadlessChrome/131.0.0.0 Safari/537.36', false);
+  assert.strictEqual(headlessRes.footerStep, true, 'HeadlessChrome must include Chrome footer onboarding step');
+  assert.deepStrictEqual(headlessRes.stepIds, ['footer', 'engine'], 'HeadlessChrome onboarding must have exactly 2 steps');
+
+  const edgeRes = evalOnboarding('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', false);
+  assert.strictEqual(edgeRes.footerStep, false, 'Edge must skip Chrome footer onboarding step');
+  assert.deepStrictEqual(edgeRes.stepIds, ['engine'], 'Edge generic onboarding must be a single step');
+
+  const storeRes = evalOnboarding('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', true);
+  assert.strictEqual(storeRes.footerStep, true, 'Chrome Web Store build must include Chrome footer onboarding step');
+  assert.deepStrictEqual(storeRes.stepIds, ['footer', 'engine'], 'Chrome Web Store onboarding must have exactly 2 steps');
 }
 
 function assertWallpaperHoverPolarityLock() {
@@ -835,6 +726,20 @@ function assertWallpaperHoverPolarityLock() {
     'Hover over brighter sky-blue glass must lock to normal light polarity and never flip to dark',
   );
   assert.strictEqual(pair.engine.hover.color, '#f4f8fc');
+
+  // Unified white-first polarity lock: passing lockedPolarity='light' prevents individual components flipping dark on bright patches
+  const brightSnowPatch = { r: 230, g: 236, b: 242 };
+  const lockedPair = wallpaperColor.solveControlPair(
+    { normal: { surfaces: [brightSnowPatch] }, hover: { surfaces: [brightSnowPatch] } },
+    { normal: { surfaces: [brightSnowPatch] }, hover: { surfaces: [brightSnowPatch] } },
+    '#f4f8fc',
+    4.5,
+    'light',
+  );
+  assert.strictEqual(lockedPair.diagnostics.normal.selectedPolarity, 'light');
+  assert.strictEqual(lockedPair.engine.normal.color, '#f4f8fc');
+  const lockedText = wallpaperColor.solveTextStyle({ surfaces: [brightSnowPatch], medianLuminance: 0.85 }, '#f4f8fc', 4.5, 'light');
+  assert.strictEqual(lockedText.color, '#f4f8fc');
 }
 
 async function assertBingLibraryRotation() {
@@ -1183,7 +1088,7 @@ async function main() {
   assertPrivacyDisclosure();
   assertLegacyPaletteMigration();
   assertMinuteClock();
-  assertRichGreetings();
+  assertI18nInterpolation();
   assertBingProviderSecurity();
   await assertBingLibraryRotation();
   await assertStartupPreviewAndPreload();

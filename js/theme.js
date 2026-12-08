@@ -3,7 +3,9 @@
   const DEFAULT_LIGHT_PALETTE = 'sky-aero';
   const DEFAULT_DARK_PALETTE = 'midnight-aero';
   const CLOCK_STYLES = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip', 'swiss', 'dotmatrix', 'editorial'];
-  const DEFAULT_CLOCK_STYLE = 'mono';
+  const DEFAULT_CLOCK_STYLE = 'sans';
+  const DEFAULT_OVERLAY_STRENGTH = 5;
+  const DEFAULT_SHADOW_STRENGTH = 20;
   const DOT_GLYPHS = {
     0: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
     1: ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
@@ -129,12 +131,7 @@
     const clockStyle = CLOCK_STYLES.includes(rawStyle) ? rawStyle : DEFAULT_CLOCK_STYLE;
     const clockFormat = prefs?.clockFormat === '12h' ? '12h' : '24h';
     const showSeconds = prefs?.showSeconds === true;
-    const rawSubtitleMode = prefs?.clockSubtitleMode;
-    const subtitleMode = ['none', 'greeting', 'date', 'custom'].includes(rawSubtitleMode)
-      ? rawSubtitleMode
-      : (prefs?.showGreeting === true ? 'greeting' : 'none');
-    const subtitleText = String(prefs?.clockSubtitleText ?? '').trim().slice(0, 80);
-    return { clockStyle, clockFormat, showSeconds, subtitleMode, subtitleText };
+    return { clockStyle, clockFormat, showSeconds };
   }
 
   function formatStartupClockParts(date, { clockFormat, showSeconds }) {
@@ -162,7 +159,7 @@
     return node;
   }
 
-  function hydrateStartupClock(sectionEl, stageEl, greetingEl, config) {
+  function hydrateStartupClock(sectionEl, stageEl, config) {
     const timeEl = stageEl.querySelector('#time');
     if (!timeEl) return false;
 
@@ -358,9 +355,9 @@
         svg.appendChild(createSvgNode('line', {
           class: cls,
           x1: 100,
-          y1: 7,
+          y1: 5,
           x2: 100,
-          y2: isQuarter ? 16 : isHour ? 14.5 : 11.5,
+          y2: isQuarter ? 14.5 : isHour ? 12.5 : 9.5,
           transform: `rotate(${i * 6} 100 100)`,
         }));
       }
@@ -370,8 +367,8 @@
         const isQuarter = h % 3 === 0;
         const label = createSvgNode('text', {
           class: isQuarter ? 'clock-swiss-num clock-swiss-num--quarter' : 'clock-swiss-num',
-          x: (100 + 70 * Math.cos(angle)).toFixed(2),
-          y: (100 + 70 * Math.sin(angle)).toFixed(2),
+          x: (100 + 67 * Math.cos(angle)).toFixed(2),
+          y: (100 + 67 * Math.sin(angle)).toFixed(2),
           'text-anchor': 'middle',
           'dominant-baseline': 'central',
         });
@@ -385,17 +382,17 @@
       const hourHand = createSvgNode('line', {
         class: 'clock-swiss-hand clock-swiss-hand--hour',
         x1: 100,
-        y1: 116,
+        y1: 114,
         x2: 100,
-        y2: 54,
+        y2: 58,
         transform: `rotate(${hourDeg} 100 100)`,
       });
       const minuteHand = createSvgNode('line', {
         class: 'clock-swiss-hand clock-swiss-hand--minute',
         x1: 100,
-        y1: 120,
+        y1: 118,
         x2: 100,
-        y2: 39,
+        y2: 44,
         transform: `rotate(${minuteDeg} 100 100)`,
       });
       svg.append(hourHand, minuteHand);
@@ -407,8 +404,8 @@
           transform: `rotate(${secondDeg} 100 100)`,
         });
         secondHand.append(
-          createSvgNode('line', { class: 'clock-swiss-hand--second', x1: 100, y1: 122, x2: 100, y2: 44 }),
-          createSvgNode('circle', { class: 'clock-swiss-second-tip', cx: 100, cy: 44, r: 4.0 }),
+          createSvgNode('line', { class: 'clock-swiss-hand--second', x1: 100, y1: 120, x2: 100, y2: 48 }),
+          createSvgNode('circle', { class: 'clock-swiss-second-tip', cx: 100, cy: 48, r: 3.6 }),
         );
         svg.appendChild(secondHand);
       }
@@ -460,7 +457,7 @@
               class: on ? 'clock-dot is-on' : 'clock-dot',
               cx: (offsetX + 3.2 + c * 8.4).toFixed(1),
               cy: (4.8 + r * 8.4).toFixed(1),
-              r: '3.15',
+              r: '3.35',
             });
             g.appendChild(dot);
             cells.push(dot);
@@ -476,8 +473,8 @@
 
       const colonGroup = createSvgNode('g', { class: 'clock-dotmatrix-colon' });
       colonGroup.append(
-        createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '21.6', r: '3.15' }),
-        createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '38.4', r: '3.15' }),
+        createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '21.6', r: '3.35' }),
+        createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '38.4', r: '3.35' }),
       );
       svg.appendChild(colonGroup);
 
@@ -569,27 +566,12 @@
       };
     }
 
-    if (config.subtitleMode === 'custom' && config.subtitleText.length > 0) {
-      greetingEl.textContent = config.subtitleText;
-      greetingEl.hidden = false;
-      delete html.dataset.clockSubtitlePending;
-    }
-
     delete html.dataset.clockPending;
     return true;
   }
 
   function scheduleStartupClockHydration(config) {
     html.dataset.clockPending = 'true';
-    if (
-      config.subtitleMode === 'greeting'
-      || config.subtitleMode === 'date'
-      || (config.subtitleMode === 'custom' && config.subtitleText.length > 0)
-    ) {
-      html.dataset.clockSubtitlePending = 'true';
-    } else {
-      delete html.dataset.clockSubtitlePending;
-    }
     if (typeof document.getElementById !== 'function') return;
 
     let hydrated = false;
@@ -597,14 +579,13 @@
       if (hydrated) return true;
       const sectionEl = document.getElementById('clock-section');
       const stageEl = document.getElementById('clock-stage');
-      const greetingEl = document.getElementById('greeting');
-      if (!sectionEl || !stageEl || !greetingEl) return false;
+      if (!sectionEl || !stageEl) return false;
       if (stageEl._clockRenderState) {
         hydrated = true;
         delete html.dataset.clockPending;
         return true;
       }
-      hydrated = hydrateStartupClock(sectionEl, stageEl, greetingEl, config);
+      hydrated = hydrateStartupClock(sectionEl, stageEl, config);
       return hydrated;
     };
 
@@ -645,7 +626,7 @@
   }
 
   function isLightWallpaperSurface(brightness, effective) {
-    return effective >= 0.68 || (brightness >= 0.78 && effective >= 0.62);
+    return effective >= 0.78 || (brightness >= 0.86 && effective >= 0.74);
   }
 
   function prepareStartupBackground() {
@@ -681,17 +662,15 @@
         }
       }
       if (active?.id) window.__wallpaperAssets?.preload?.(active.id);
-      const rawOverlay = Number(settings.overlayStrength ?? 25);
-      const overlayStrength = Number.isFinite(rawOverlay) ? Math.min(100, Math.max(0, rawOverlay)) : 25;
+      const rawOverlay = Number(settings.overlayStrength ?? DEFAULT_OVERLAY_STRENGTH);
+      const overlayStrength = Number.isFinite(rawOverlay) ? Math.min(100, Math.max(0, rawOverlay)) : DEFAULT_OVERLAY_STRENGTH;
       html.style.setProperty('--startup-overlay-strength', overlayStrength / 100);
-      const readability = settings.wallpaperReadability !== false;
-      const surfaceMode = settings.wallpaperSurfaceMode || 'light';
       const appearanceKey = active?.id
         ? window.__wallpaperAssets?.getStartupAppearanceKey?.({
           id: active.id,
           overlayStrength,
-          readability,
-          surfaceMode,
+          readability: true,
+          surfaceMode: 'unified-v1',
         })
         : '';
       const appearance = appearanceKey ? window.__wallpaperAssets?.getStartupAppearance?.(appearanceKey) : null;
@@ -699,27 +678,25 @@
         if (/^#[0-9a-f]{6}$/i.test(appearance.bgColor || '')) {
           html.style.setProperty('--startup-background-color', appearance.bgColor);
         }
-        if (appearance.surface === 'dark') html.dataset.startupWallpaperSurface = 'dark';
-        if (appearance.readable) html.dataset.startupWallpaperReadable = 'true';
-        html.dataset.startupWallpaperTimeTone = appearance.timeTone === 'dark' ? 'dark' : 'light';
-        html.dataset.startupWallpaperSearchTone = appearance.searchTone === 'dark' ? 'dark' : 'light';
-        html.style.setProperty('--wallpaper-greeting-color', appearance.timeTone === 'dark' ? '#253b52' : '#e6f0fa');
+        html.dataset.startupWallpaperReadable = 'true';
+        const unifiedTone = appearance.timeTone === 'dark' ? 'dark' : 'light';
+        html.dataset.startupWallpaperTimeTone = unifiedTone;
+        html.dataset.startupWallpaperSearchTone = unifiedTone;
         for (const [prop, val] of Object.entries(appearance.vars || {})) {
           if (typeof prop === 'string' && (prop.startsWith('--wallpaper-') || prop === '--input-shadow') && typeof val === 'string' && val) {
             html.style.setProperty(prop, val);
           }
         }
-        html.style.setProperty('--startup-wallpaper-text-color', appearance.vars?.['--wallpaper-time-color'] || '#f4f8fc');
+        html.style.setProperty('--startup-wallpaper-text-color', appearance.vars?.['--wallpaper-time-color'] || (unifiedTone === 'dark' ? '#132336' : '#f4f8fc'));
       } else {
         const brightness = active?.brightness;
         const effective = Number.isFinite(brightness) ? brightness * (1 - overlayStrength / 100) : 0;
         const lightSurface = Number.isFinite(brightness) && isLightWallpaperSurface(brightness, effective);
-        const useDarkSurface = surfaceMode === 'dark'
-          || (surfaceMode === 'auto' && readability && !lightSurface);
-        if (useDarkSurface) html.dataset.startupWallpaperSurface = 'dark';
-        if (readability) html.dataset.startupWallpaperReadable = 'true';
-        html.dataset.startupWallpaperTimeTone = lightSurface && !useDarkSurface ? 'dark' : 'light';
-        html.style.setProperty('--startup-wallpaper-text-color', lightSurface && !useDarkSurface ? '#132336' : '#f4f8fc');
+        const unifiedTone = lightSurface ? 'dark' : 'light';
+        html.dataset.startupWallpaperReadable = 'true';
+        html.dataset.startupWallpaperTimeTone = unifiedTone;
+        html.dataset.startupWallpaperSearchTone = unifiedTone;
+        html.style.setProperty('--startup-wallpaper-text-color', lightSurface ? '#132336' : '#f4f8fc');
       }
     }
   }
@@ -749,6 +726,8 @@
     darkPalettes: DARK_PALETTE_IDS,
     clockStyles: CLOCK_STYLES,
     defaultClockStyle: DEFAULT_CLOCK_STYLE,
+    defaultOverlayStrength: DEFAULT_OVERLAY_STRENGTH,
+    defaultShadowStrength: DEFAULT_SHADOW_STRENGTH,
     setClockStyle,
     searchGlassStyles: SEARCH_GLASS_STYLES,
     defaultSearchGlassStyle: DEFAULT_SEARCH_GLASS_STYLE,

@@ -56,25 +56,6 @@ export function formatClockParts(date, { clockFormat = '24h', showSeconds = fals
   };
 }
 
-export function formatClockDate(date, lang = 'zh-CN') {
-  const isEnglish = String(lang || '').toLowerCase().startsWith('en');
-  if (isEnglish) {
-    return new Intl.DateTimeFormat('en', {
-      month: 'long',
-      day: 'numeric',
-      weekday: 'long',
-    }).format(date);
-  }
-  const monthDay = new Intl.DateTimeFormat('zh-CN', {
-    month: 'long',
-    day: 'numeric',
-  }).format(date);
-  const weekday = new Intl.DateTimeFormat('zh-CN', {
-    weekday: 'long',
-  }).format(date);
-  return `${monthDay} ${weekday}`;
-}
-
 function ensureTimeElement(stageEl) {
   let timeEl = stageEl.querySelector('#time');
   if (!timeEl) {
@@ -307,9 +288,9 @@ function createSwissDisplay(stageEl, timeEl, showSeconds) {
     svg.appendChild(createSvgNode('line', {
       class: cls,
       x1: 100,
-      y1: 7,
+      y1: 5,
       x2: 100,
-      y2: isQuarter ? 16 : isHour ? 14.5 : 11.5,
+      y2: isQuarter ? 14.5 : isHour ? 12.5 : 9.5,
       transform: `rotate(${i * 6} 100 100)`,
     }));
   }
@@ -319,8 +300,8 @@ function createSwissDisplay(stageEl, timeEl, showSeconds) {
     const isQuarter = h % 3 === 0;
     const label = createSvgNode('text', {
       class: isQuarter ? 'clock-swiss-num clock-swiss-num--quarter' : 'clock-swiss-num',
-      x: (100 + 70 * Math.cos(angle)).toFixed(2),
-      y: (100 + 70 * Math.sin(angle)).toFixed(2),
+      x: (100 + 67 * Math.cos(angle)).toFixed(2),
+      y: (100 + 67 * Math.sin(angle)).toFixed(2),
       'text-anchor': 'middle',
       'dominant-baseline': 'central',
     });
@@ -331,16 +312,16 @@ function createSwissDisplay(stageEl, timeEl, showSeconds) {
   const hourHand = createSvgNode('line', {
     class: 'clock-swiss-hand clock-swiss-hand--hour',
     x1: 100,
-    y1: 116,
+    y1: 114,
     x2: 100,
-    y2: 54,
+    y2: 58,
   });
   const minuteHand = createSvgNode('line', {
     class: 'clock-swiss-hand clock-swiss-hand--minute',
     x1: 100,
-    y1: 120,
+    y1: 118,
     x2: 100,
-    y2: 39,
+    y2: 44,
   });
   svg.append(hourHand, minuteHand);
 
@@ -353,15 +334,15 @@ function createSwissDisplay(stageEl, timeEl, showSeconds) {
       createSvgNode('line', {
         class: 'clock-swiss-hand--second',
         x1: 100,
-        y1: 122,
+        y1: 120,
         x2: 100,
-        y2: 44,
+        y2: 48,
       }),
       createSvgNode('circle', {
         class: 'clock-swiss-second-tip',
         cx: 100,
-        cy: 44,
-        r: 4.0,
+        cy: 48,
+        r: 3.6,
       }),
     );
     svg.appendChild(secondHand);
@@ -392,7 +373,7 @@ function buildDotDigitGroup(parent, offsetX) {
         class: 'clock-dot',
         cx: (offsetX + 3.2 + c * 8.4).toFixed(1),
         cy: (4.8 + r * 8.4).toFixed(1),
-        r: '3.15',
+        r: '3.35',
       });
       g.appendChild(dot);
       cells.push(dot);
@@ -433,8 +414,8 @@ function createDotMatrixDisplay(stageEl, timeEl, showSeconds) {
 
   const colonGroup = createSvgNode('g', { class: 'clock-dotmatrix-colon' });
   colonGroup.append(
-    createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '21.6', r: '3.15' }),
-    createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '38.4', r: '3.15' }),
+    createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '21.6', r: '3.35' }),
+    createSvgNode('circle', { class: 'clock-dot is-on', cx: '101', cy: '38.4', r: '3.35' }),
   );
   svg.appendChild(colonGroup);
 

@@ -49,16 +49,16 @@ const sharedOverrideBlocks = [
   {
     file: 'newtab.html',
     start: '<head>',
-    end: '          <section class="setting-group setting-card" id="suggestions-group">',
+    end: '            <div class="setting-row" id="suggestions-group">',
   },
   {
     file: 'newtab.html',
-    start: '          <!-- End of suggestions group -->',
+    start: '            <!-- End of suggestions group -->',
     end: '</html>',
   },
   {
     file: 'js/i18n.js',
-    start: "      'greeting.深夜': '夜深了，注意休息',",
+    start: "    'zh-CN': {",
     end: "      'engine.baidu':",
   },
   {
@@ -73,7 +73,7 @@ const sharedOverrideBlocks = [
   },
   {
     file: 'js/i18n.js',
-    start: "      'greeting.深夜': 'Good night',",
+    start: '    en: {',
     end: "      'engine.baidu':",
   },
   {
