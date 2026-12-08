@@ -3,10 +3,10 @@
   const FIELD_PREFIX = 'newtab-setting:';
   const FIELDS = [
     'bgColor', 'lightPalette', 'darkPalette', 'searchGlassStyle',
-    'font', 'overlayStrength', 'shadowStrength', 'tabTitle', 'showGreeting',
-    'clockStyle', 'clockFormat', 'showSeconds', 'clockSubtitleMode', 'clockSubtitleText',
+    'font', 'overlayStrength', 'shadowStrength', 'tabTitle',
+    'clockStyle', 'clockFormat', 'showSeconds',
     'searchMottoMode', 'searchMottoText',
-    'wallpaperReadability', 'wallpaperSurfaceMode', 'enableSuggestions', 'bingEnabled',
+    'enableSuggestions', 'bingEnabled',
   ];
   const listeners = new Set();
   let legacyRaw;

@@ -176,11 +176,17 @@ async function setupContext(browser, options = {}) {
   };
   if (options.userAgent) contextOptions.userAgent = options.userAgent;
   const context = await browser.newContext(contextOptions);
-  if (options.skipOnboarding !== false) {
-    await context.addInitScript(() => {
+  if (options.skipOnboarding !== false || options.allowDefaultBing !== true) {
+    await context.addInitScript(({ skipOnboarding, disableDefaultBing }) => {
       try {
-        localStorage.setItem('willowtab-onboarding-v1', '1');
+        if (skipOnboarding) localStorage.setItem('willowtab-onboarding-v1', '1');
+        if (disableDefaultBing && localStorage.getItem('newtab-setting:bingEnabled') === null) {
+          localStorage.setItem('newtab-setting:bingEnabled', JSON.stringify({ value: false, version: 'test-init' }));
+        }
       } catch (_) {}
+    }, {
+      skipOnboarding: options.skipOnboarding !== false,
+      disableDefaultBing: options.allowDefaultBing !== true,
     });
   }
   await context.route(/^https:\/\//, async (route) => {
@@ -236,7 +242,7 @@ async function main() {
   const errors = [];
 
   try {
-    // 0. Browser-aware Mandatory First-Run Onboarding (Chrome 3 steps vs Edge 2 steps) & Replay
+    // 0. Browser-aware Non-skippable Onboarding (Chrome 2 steps vs Edge 1 step) with 5s read lock & Replay
     const chromeOnboardCtx = await setupContext(browser, {
       colorScheme: 'light',
       locale: 'zh-CN',
@@ -253,39 +259,74 @@ async function main() {
     const step1State = await chromeOnboardPage.evaluate(() => ({
       badge: document.getElementById('onboarding-step-badge').textContent.trim(),
       spotlight: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'),
-      skipHidden: document.getElementById('onboarding-skip').hidden,
+      hasSkipBtn: document.getElementById('onboarding-skip') !== null,
+      hasOpenSettingsBtn: document.getElementById('onboarding-open-settings') !== null,
       prevHidden: document.getElementById('onboarding-prev').hidden,
-      visualHidden: document.getElementById('onboarding-visual').hidden,
-    }));
-    assert(step1State.badge.endsWith('1/3'), `Chrome onboarding step 1 badge mismatch: ${step1State.badge}`);
-    assert.strictEqual(step1State.spotlight, false, 'Intro step 1 must not spotlight engine toggle');
-    assert.strictEqual(step1State.skipHidden, true, 'Mandatory first-run must hide Skip button');
-    assert.strictEqual(step1State.prevHidden, true);
-    assert.strictEqual(step1State.visualHidden, true);
-
-    // Mandatory onboarding must ignore Escape and backdrop clicks
-    await chromeOnboardPage.keyboard.press('Escape');
-    await chromeOnboardPage.mouse.click(20, 20);
-    await chromeOnboardPage.waitForTimeout(120);
-    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), false, 'Mandatory onboarding must stay open after Escape/backdrop click');
-
-    await chromeOnboardPage.click('#onboarding-next');
-    await chromeOnboardPage.waitForTimeout(180);
-    const step2State = await chromeOnboardPage.evaluate(() => ({
-      badge: document.getElementById('onboarding-step-badge').textContent.trim(),
-      spotlight: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'),
+      nextDisabled: document.getElementById('onboarding-next').disabled,
+      nextText: document.getElementById('onboarding-next').textContent.trim(),
       visualHidden: document.getElementById('onboarding-visual').hidden,
       hasFooterMock: !!document.querySelector('#onboarding-visual .onboarding-footer-mock .onboarding-menu-item'),
     }));
-    assert(step2State.badge.endsWith('2/3'), `Chrome onboarding step 2 badge mismatch: ${step2State.badge}`);
-    assert.strictEqual(step2State.spotlight, false);
-    assert.strictEqual(step2State.visualHidden, false);
-    assert.strictEqual(step2State.hasFooterMock, true, 'Chrome step 2 must show footer removal mock diagram');
+    assert(step1State.badge.endsWith('1/2'), `Chrome onboarding step 1 badge mismatch: ${step1State.badge}`);
+    assert.strictEqual(step1State.spotlight, false, 'Chrome footer step 1 must not spotlight engine toggle');
+    assert.strictEqual(step1State.hasSkipBtn, false, 'Skip button must be removed from onboarding');
+    assert.strictEqual(step1State.hasOpenSettingsBtn, false, 'Shortcut Open Settings button must be removed from onboarding');
+    assert.strictEqual(step1State.prevHidden, true);
+    assert.strictEqual(step1State.nextDisabled, true, 'Step 1 Next button must be locked during initial 5s period');
+    assert.match(step1State.nextText, /\(\d+s\)/, `Locked Next button must display countdown, got "${step1State.nextText}"`);
+    assert.strictEqual(step1State.visualHidden, false);
+    assert.strictEqual(step1State.hasFooterMock, true, 'Chrome step 1 must show footer removal mock diagram');
     await maybeScreenshot(chromeOnboardPage, 'aero-onboarding-chrome.png');
 
+    // Non-skippable onboarding must ignore Escape, backdrop clicks, Alt+, and early clicks during 5s lock
+    await chromeOnboardPage.keyboard.press('Escape');
+    await chromeOnboardPage.keyboard.press('Alt+,');
+    await chromeOnboardPage.mouse.click(20, 20);
+    await chromeOnboardPage.waitForTimeout(120);
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), false, 'Onboarding must stay open after Escape/backdrop/Alt+,');
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('settings-panel').hidden), true, 'Alt+, must not open Settings on Chrome footer step');
+
+    // Wait for genuine 5s read lock on step 1 to expire, then advance to step 2
+    await chromeOnboardPage.waitForFunction(() => !document.getElementById('onboarding-next').disabled, { timeout: 7500 });
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-next').textContent.trim()), '下一步');
     await chromeOnboardPage.click('#onboarding-next');
     await chromeOnboardPage.waitForTimeout(180);
-    const step3State = await chromeOnboardPage.evaluate(() => {
+
+    // Step 2 (practice step) must also enforce 5s read lock before allowing engine toggle or Alt+,
+    const step2LockedState = await chromeOnboardPage.evaluate(() => ({
+      badge: document.getElementById('onboarding-step-badge').textContent.trim(),
+      spotlight: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'),
+      spotlightLocked: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight-locked'),
+      ariaDisabled: document.getElementById('engine-toggle').getAttribute('aria-disabled'),
+      hintLocked: document.getElementById('onboarding-action-hint').dataset.locked,
+      hintText: document.getElementById('onboarding-action-hint').textContent.trim(),
+      nextHidden: document.getElementById('onboarding-next').hidden,
+      prevHidden: document.getElementById('onboarding-prev').hidden,
+    }));
+    assert(step2LockedState.badge.endsWith('2/2'), `Chrome onboarding step 2 badge mismatch: ${step2LockedState.badge}`);
+    assert.strictEqual(step2LockedState.spotlight, true);
+    assert.strictEqual(step2LockedState.spotlightLocked, true, 'Practice step must lock #engine-toggle during 5s period');
+    assert.strictEqual(step2LockedState.ariaDisabled, 'true');
+    assert.strictEqual(step2LockedState.hintLocked, 'true');
+    assert.match(step2LockedState.hintText, /\d+/, `Locked practice hint must show countdown, got "${step2LockedState.hintText}"`);
+    assert.strictEqual(step2LockedState.nextHidden, true);
+    assert.strictEqual(step2LockedState.prevHidden, false);
+
+    // Early click on #engine-toggle and Alt+, must be blocked while 5s lock is active
+    await chromeOnboardPage.click('#engine-toggle', { force: true });
+    await chromeOnboardPage.keyboard.press('Alt+,');
+    await chromeOnboardPage.waitForTimeout(150);
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('engine-dropdown').classList.contains('visible')), false, 'Locked #engine-toggle must not open dropdown during 5s period');
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('settings-panel').hidden), true, 'Alt+, must not bypass 5s practice lock');
+
+    // Wait for genuine 5s read lock on step 2 to expire
+    await chromeOnboardPage.waitForFunction(
+      () => !document.getElementById('engine-toggle').classList.contains('onboarding-spotlight-locked'),
+      { timeout: 7500 },
+    );
+    await chromeOnboardPage.waitForTimeout(120);
+
+    const step2UnlockedState = await chromeOnboardPage.evaluate(() => {
       const engineToggle = document.getElementById('engine-toggle');
       const engineVisual = engineToggle.querySelector('.search-control-visual');
       const engineSvg = engineToggle.querySelector('svg');
@@ -312,8 +353,8 @@ async function main() {
         spotlightCenterDeltaY: Math.abs((svgRect.top + svgRect.height / 2) - (visualRect.top + visualRect.height / 2)),
         visualHidden: document.getElementById('onboarding-visual').hidden,
         nextHidden: document.getElementById('onboarding-next').hidden,
-        openSettingsHidden: document.getElementById('onboarding-open-settings').hidden,
         actionHintHidden: hintEl.hidden,
+        actionHintLocked: hintEl.dataset.locked,
         descHasShortcut: /Alt\s*\+/i.test(descEl.textContent),
         kbdText: kbdEl ? kbdEl.textContent.trim() : '',
         kbdRectsCount: kbdEl ? kbdEl.getClientRects().length : 0,
@@ -326,32 +367,27 @@ async function main() {
         inputHitIsBackdrop: centerHit(searchInput) === backdrop,
       };
     });
-    assert(step3State.badge.endsWith('3/3'), `Chrome onboarding step 3 badge mismatch: ${step3State.badge}`);
-    assert.strictEqual(step3State.spotlight, true, 'Practice step 3 must spotlight #engine-toggle');
-    assert.strictEqual(step3State.toggleShadow, 'none', 'Spotlight ring must not sit on unshifted outer #engine-toggle');
-    assert(step3State.visualShadow && step3State.visualShadow !== 'none', 'Spotlight ring must render on .search-control-visual');
+    assert(step2UnlockedState.badge.endsWith('2/2'), `Chrome onboarding step 2 badge mismatch: ${step2UnlockedState.badge}`);
+    assert.strictEqual(step2UnlockedState.spotlight, true, 'Practice step 2 must spotlight #engine-toggle');
+    assert.strictEqual(step2UnlockedState.toggleShadow, 'none', 'Spotlight ring must not sit on unshifted outer #engine-toggle');
+    assert(step2UnlockedState.visualShadow && step2UnlockedState.visualShadow !== 'none', 'Spotlight ring must render on .search-control-visual');
     assert(
-      step3State.spotlightCenterDeltaX <= 0.5 && step3State.spotlightCenterDeltaY <= 0.5,
-      `Spotlight circle must be concentric with engine SVG (dx=${step3State.spotlightCenterDeltaX}, dy=${step3State.spotlightCenterDeltaY})`,
+      step2UnlockedState.spotlightCenterDeltaX <= 0.5 && step2UnlockedState.spotlightCenterDeltaY <= 0.5,
+      `Spotlight circle must be concentric with engine SVG (dx=${step2UnlockedState.spotlightCenterDeltaX}, dy=${step2UnlockedState.spotlightCenterDeltaY})`,
     );
-    assert.strictEqual(step3State.descHasShortcut, false, 'Onboarding description must not duplicate Alt + , from practice hint');
-    assert(step3State.kbdText.includes('Alt') && step3State.kbdRectsCount === 1, `Onboarding shortcut kbd must stay on a single line (text=${step3State.kbdText}, rects=${step3State.kbdRectsCount})`);
-    assert(step3State.titleSize >= 18 && step3State.descSize >= 15 && step3State.hintSize >= 14.5, `Onboarding typography too small: ${JSON.stringify(step3State)}`);
-    assert.strictEqual(step3State.visualHidden, true);
-    assert.strictEqual(step3State.nextHidden, true, 'Mandatory practice step must hide Next/Finish button');
-    assert.strictEqual(step3State.openSettingsHidden, true, 'Mandatory practice step must not provide shortcut Open Settings button');
-    assert.strictEqual(step3State.actionHintHidden, false, 'Mandatory practice step must display action hint');
-    assert.strictEqual(step3State.engineHitIsSelfOrChild, true, `Practice step #engine-toggle must be clickable above backdrop, hit: ${step3State.engineHitId}`);
-    assert.strictEqual(step3State.timeHitIsBackdrop, true, 'Practice step clock must remain behind #onboarding-backdrop');
-    assert.strictEqual(step3State.inputHitIsBackdrop, true, 'Practice step search input must remain behind #onboarding-backdrop');
+    assert.strictEqual(step2UnlockedState.descHasShortcut, false, 'Onboarding description must not duplicate Alt + , from practice hint');
+    assert(step2UnlockedState.kbdText.includes('Alt') && step2UnlockedState.kbdRectsCount === 1, `Onboarding shortcut kbd must stay on a single line (text=${step2UnlockedState.kbdText}, rects=${step2UnlockedState.kbdRectsCount})`);
+    assert(step2UnlockedState.titleSize >= 18 && step2UnlockedState.descSize >= 15 && step2UnlockedState.hintSize >= 14.5, `Onboarding typography too small: ${JSON.stringify(step2UnlockedState)}`);
+    assert.strictEqual(step2UnlockedState.visualHidden, true);
+    assert.strictEqual(step2UnlockedState.nextHidden, true, 'Practice step must hide Next button');
+    assert.strictEqual(step2UnlockedState.actionHintHidden, false, 'Practice step must display action hint');
+    assert.strictEqual(step2UnlockedState.actionHintLocked, 'false');
+    assert.strictEqual(step2UnlockedState.engineHitIsSelfOrChild, true, `Practice step #engine-toggle must be clickable above backdrop, hit: ${step2UnlockedState.engineHitId}`);
+    assert.strictEqual(step2UnlockedState.timeHitIsBackdrop, true, 'Practice step clock must remain behind #onboarding-backdrop');
+    assert.strictEqual(step2UnlockedState.inputHitIsBackdrop, true, 'Practice step search input must remain behind #onboarding-backdrop');
 
-    // Reload before completing must re-open onboarding because completion flag is not set yet
+    // Before completing, completion flag must still be null
     assert.strictEqual(await chromeOnboardPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), null);
-    await chromeOnboardPage.reload({ waitUntil: 'networkidle' });
-    await chromeOnboardPage.waitForSelector('#onboarding-card:not([hidden])');
-    await chromeOnboardPage.click('#onboarding-next');
-    await chromeOnboardPage.click('#onboarding-next');
-    await chromeOnboardPage.waitForFunction(() => document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'));
 
     // Click spotlighted #engine-toggle: opens menu, spotlights Settings item, and repositions card cleanly without overlap
     await chromeOnboardPage.click('#engine-toggle');
@@ -366,15 +402,66 @@ async function main() {
         || cardRect.bottom <= ddRect.top + 1
         || cardRect.top >= ddRect.bottom - 1
       );
+      const spotlightEl = document.querySelector('#engine-dropdown .engine-dropdown-settings.onboarding-menu-spotlight');
+      const parseRgb = (str) => {
+        const s = String(str || '');
+        const m = s.match(/[\d.]+/g);
+        if (!m) return [0, 0, 0];
+        const vals = m.slice(0, 3).map(Number);
+        return s.startsWith('color(') ? vals.map((v) => v * 255) : vals;
+      };
+      const lum = ([r, g, b]) => [r, g, b].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      }).reduce((acc, c, i) => acc + c * [0.2126, 0.7152, 0.0722][i], 0);
+      const contrastOf = (el) => {
+        const cs = getComputedStyle(el);
+        const l1 = lum(parseRgb(cs.color));
+        const l2 = lum(parseRgb(cs.backgroundColor));
+        return Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
+      };
+      const html = document.documentElement;
+      const body = document.body;
+      const prevScheme = html.getAttribute('data-color-scheme');
+      const prevHasWall = body.classList.contains('has-wallpaper');
+      const prevSearchTone = body.getAttribute('data-wallpaper-search-tone');
+      const prevTransition = spotlightEl ? spotlightEl.style.transition : '';
+      if (spotlightEl) spotlightEl.style.transition = 'none';
+      const readContrast = () => {
+        if (!spotlightEl) return 0;
+        void spotlightEl.offsetWidth;
+        return contrastOf(spotlightEl);
+      };
+      const lightContrast = readContrast();
+      html.setAttribute('data-color-scheme', 'dark');
+      const darkContrast = readContrast();
+      body.classList.add('has-wallpaper');
+      body.setAttribute('data-wallpaper-search-tone', 'light');
+      const wallDarkContrast = readContrast();
+      html.setAttribute('data-color-scheme', 'light');
+      body.setAttribute('data-wallpaper-search-tone', 'dark');
+      const wallLightContrast = readContrast();
+      if (prevScheme !== null) html.setAttribute('data-color-scheme', prevScheme);
+      if (!prevHasWall) body.classList.remove('has-wallpaper');
+      if (prevSearchTone === null) body.removeAttribute('data-wallpaper-search-tone');
+      else body.setAttribute('data-wallpaper-search-tone', prevSearchTone);
+      if (spotlightEl) {
+        void spotlightEl.offsetWidth;
+        spotlightEl.style.transition = prevTransition;
+      }
       return {
         cardHidden: document.getElementById('onboarding-card').hidden,
-        settingsHighlighted: Boolean(document.querySelector('#engine-dropdown .engine-dropdown-settings.onboarding-menu-spotlight')),
+        settingsHighlighted: Boolean(spotlightEl),
         overlaps,
+        contrasts: { lightContrast, darkContrast, wallDarkContrast, wallLightContrast },
       };
     });
-    assert.strictEqual(menuSpotlightState.cardHidden, false, 'Mandatory onboarding card remains visible until Settings opens');
-    assert.strictEqual(menuSpotlightState.settingsHighlighted, true, 'Settings menu item must be spotlighted during mandatory practice');
+    assert.strictEqual(menuSpotlightState.cardHidden, false, 'Onboarding card remains visible until Settings opens');
+    assert.strictEqual(menuSpotlightState.settingsHighlighted, true, 'Settings menu item must be spotlighted during practice');
     assert.strictEqual(menuSpotlightState.overlaps, false, 'Onboarding card must dodge #engine-dropdown without overlapping');
+    for (const [mode, ratio] of Object.entries(menuSpotlightState.contrasts)) {
+      assert(ratio >= 4.5, `Onboarding settings spotlight ${mode} contrast must be >= 4.5, got ${ratio}`);
+    }
 
     // Clicking Settings item in dropdown opens Settings and permanently completes onboarding
     await chromeOnboardPage.click('#engine-dropdown .engine-dropdown-settings');
@@ -386,17 +473,20 @@ async function main() {
     await chromeOnboardPage.waitForTimeout(150);
     assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
 
-    // Replay mode from Settings allows Skip and Escape exit
+    // Replay mode from Settings also stays non-skippable (no Skip button, ignores Escape, enforces 5s lock)
     await openSettings(chromeOnboardPage);
     await chromeOnboardPage.click('#settings-tab-general');
     await chromeOnboardPage.click('#onboarding-replay-btn');
     await chromeOnboardPage.waitForSelector('#onboarding-card:not([hidden])');
     assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('settings-panel').hidden), true);
-    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-skip').hidden), false, 'Replay mode must show Skip button');
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-skip')), null, 'Replay mode must not reintroduce Skip button');
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-next').disabled), true, 'Replay mode must enforce 5s lock');
     await chromeOnboardPage.keyboard.press('Escape');
-    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
+    await chromeOnboardPage.waitForTimeout(120);
+    assert.strictEqual(await chromeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), false, 'Replay onboarding must ignore Escape');
     await chromeOnboardCtx.close();
 
+    // Edge single-page onboarding (1 step with genuine 5s read lock)
     const edgeOnboardCtx = await setupContext(browser, {
       colorScheme: 'light',
       locale: 'zh-CN',
@@ -407,18 +497,30 @@ async function main() {
     edgeOnboardPage.on('pageerror', (err) => errors.push(`edge-onboard pageerror: ${err.message}`));
     await edgeOnboardPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
     await edgeOnboardPage.waitForSelector('#onboarding-card:not([hidden])');
-    const edgeStep1Badge = await edgeOnboardPage.evaluate(() => document.getElementById('onboarding-step-badge').textContent.trim());
-    assert(edgeStep1Badge.endsWith('1/2'), `Edge step 1 badge mismatch: ${edgeStep1Badge}`);
-    await edgeOnboardPage.click('#onboarding-next');
-    const edgeStep2 = await edgeOnboardPage.evaluate(() => ({
+    const edgeStep1 = await edgeOnboardPage.evaluate(() => ({
       badge: document.getElementById('onboarding-step-badge').textContent.trim(),
       visualHidden: document.getElementById('onboarding-visual').hidden,
+      actionsHidden: document.getElementById('onboarding-actions').hidden,
       spotlight: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'),
+      spotlightLocked: document.getElementById('engine-toggle').classList.contains('onboarding-spotlight-locked'),
+      hintLocked: document.getElementById('onboarding-action-hint').dataset.locked,
     }));
-    assert(edgeStep2.badge.endsWith('2/2'), `Edge onboarding must skip Chrome footer step, got ${edgeStep2.badge}`);
-    assert.strictEqual(edgeStep2.visualHidden, true);
-    assert.strictEqual(edgeStep2.spotlight, true);
-    // Completing via Alt + , shortcut also marks onboarding complete
+    assert.strictEqual(edgeStep1.badge, '新手引导', `Edge single-page badge must be "新手引导", got ${edgeStep1.badge}`);
+    assert.strictEqual(edgeStep1.visualHidden, true, 'Edge single-page onboarding must skip Chrome footer diagram');
+    assert.strictEqual(edgeStep1.actionsHidden, true, 'Edge single-page onboarding must hide empty actions bar');
+    assert.strictEqual(edgeStep1.spotlight, true);
+    assert.strictEqual(edgeStep1.spotlightLocked, true);
+    assert.strictEqual(edgeStep1.hintLocked, 'true');
+
+    // Alt+, blocked during 5s lock, succeeds once unlocked
+    await edgeOnboardPage.keyboard.press('Alt+,');
+    await edgeOnboardPage.waitForTimeout(150);
+    assert.strictEqual(await edgeOnboardPage.evaluate(() => document.getElementById('settings-panel').hidden), true, 'Edge Alt+, must be blocked during 5s lock');
+
+    await edgeOnboardPage.waitForFunction(
+      () => !document.getElementById('engine-toggle').classList.contains('onboarding-spotlight-locked'),
+      { timeout: 7500 },
+    );
     await edgeOnboardPage.keyboard.press('Alt+,');
     await edgeOnboardPage.waitForSelector('#settings-panel.is-open');
     assert.strictEqual(await edgeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
@@ -448,14 +550,14 @@ async function main() {
       searchInputRadius: parseFloat(getComputedStyle(document.getElementById('search-input')).borderTopLeftRadius),
       fontUiIsolated: getComputedStyle(document.getElementById('engine-dropdown')).fontFamily !== '',
       settingsFontFamily: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
-      greetingHidden: document.getElementById('greeting').hidden,
-      hasSubtitlePending: document.documentElement.hasAttribute('data-clock-subtitle-pending'),
+      hasGreeting: document.getElementById('greeting') !== null,
+      hasSubtitleOptions: document.getElementById('clock-subtitle-mode-options') !== null,
     }));
     assert.strictEqual(defaultsState.scheme, 'light');
     assert.strictEqual(defaultsState.palette, 'sky-aero');
     assert.strictEqual(defaultsState.searchGlass, 'minimal');
-    assert.strictEqual(defaultsState.greetingHidden, true, 'Default clock subtitle must be hidden (none)');
-    assert.strictEqual(defaultsState.hasSubtitlePending, false, 'Default hidden subtitle must not reserve subtitle height');
+    assert.strictEqual(defaultsState.hasGreeting, false, '#greeting clock subtitle element must be removed');
+    assert.strictEqual(defaultsState.hasSubtitleOptions, false, '#clock-subtitle-mode-options must be removed');
     assert.strictEqual(defaultsState.hasAtmosphere, false, '#theme-atmosphere-options must be removed');
     assert.strictEqual(defaultsState.hasLegacyGlass, false, '#glass-style-options must be removed');
     assert.strictEqual(defaultsState.hasRadiusOptions, false, '#radius-options must be removed');
@@ -643,8 +745,10 @@ async function main() {
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.palette), 'twilight-iris');
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.searchGlass), 'classic');
 
-    // Phase 2: Clock styles (9), 12h + seconds live tick, Escape restore, reload persistence
+    // Phase 2: Default clock style (sans), shadow (20), 9 styles, 12h + seconds live tick, Escape restore, reload persistence
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.clockStyle), 'sans', 'Default clock style must be sans');
     await openSettings(page);
+    assert.strictEqual(await page.evaluate(() => document.getElementById('shadow-slider').getAttribute('aria-valuetext')), '20', 'Default shadow strength must be 20');
     await page.click('#settings-tab-clock');
     await page.waitForSelector('#settings-pane-clock:not([hidden])');
 
@@ -702,45 +806,29 @@ async function main() {
     assert.strictEqual(await page.locator('#clock-stage .clock-flip-card').count(), 6);
     assert(/\b(AM|PM)\b/.test(await page.evaluate(() => document.getElementById('time').textContent)));
 
-    // Phase 2: 4 subtitle modes, custom subtitle/motto persistence, typing hides motto, legacy migration
+    // Phase 2: Custom search motto persistence, CJK/Latin style, typing hides motto
     await openSettings(page);
     await page.click('#settings-tab-clock');
     await page.waitForSelector('#settings-pane-clock:not([hidden])');
-    assert.strictEqual(
-      await page.evaluate(() => document.querySelector('#clock-subtitle-mode-options [data-subtitle-mode="none"]')?.getAttribute('aria-checked')),
-      'true',
-      'Default clock subtitle mode must select none',
-    );
-
-    await page.click('#clock-subtitle-mode-options [data-subtitle-mode="none"]');
-    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), true);
-
-    await page.click('#clock-subtitle-mode-options [data-subtitle-mode="greeting"]');
-    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), false);
-
-    await page.click('#clock-subtitle-mode-options [data-subtitle-mode="date"]');
-    const dateCheck = await page.evaluate(() => {
-      const now = new Date();
-      const expected = `${new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' }).format(now)} ${new Intl.DateTimeFormat('zh-CN', { weekday: 'long' }).format(now)}`;
+    const previewDims = await page.evaluate(() => {
+      const analogSvg = document.querySelector('.clock-style-preview--analog svg').getBoundingClientRect();
+      const swissSvg = document.querySelector('.clock-style-preview--swiss svg').getBoundingClientRect();
       return {
-        hidden: document.getElementById('greeting').hidden,
-        actual: document.getElementById('greeting').textContent,
-        expected,
+        analogW: analogSvg.width,
+        analogH: analogSvg.height,
+        swissW: swissSvg.width,
+        swissH: swissSvg.height,
       };
     });
-    assert.strictEqual(dateCheck.hidden, false);
-    assert.strictEqual(dateCheck.actual, dateCheck.expected);
+    assert(
+      Math.abs(previewDims.analogW - previewDims.swissW) <= 0.5
+      && Math.abs(previewDims.analogH - previewDims.swissH) <= 0.5,
+      `Analog and Swiss preview dials must share identical size (${JSON.stringify(previewDims)})`,
+    );
 
-    await page.click('#clock-subtitle-mode-options [data-subtitle-mode="custom"]');
-    await page.fill('#clock-subtitle-input', '   Deep Work   ');
-    await page.locator('#clock-subtitle-input').dispatchEvent('blur');
-    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').textContent), 'Deep Work');
-    await page.fill('#clock-subtitle-input', '   ');
-    await page.locator('#clock-subtitle-input').dispatchEvent('blur');
-    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), true);
-    await page.fill('#clock-subtitle-input', 'Focus Mode');
-    await page.locator('#clock-subtitle-input').dispatchEvent('blur');
-
+    // Search motto now lives under General -> Search
+    await page.click('#settings-tab-general');
+    await page.waitForSelector('#settings-pane-general:not([hidden])');
     await page.click('#search-motto-mode-options [data-motto-mode="custom"]');
     await page.fill('#search-motto-input', '专注当下，思考不同');
     await page.locator('#search-motto-input').dispatchEvent('blur');
@@ -773,7 +861,6 @@ async function main() {
     await page.waitForTimeout(320);
 
     await page.reload({ waitUntil: 'networkidle' });
-    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').textContent), 'Focus Mode');
     assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').textContent), 'Stay curious.');
     assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').hidden), false);
 
@@ -783,31 +870,19 @@ async function main() {
     assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').hidden), false);
 
     await openSettings(page);
-    await page.click('#settings-tab-clock');
+    await page.click('#settings-tab-general');
+    await page.waitForSelector('#settings-pane-general:not([hidden])');
     await page.click('#search-motto-mode-options [data-motto-mode="none"]');
     await page.click('#settings-close');
     await page.waitForTimeout(320);
     await page.reload({ waitUntil: 'networkidle' });
     assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').hidden), true);
 
-    // Legacy showGreeting=false migration without clockSubtitleMode
-    await page.evaluate(() => {
-      localStorage.removeItem('newtab-setting:clockSubtitleMode');
-      localStorage.setItem('newtab-setting:showGreeting', JSON.stringify({ value: false, version: 'legacy-1' }));
-    });
-    await page.reload({ waitUntil: 'networkidle' });
-    assert.strictEqual(await page.evaluate(() => document.getElementById('greeting').hidden), true);
-    assert.strictEqual(
-      await page.evaluate(() => JSON.parse(localStorage.getItem('newtab-setting:clockSubtitleMode')).value),
-      'none',
-    );
-
     // Restore defaults for clean baseline checks below
     await page.evaluate(() => {
       window.__willowPreferences.write('clockStyle', 'mono');
       window.__willowPreferences.write('clockFormat', '24h');
       window.__willowPreferences.write('showSeconds', false);
-      window.__willowPreferences.write('clockSubtitleMode', 'greeting');
       window.__willowPreferences.write('searchMottoMode', 'default');
     });
     assert.strictEqual(await page.evaluate(() => document.getElementById('search-motto').textContent), 'Think Different.');
@@ -920,17 +995,18 @@ async function main() {
     await openSettings(page);
     await page.click('#theme-options .theme-option[data-theme="dark"]');
     await page.click('#mode-toggle [data-mode="wallpaper"]');
-    await page.waitForSelector('#wallpaper-mode-hint:not([hidden])');
+    await page.waitForSelector('#wallpaper-mode-hint-row:not([hidden])');
 
-    // Switch #mode-toggle & verify wallpaper mode with 0 wallpapers shows hint, then disappears after upload
-    assert.strictEqual(await page.evaluate(() => document.getElementById('wallpaper-mode-hint').hidden), false);
+    // Switch #mode-toggle & verify wallpaper mode with 0 wallpapers shows hint + one-click jump to Wallpaper tab
+    assert.strictEqual(await page.evaluate(() => document.getElementById('wallpaper-mode-hint-row').hidden), false);
     assert.strictEqual(
       await page.evaluate(() => document.querySelector('#mode-toggle [data-mode="wallpaper"]').getAttribute('aria-describedby')),
       'wallpaper-mode-hint',
     );
 
-    await page.click('#settings-tab-wallpaper');
+    await page.click('#go-to-wallpaper-btn');
     await page.waitForSelector('#settings-pane-wallpaper:not([hidden])');
+    await page.click('#wallpaper-library-tab');
     await page.setInputFiles('#wallpaper-photo-input', [
       { name: 'split.png', mimeType: 'image/png', buffer: splitPng },
       { name: 'tall.png', mimeType: 'image/png', buffer: tallPng },
@@ -1040,32 +1116,34 @@ async function main() {
 
     await page.click('#wallpaper-manage-done-btn');
 
-    // Check aria-valuetext on overlay slider & Aero flip card contrast across light/dark wallpaper surfaces
+    // Check aria-valuetext on overlay slider (default 5%) & unified wallpaper flip card contrast
     await page.click('#wallpaper-preferences-tab');
     const overlayVal = await page.evaluate(() => document.getElementById('overlay-slider').getAttribute('aria-valuetext'));
-    assert.strictEqual(overlayVal, '25%');
+    assert.strictEqual(overlayVal, '5%');
+    assert.strictEqual(await page.evaluate(() => document.getElementById('wallpaper-readability-toggle')), null);
+    assert.strictEqual(await page.evaluate(() => document.getElementById('wallpaper-surface-mode-options')), null);
 
     await page.evaluate(() => window.__willowPreferences.write('clockStyle', 'flip'));
-    await page.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
     await page.waitForTimeout(250);
     const lightWallFlip = await page.evaluate(() => {
       const card = document.querySelector('#clock-stage .clock-flip-card');
-      return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
+      return {
+        bg: getComputedStyle(card).backgroundColor,
+        fg: getComputedStyle(card).color,
+        timeTone: document.body.dataset.wallpaperTimeTone,
+        searchTone: document.body.dataset.wallpaperSearchTone,
+      };
     });
-    assert.strictEqual(lightWallFlip.bg, 'rgba(244, 249, 255, 0.72)');
-    assert.strictEqual(lightWallFlip.fg, 'rgb(19, 35, 54)');
+    assert.strictEqual(lightWallFlip.timeTone, lightWallFlip.searchTone, 'Wallpaper clock and search tone must remain unified');
+    if (lightWallFlip.timeTone === 'dark') {
+      assert.strictEqual(lightWallFlip.bg, 'rgba(248, 252, 255, 0.38)');
+      assert.strictEqual(lightWallFlip.fg, 'rgb(19, 35, 54)');
+    } else {
+      assert.strictEqual(lightWallFlip.bg, 'rgba(18, 30, 46, 0.22)');
+      assert.strictEqual(lightWallFlip.fg, 'rgb(244, 248, 252)');
+    }
 
-    await page.click('#wallpaper-surface-mode-options [data-surface-mode="dark"]');
-    await page.waitForTimeout(250);
-    const darkWallFlip = await page.evaluate(() => {
-      const card = document.querySelector('#clock-stage .clock-flip-card');
-      return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
-    });
-    assert.strictEqual(darkWallFlip.bg, 'rgba(16, 28, 44, 0.68)');
-    assert.strictEqual(darkWallFlip.fg, 'rgb(244, 248, 252)');
-
-    await page.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
-    await page.evaluate(() => window.__willowPreferences.write('clockStyle', 'mono'));
+    await page.evaluate(() => window.__willowPreferences.write('clockStyle', 'sans'));
     await page.waitForTimeout(200);
 
     await page.click('#settings-tab-appearance');
@@ -1078,13 +1156,8 @@ async function main() {
     await page.locator('#shadow-slider').dispatchEvent('input');
     assert.strictEqual(await page.evaluate(() => document.getElementById('shadow-slider').getAttribute('aria-valuetext')), '0');
 
-    // Verify canvas serif & mono fonts isolate UI chrome yet apply identically across search input, suggestions & greeting, and clicking greeting rotates message
+    // Verify canvas serif & mono fonts isolate UI chrome yet apply identically across search input, motto & suggestions
     const panelFontBefore = await page.evaluate(() => getComputedStyle(document.getElementById('settings-panel')).fontFamily);
-    const greetingBeforeClick = await page.evaluate(() => document.getElementById('greeting').textContent);
-    await page.click('#greeting');
-    await page.waitForTimeout(80);
-    const greetingAfterClick = await page.evaluate(() => document.getElementById('greeting').textContent);
-    assert.notStrictEqual(greetingAfterClick, greetingBeforeClick, 'Clicking greeting must rotate to another phrase');
     await page.click('#font-options [data-font="serif"]');
     await page.fill('#search-input', 'hi');
     await page.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
@@ -1093,7 +1166,7 @@ async function main() {
       previewTexts: Array.from(document.querySelectorAll('#font-options .font-preview')).map((el) => el.textContent.trim()),
       bodyFont: getComputedStyle(document.body).fontFamily,
       panelFont: getComputedStyle(document.getElementById('settings-panel')).fontFamily,
-      greetingFont: getComputedStyle(document.getElementById('greeting')).fontFamily,
+      mottoFont: getComputedStyle(document.getElementById('search-motto')).fontFamily,
       inputFont: getComputedStyle(document.getElementById('search-input')).fontFamily,
       suggestFont: getComputedStyle(document.querySelector('#suggestions-dropdown .suggest-item')).fontFamily,
     }));
@@ -1101,12 +1174,12 @@ async function main() {
     assert(fontIsolation.previewTexts.every((txt) => txt.includes('永')), `Chinese font previews must include CJK sample, got ${JSON.stringify(fontIsolation.previewTexts)}`);
     assert.strictEqual(fontIsolation.panelFont, panelFontBefore, 'UI chrome font must stay isolated from canvas serif font');
     assert(fontIsolation.bodyFont.includes('Cambria') || fontIsolation.bodyFont.includes('Georgia'), `Expected canvas body serif stack, got ${fontIsolation.bodyFont}`);
-    assert(fontIsolation.greetingFont.includes('PingFang SC') && fontIsolation.greetingFont.includes('Noto Sans SC') && fontIsolation.greetingFont.includes('Microsoft YaHei'), `Serif canvas font must pair Georgia with universal CJK sans fallbacks, got ${fontIsolation.greetingFont}`);
-    assert(!/PingFang UI SC|Noto Serif SC|SimSun|NSimSun|FangSong|STSong|STZhongsong/.test(fontIsolation.greetingFont), `Serif canvas font must exclude non-standard or thin Songti fallbacks, got ${fontIsolation.greetingFont}`);
+    assert(fontIsolation.inputFont.includes('PingFang SC') && fontIsolation.inputFont.includes('Noto Sans SC') && fontIsolation.inputFont.includes('Microsoft YaHei'), `Serif canvas font must pair Georgia with universal CJK sans fallbacks, got ${fontIsolation.inputFont}`);
+    assert(!/PingFang UI SC|Noto Serif SC|SimSun|NSimSun|FangSong|STSong|STZhongsong/.test(fontIsolation.inputFont), `Serif canvas font must exclude non-standard or thin Songti fallbacks, got ${fontIsolation.inputFont}`);
     assert.strictEqual(
-      fontIsolation.greetingFont,
+      fontIsolation.mottoFont,
       fontIsolation.inputFont,
-      `Greeting must share canvas font with search input (${fontIsolation.inputFont} vs ${fontIsolation.greetingFont})`,
+      `Search motto must share canvas font with search input (${fontIsolation.inputFont} vs ${fontIsolation.mottoFont})`,
     );
     assert.strictEqual(
       fontIsolation.suggestFont,
@@ -1118,11 +1191,11 @@ async function main() {
     await page.click('#font-options [data-font="mono"]');
     const monoFontState = await page.evaluate(() => ({
       dataFont: document.documentElement.dataset.font,
-      greetingFont: getComputedStyle(document.getElementById('greeting')).fontFamily,
+      inputFont: getComputedStyle(document.getElementById('search-input')).fontFamily,
     }));
     assert.strictEqual(monoFontState.dataFont, 'mono', 'html[data-font] must sync to mono');
-    assert(monoFontState.greetingFont.includes('Noto Sans SC') && monoFontState.greetingFont.includes('Microsoft YaHei'), `Mono font must fall back to modern CJK sans, got ${monoFontState.greetingFont}`);
-    assert(!/SimSun|NSimSun|FangSong/.test(monoFontState.greetingFont), `Mono font must not fall back to SimSun/NSimSun, got ${monoFontState.greetingFont}`);
+    assert(monoFontState.inputFont.includes('Noto Sans SC') && monoFontState.inputFont.includes('Microsoft YaHei'), `Mono font must fall back to modern CJK sans, got ${monoFontState.inputFont}`);
+    assert(!/SimSun|NSimSun|FangSong/.test(monoFontState.inputFont), `Mono font must not fall back to SimSun/NSimSun, got ${monoFontState.inputFont}`);
     await page.click('#font-options [data-font="system"]');
 
     // Verify embedded About card inside General settings pane
@@ -1209,6 +1282,8 @@ async function main() {
 
     await narrowPage.click('#mode-toggle [data-mode="wallpaper"]');
     await narrowPage.click('#settings-tab-wallpaper');
+    await narrowPage.waitForSelector('#wallpaper-bing-panel:not([hidden])');
+    await narrowPage.click('#wallpaper-library-tab');
     await narrowPage.waitForSelector('#wallpaper-library-panel:not([hidden])');
     const narrowClip = await narrowPage.evaluate(() => {
       const count = document.getElementById('wallpaper-library-count');
@@ -1229,13 +1304,12 @@ async function main() {
     assert.strictEqual(narrowClip.addClipped, false, `340px EN add button clipped: "${narrowClip.addText}"`);
     assert.strictEqual(narrowClip.tabOverflow, false, '340px EN wallpaper 3 tabs must not clip or overflow');
 
-    // Narrow 340px EN check for Clock pane + flip 12h + seconds + English date subtitle
+    // Narrow 340px EN check for Clock pane + flip 12h + seconds
     await narrowPage.click('#settings-tab-clock');
     await narrowPage.waitForSelector('#settings-pane-clock:not([hidden])');
     await narrowPage.click('#clock-style-options [data-clock-style="flip"]');
     await narrowPage.click('#clock-format-options [data-clock-format="12h"]');
     await narrowPage.click('#clock-seconds-toggle');
-    await narrowPage.click('#clock-subtitle-mode-options [data-subtitle-mode="date"]');
     const narrowPanelOverflow = await narrowPage.evaluate(() => {
       const pane = document.getElementById('settings-pane-clock');
       return pane.scrollWidth > pane.clientWidth + 1;
@@ -1244,22 +1318,13 @@ async function main() {
     await narrowPage.click('#settings-close');
     await narrowPage.waitForTimeout(320);
     const narrowClockFit = await narrowPage.evaluate(() => {
-      const now = new Date();
-      const expectedDate = new Intl.DateTimeFormat('en', {
-        month: 'long',
-        day: 'numeric',
-        weekday: 'long',
-      }).format(now);
       const flipRect = document.querySelector('#clock-stage .clock-flip').getBoundingClientRect();
       return {
         scrollOverflow: document.documentElement.scrollWidth > window.innerWidth,
-        greetingText: document.getElementById('greeting').textContent,
-        expectedDate,
         flipFits: flipRect.left >= 0 && flipRect.right <= window.innerWidth,
       };
     });
     assert.strictEqual(narrowClockFit.scrollOverflow, false, '340px EN flip+seconds must not overflow horizontally');
-    assert.strictEqual(narrowClockFit.greetingText, narrowClockFit.expectedDate);
     assert.strictEqual(narrowClockFit.flipFits, true, '340px EN flip+seconds must fit inside viewport');
     await narrowContext.close();
 
@@ -1364,7 +1429,7 @@ async function main() {
     }
 
     const bingState = { offline: false, requests: [] };
-    const bingContext = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });
+    const bingContext = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN', allowDefaultBing: true });
     await attachBingMockRoutes(bingContext, bingState);
     const bingPage = await bingContext.newPage();
     bingPage.on('pageerror', (err) => errors.push(`bing pageerror: ${err.message}`));
@@ -1372,21 +1437,25 @@ async function main() {
       if (msg.type() === 'error') errors.push(`bing console.error: ${msg.text()}`);
     });
 
+    // Generic build auto-starts Bing Daily Wallpaper on startup with attribution hidden by default
     await bingPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
-    await bingPage.reload({ waitUntil: 'networkidle' });
-    assert.strictEqual(bingState.requests.length, 0, 'Bing disabled by default must make zero network requests');
+    await bingPage.waitForFunction(
+      () => document.body.classList.contains('has-wallpaper')
+        && document.getElementById('wallpaper-attribution').hidden === true,
+    );
+    assert(bingState.requests.length > 0, 'Generic build must auto-sync Bing Daily Wallpaper on startup');
 
     await openSettings(bingPage);
-    await bingPage.click('#mode-toggle [data-mode="wallpaper"]');
     await bingPage.click('#settings-tab-wallpaper');
-    await bingPage.click('#wallpaper-bing-tab');
+    await bingPage.waitForSelector('#wallpaper-bing-panel:not([hidden])');
     assert.strictEqual(await bingPage.evaluate(() => document.getElementById('bing-enable-btn')), null, 'Duplicate #bing-enable-btn must be removed');
-    await bingPage.click('#bing-enable-toggle');
+    assert.strictEqual(await bingPage.evaluate(() => document.getElementById('bing-enable-toggle').checked), true, 'Generic Bing toggle must default to checked');
+    assert.strictEqual(await bingPage.evaluate(() => document.getElementById('bing-attribution-toggle').checked), false, 'Wallpaper attribution must default to unchecked');
 
     await bingPage.waitForFunction(
       () => document.querySelectorAll('#bing-gallery .bing-thumb').length === 8
         && document.body.classList.contains('has-wallpaper')
-        && document.getElementById('wallpaper-attribution').hidden === false,
+        && document.getElementById('wallpaper-attribution').hidden === true,
     );
     const bingStatusLabel = await bingPage.evaluate(() => document.getElementById('bing-status-text').textContent);
     assert(!bingStatusLabel.includes('{'), `Bing status text must substitute all template placeholders, got: ${bingStatusLabel}`);
@@ -1430,6 +1499,9 @@ async function main() {
     assert.strictEqual(rotatedState.wallpaperRotation, '30m', 'Bing auto-rotation config must stay active with 0 local wallpapers');
     await bingPage.click('#wallpaper-rotation-options [data-rotation="off"]');
     await bingPage.click('#wallpaper-bing-tab');
+    // Enable attribution explicitly to verify Day 0 / Day 1 attribution links & refresh behavior, then toggle back off
+    await bingPage.click('#bing-attribution-toggle');
+    await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution').hidden === false);
     await bingPage.locator('#bing-gallery .bing-thumb').first().locator('.wallpaper-thumb-main').click();
     await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution-text').textContent.includes('Bing Mock Scene 0'));
 
@@ -1452,7 +1524,7 @@ async function main() {
       'Manual Refresh while viewing historical Day 1 must not forcibly jump back to today',
     );
 
-    // Toggle attribution visibility off then back on
+    // Toggle attribution visibility back off, then re-enable to verify persistence across reload
     await bingPage.click('#bing-attribution-toggle');
     await bingPage.waitForFunction(() => document.getElementById('wallpaper-attribution').hidden === true);
     await bingPage.click('#bing-attribution-toggle');
@@ -1573,7 +1645,7 @@ async function main() {
 
     // 7. Chrome Web Store Bing optional permission + navigator.locks race test
     const csBingState = { offline: false, requests: [] };
-    const csBingContext = await setupContext(browser, { locale: 'zh-CN' });
+    const csBingContext = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
     await attachBingMockRoutes(csBingContext, csBingState);
     await csBingContext.addInitScript(() => {
       const granted = new Set();
@@ -1626,7 +1698,7 @@ async function main() {
     await openSettings(csBingPage);
     await csBingPage.click('#mode-toggle [data-mode="wallpaper"]');
     await csBingPage.click('#settings-tab-wallpaper');
-    await csBingPage.click('#wallpaper-bing-tab');
+    await csBingPage.waitForSelector('#wallpaper-bing-panel:not([hidden])');
     assert.strictEqual(await csBingPage.evaluate(() => document.getElementById('bing-enable-btn')), null, 'Chrome Store build must remove #bing-enable-btn');
     await csBingPage.click('#bing-enable-toggle');
 
@@ -1770,6 +1842,7 @@ async function main() {
     await openSettings(skyPage);
     await skyPage.click('#mode-toggle [data-mode="wallpaper"]');
     await skyPage.click('#settings-tab-wallpaper');
+    await skyPage.click('#wallpaper-library-tab');
     await skyPage.setInputFiles('#wallpaper-photo-input', {
       name: 'blue-sky.png',
       mimeType: 'image/png',
@@ -1780,7 +1853,6 @@ async function main() {
     await skyPage.waitForFunction(() => document.body.classList.contains('has-wallpaper'));
 
     await skyPage.click('#wallpaper-preferences-tab');
-    await skyPage.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
     await skyPage.locator('#overlay-slider').fill('15');
     await skyPage.locator('#overlay-slider').dispatchEvent('input');
     await skyPage.locator('#overlay-slider').dispatchEvent('change');
@@ -1873,23 +1945,24 @@ async function main() {
     await skyPage.waitForTimeout(200);
     await maybeScreenshot(skyPage, 'vista-split-preview-wallpaper.png');
 
-    // Auto-linked dark wallpaper settings glass: even in Light Display Mode, switching surfaceMode=dark turns panel smoked translucent glass
-    await skyPage.click('#wallpaper-surface-mode-options [data-surface-mode="dark"]');
+    // Dark display mode auto-links wallpaper Settings panel to translucent smoked dark glass
+    await skyPage.click('#settings-tab-appearance');
+    await skyPage.click('#theme-options [data-theme="dark"]');
     await skyPage.waitForTimeout(320);
     const linkedDarkState = await skyPage.evaluate(() => ({
-      tone: document.body.dataset.wallpaperPanelTone,
+      scheme: document.documentElement.dataset.colorScheme,
       backgroundColor: getComputedStyle(document.getElementById('settings-panel')).backgroundColor,
     }));
-    assert.strictEqual(linkedDarkState.tone, 'dark', 'Dark surface mode must set wallpaperPanelTone=dark');
+    assert.strictEqual(linkedDarkState.scheme, 'dark', 'Dark display mode must set data-color-scheme=dark');
     const linkedDarkRgb = parseRgb(linkedDarkState.backgroundColor);
     assert(
       linkedDarkRgb && linkedDarkRgb.r < 45 && linkedDarkRgb.g < 45 && linkedDarkRgb.b < 50
       && linkedDarkRgb.a > 0 && linkedDarkRgb.a <= 0.55,
-      `Dark wallpaper surface must auto-link Settings to translucent dark smoked glass, got ${linkedDarkState.backgroundColor}`,
+      `Dark display mode over wallpaper must style Settings as translucent dark smoked glass, got ${linkedDarkState.backgroundColor}`,
     );
     await maybeScreenshot(skyPage, 'vista-split-preview-wallpaper-dark.png');
 
-    await skyPage.click('#wallpaper-surface-mode-options [data-surface-mode="light"]');
+    await skyPage.click('#theme-options [data-theme="light"]');
     await skyPage.waitForTimeout(240);
 
     await skyPage.click('#settings-close');
@@ -2006,6 +2079,7 @@ async function main() {
     await openSettings(sandstonePage);
     await sandstonePage.click('#mode-toggle [data-mode="wallpaper"]');
     await sandstonePage.click('#settings-tab-wallpaper');
+    await sandstonePage.click('#wallpaper-library-tab');
     await sandstonePage.setInputFiles('#wallpaper-photo-input', {
       name: 'sandstone.png',
       mimeType: 'image/png',
@@ -2164,19 +2238,66 @@ async function main() {
 
     const snowState = await sandstonePage.evaluate(() => ({
       timeTone: document.body.dataset.wallpaperTimeTone,
+      searchTone: document.body.dataset.wallpaperSearchTone,
       panelTone: document.body.dataset.wallpaperPanelTone,
       timeColor: getComputedStyle(document.querySelector('.time-display')).color,
+      timeShadow: getComputedStyle(document.documentElement).getPropertyValue('--text-shadow-time').trim(),
       engineColor: getComputedStyle(document.getElementById('engine-toggle')).color,
       submitColor: getComputedStyle(document.getElementById('search-submit')).color,
       inputColor: getComputedStyle(document.getElementById('search-input')).color,
     }));
     assert.strictEqual(snowState.timeTone, 'dark', 'High-key snow wallpaper must use dark time tone');
+    assert.strictEqual(snowState.searchTone, 'dark', 'High-key snow wallpaper must keep search tone unified with clock');
     assert.strictEqual(snowState.panelTone, 'light', 'High-key snow wallpaper must select light frost settings panel');
+    assert(snowState.timeShadow.includes('255,255,255') && !snowState.timeShadow.includes('rgba(0,0,0'), `Dark ink snow clock must use white luminous halo instead of dark shadow, got ${snowState.timeShadow}`);
     assert(relativeLuminance(parseRgb(snowState.timeColor)) < 0.15, `Snow clock must use dark ink, got ${snowState.timeColor}`);
     assert(relativeLuminance(parseRgb(snowState.engineColor)) < 0.15, `Snow #engine-toggle must use dark ink, got ${snowState.engineColor}`);
     assert(relativeLuminance(parseRgb(snowState.submitColor)) < 0.15, `Snow #search-submit must use dark ink, got ${snowState.submitColor}`);
     assert(relativeLuminance(parseRgb(snowState.inputColor)) < 0.15, `Snow #search-input must use dark ink, got ${snowState.inputColor}`);
+    await sandstonePage.evaluate(() => window.__willowPreferences.write('clockStyle', 'flip'));
+    await sandstonePage.waitForTimeout(160);
+    const snowFlip = await sandstonePage.evaluate(() => {
+      const card = document.querySelector('#clock-stage .clock-flip-card');
+      return { bg: getComputedStyle(card).backgroundColor, fg: getComputedStyle(card).color };
+    });
+    assert.strictEqual(snowFlip.bg, 'rgba(248, 252, 255, 0.38)', `High-key snow flip card must use light frost glass, got ${snowFlip.bg}`);
+    assert.strictEqual(snowFlip.fg, 'rgb(19, 35, 54)', `High-key snow flip card must use dark ink, got ${snowFlip.fg}`);
+    await sandstonePage.evaluate(() => window.__willowPreferences.write('clockStyle', 'sans'));
     await maybeScreenshot(sandstonePage, 'vista-snow-readability.png');
+
+    // Mixed bright-snow + dark-subjects regression (penguin-style wallpaper at default 5% overlay must stay unified white polarity)
+    const penguinMixedPng = encodePng(960, 600, (x, y, w, h) => {
+      // Bright icy sky & snow with dark penguin silhouettes crossing center clock/search band
+      const isDarkSubject = y >= h * 0.30 && y <= h * 0.72 && ((Math.floor(x / 68) % 2) === 0);
+      if (isDarkSubject) return [36, 42, 52, 255];
+      return [224, 232, 240, 255];
+    });
+    await openSettings(sandstonePage);
+    await sandstonePage.click('#settings-tab-wallpaper');
+    await sandstonePage.click('#wallpaper-library-tab');
+    await sandstonePage.setInputFiles('#wallpaper-photo-input', {
+      name: 'penguin-mixed.png',
+      mimeType: 'image/png',
+      buffer: penguinMixedPng,
+    });
+    await sandstonePage.waitForFunction(() => document.querySelectorAll('.wallpaper-thumb[data-id]').length >= 3);
+    await sandstonePage.locator('.wallpaper-thumb[data-id]', { hasText: 'penguin-mixed' }).locator('.wallpaper-thumb-main').click();
+    await sandstonePage.click('#settings-close');
+    await sandstonePage.waitForTimeout(300);
+    const penguinState = await sandstonePage.evaluate(() => ({
+      timeTone: document.body.dataset.wallpaperTimeTone,
+      searchTone: document.body.dataset.wallpaperSearchTone,
+      timeColor: getComputedStyle(document.querySelector('.time-display')).color,
+      engineColor: getComputedStyle(document.getElementById('engine-toggle')).color,
+      submitColor: getComputedStyle(document.getElementById('search-submit')).color,
+      inputColor: getComputedStyle(document.getElementById('search-input')).color,
+    }));
+    assert.strictEqual(penguinState.timeTone, 'light', 'Mixed snow/dark-subject wallpaper must prefer unified white clock');
+    assert.strictEqual(penguinState.searchTone, 'light', 'Mixed snow/dark-subject wallpaper must lock search bar to unified white tone');
+    assert(relativeLuminance(parseRgb(penguinState.timeColor)) > 0.70, `Mixed wallpaper clock must stay bright white, got ${penguinState.timeColor}`);
+    assert(relativeLuminance(parseRgb(penguinState.engineColor)) > 0.70, `Mixed wallpaper engine icon must stay bright white, got ${penguinState.engineColor}`);
+    assert(relativeLuminance(parseRgb(penguinState.submitColor)) > 0.70, `Mixed wallpaper submit icon must stay bright white, got ${penguinState.submitColor}`);
+    assert(relativeLuminance(parseRgb(penguinState.inputColor)) > 0.70, `Mixed wallpaper input text must stay bright white, got ${penguinState.inputColor}`);
     await sandstoneContext.close();
 
     // 12. Pre-module first-paint clock hydration regression (no default 00:00 mono flash before js/main.js loads)
@@ -2200,7 +2321,6 @@ async function main() {
         writePref('clockStyle', cfg.style);
         writePref('clockFormat', cfg.clockFormat);
         writePref('showSeconds', cfg.showSeconds);
-        writePref('clockSubtitleMode', 'greeting');
       }, startupClockCase);
 
       let releaseMainJs = () => {};
@@ -2238,7 +2358,6 @@ async function main() {
             docStyle: document.documentElement.dataset.clockStyle,
             sectionStyle: document.getElementById('clock-section')?.dataset.clockStyle,
             hasClockPending: document.documentElement.hasAttribute('data-clock-pending'),
-            hasSubtitlePending: document.documentElement.hasAttribute('data-clock-subtitle-pending'),
             timeHidden: timeEl?.classList.contains('visually-hidden') || false,
             dateTime: timeEl?.dateTime || '',
             flipCards: document.querySelectorAll('#clock-stage .clock-flip-card').length,
@@ -2264,7 +2383,6 @@ async function main() {
         if (startupClockCase.style === 'flip') {
           assert.strictEqual(preModule.flipCards, 6, 'Flip 12h+seconds clock must render all 6 flip cards before main.js');
           assert.match(preModule.dateTime, /^\d{2}:\d{2}:\d{2}$/, `Expected HH:MM:SS dateTime before main.js, got ${preModule.dateTime}`);
-          assert.strictEqual(preModule.hasSubtitlePending, true, 'Greeting subtitle height placeholder must be reserved before main.js');
         } else if (startupClockCase.style === 'analog') {
           assert.strictEqual(preModule.analogSvgs, 1, 'Analog clock SVG must render before main.js');
         } else if (startupClockCase.style === 'swiss') {
@@ -2290,15 +2408,11 @@ async function main() {
         };
         return {
           sameDomNode: document.querySelector(selectorMap[style]) === window.__preModuleClockEl,
-          hasSubtitlePending: document.documentElement.hasAttribute('data-clock-subtitle-pending'),
           hasClockPending: document.documentElement.hasAttribute('data-clock-pending'),
-          greetingVisible: !document.getElementById('greeting')?.hidden,
         };
       }, startupClockCase.style);
       assert.strictEqual(postModule.sameDomNode, true, `initClock() must adopt pre-hydrated ${startupClockCase.style} DOM without rebuilding`);
       assert.strictEqual(postModule.hasClockPending, false);
-      assert.strictEqual(postModule.hasSubtitlePending, false, 'initClock() must clear data-clock-subtitle-pending');
-      assert.strictEqual(postModule.greetingVisible, true);
       await clockContext.close();
     }
 
@@ -2401,6 +2515,7 @@ async function main() {
       }
       await sugPage.click('#mode-toggle [data-mode="wallpaper"]');
       await sugPage.click('#settings-tab-wallpaper');
+      await sugPage.click('#wallpaper-library-tab');
       await sugPage.setInputFiles('#wallpaper-photo-input', {
         name: 'issue7-wall.png',
         mimeType: 'image/png',
@@ -2551,6 +2666,7 @@ async function main() {
     await openSettings(darkLightPage);
     await darkLightPage.click('#mode-toggle [data-mode="wallpaper"]');
     await darkLightPage.click('#settings-tab-wallpaper');
+    await darkLightPage.click('#wallpaper-library-tab');
     await darkLightPage.setInputFiles('#wallpaper-photo-input', {
       name: 'dark-top-light-bottom.png',
       mimeType: 'image/png',
@@ -2562,9 +2678,9 @@ async function main() {
     await darkLightPage.click('#settings-close');
     await darkLightPage.waitForTimeout(300);
 
-    for (const surfaceMode of ['light', 'dark', 'auto']) {
+    for (const surfaceMode of ['light', 'dark']) {
       await darkLightPage.evaluate((mode) => {
-        window.__willowPreferences.write('wallpaperSurfaceMode', mode);
+        window.__theme.set(mode);
       }, surfaceMode);
       await darkLightPage.waitForTimeout(180);
 
@@ -2691,6 +2807,7 @@ async function main() {
     // #6 & #7: Rotation aria-disabled focusable + hint, empty CTA, drag-drop import, concise non-zero toast
     await openSettings(p2Page);
     await p2Page.click('#settings-tab-wallpaper');
+    await p2Page.click('#wallpaper-library-tab');
     await p2Page.waitForSelector('#wallpaper-empty-add-btn');
     await p2Page.click('#wallpaper-preferences-tab');
     await p2Page.waitForSelector('#wallpaper-rotation-hint:not([hidden])');
@@ -2950,6 +3067,7 @@ async function main() {
     await openSettings(tintPage);
     await tintPage.click('#mode-toggle [data-mode="wallpaper"]');
     await tintPage.click('#settings-tab-wallpaper');
+    await tintPage.click('#wallpaper-library-tab');
     await tintPage.setInputFiles('#wallpaper-photo-input', [
       { name: 'warm-amber.png', mimeType: 'image/png', buffer: warmAmberPng },
       { name: 'cool-ocean.png', mimeType: 'image/png', buffer: coolOceanPng },
@@ -3016,12 +3134,16 @@ async function main() {
         });
         const shortPage = await shortCtx.newPage();
         shortPage.on('pageerror', (err) => errors.push(`issue11-short-${variant.label}-${vp.height} pageerror: ${err.message}`));
+        await shortPage.clock.install();
         await shortPage.goto(`${baseUrl}/${variant.pagePath}`, { waitUntil: 'networkidle' });
         await shortPage.waitForSelector('#onboarding-card:not([hidden])');
-        await shortPage.click('#onboarding-next');
+        await shortPage.clock.fastForward(5200);
+        await shortPage.waitForFunction(() => !document.getElementById('onboarding-next').disabled);
         await shortPage.click('#onboarding-next');
         await shortPage.waitForFunction(() => document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'));
-        await shortPage.waitForTimeout(180);
+        await shortPage.clock.fastForward(5200);
+        await shortPage.waitForFunction(() => !document.getElementById('engine-toggle').classList.contains('onboarding-spotlight-locked'));
+        await shortPage.clock.runFor(200);
 
         const toggleHitInfo = await shortPage.evaluate(() => {
           const toggle = document.getElementById('engine-toggle');
@@ -3058,7 +3180,7 @@ async function main() {
 
         await shortPage.mouse.click(toggleHitInfo.cx, toggleHitInfo.cy);
         await shortPage.waitForSelector('#engine-dropdown.visible');
-        await shortPage.waitForTimeout(200);
+        await shortPage.clock.runFor(200);
 
         const settingsHitInfo = await shortPage.evaluate(() => {
           const dd = document.getElementById('engine-dropdown');
@@ -3199,6 +3321,7 @@ async function main() {
       });
       const tabPage = await tabCtx.newPage();
       tabPage.on('pageerror', (err) => errors.push(`issue11-tab-${variant.label} pageerror: ${err.message}`));
+      await tabPage.clock.install();
       await tabPage.goto(`${baseUrl}/${variant.pagePath}`, { waitUntil: 'networkidle' });
       await tabPage.waitForSelector('#onboarding-card:not([hidden])');
 
@@ -3226,20 +3349,24 @@ async function main() {
         }
       };
 
-      await verifyTabLoop(false, 'step1');
-      await tabPage.click('#onboarding-next');
-      await tabPage.waitForTimeout(80);
-      await verifyTabLoop(false, 'step2');
+      await verifyTabLoop(false, 'step1-locked');
+      await tabPage.clock.fastForward(5200);
+      await tabPage.waitForFunction(() => !document.getElementById('onboarding-next').disabled);
+      await verifyTabLoop(false, 'step1-unlocked');
       await tabPage.click('#onboarding-next');
       await tabPage.waitForFunction(() => document.getElementById('engine-toggle').classList.contains('onboarding-spotlight'));
-      await tabPage.waitForTimeout(80);
-      await verifyTabLoop(true, 'step3-spotlight');
+      await tabPage.clock.runFor(80);
+      await verifyTabLoop(false, 'step2-locked');
+      await tabPage.clock.fastForward(5200);
+      await tabPage.waitForFunction(() => !document.getElementById('engine-toggle').classList.contains('onboarding-spotlight-locked'));
+      await tabPage.clock.runFor(80);
+      await verifyTabLoop(true, 'step2-unlocked-spotlight');
 
       // Complete via Alt+, -> open Settings -> close Settings -> verify no leftover inert and focus is valid
       await tabPage.keyboard.press('Alt+,');
       await tabPage.waitForSelector('#settings-panel.is-open');
       await tabPage.click('#settings-close');
-      await tabPage.waitForTimeout(300);
+      await tabPage.clock.runFor(350);
       const afterCompleteInert = await tabPage.evaluate(() => ({
         anyInert: Boolean(document.querySelector('[inert]')),
         inputDisabled: document.getElementById('search-input').inert,
@@ -3247,22 +3374,30 @@ async function main() {
       }));
       assert.strictEqual(afterCompleteInert.anyInert, false, `${variant.label}: background inert must clear after onboarding completes`);
 
-      // Replay mode: Escape closes and restores focus to #search-input with zero inert remaining
+      // Replay mode: stays non-skippable (Escape does not close), then completes cleanly via Settings entry after 5s lock
       await openSettings(tabPage);
       await tabPage.click('#settings-tab-general');
       await tabPage.click('#onboarding-replay-btn');
+      await tabPage.clock.runFor(350);
       await tabPage.waitForSelector('#onboarding-card:not([hidden])');
-      await verifyTabLoop(false, 'replay-step1');
+      await verifyTabLoop(false, 'replay-step1-locked');
       await tabPage.keyboard.press('Escape');
-      await tabPage.waitForTimeout(120);
-      const afterReplayClose = await tabPage.evaluate(() => ({
+      await tabPage.clock.runFor(120);
+      assert.strictEqual(await tabPage.evaluate(() => document.getElementById('onboarding-card').hidden), false, `${variant.label}: replay onboarding must not close on Escape`);
+      await tabPage.clock.fastForward(5200);
+      await tabPage.click('#onboarding-next');
+      await tabPage.clock.fastForward(5200);
+      await tabPage.waitForFunction(() => !document.getElementById('engine-toggle').classList.contains('onboarding-spotlight-locked'));
+      await tabPage.keyboard.press('Alt+,');
+      await tabPage.waitForSelector('#settings-panel.is-open');
+      await tabPage.click('#settings-close');
+      await tabPage.clock.runFor(350);
+      const afterReplayComplete = await tabPage.evaluate(() => ({
         hidden: document.getElementById('onboarding-card').hidden,
         anyInert: Boolean(document.querySelector('[inert]')),
-        activeId: document.activeElement?.id || '',
       }));
-      assert.strictEqual(afterReplayClose.hidden, true);
-      assert.strictEqual(afterReplayClose.anyInert, false, `${variant.label}: inert must clear after replay Escape`);
-      assert.strictEqual(afterReplayClose.activeId, 'search-input', `${variant.label}: replay Escape must restore focus to #search-input`);
+      assert.strictEqual(afterReplayComplete.hidden, true);
+      assert.strictEqual(afterReplayComplete.anyInert, false, `${variant.label}: inert must clear after replay completion`);
 
       await tabCtx.close();
     }
@@ -3283,17 +3418,51 @@ async function main() {
       await dialPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
       await dialPage.evaluate(() => {
         window.__willowPreferences.write('clockStyle', 'mono');
-        window.__willowPreferences.write('clockSubtitleMode', 'none');
       });
       await dialPage.waitForTimeout(40);
       const monoInputTop = await dialPage.evaluate(() => document.getElementById('search-input').getBoundingClientRect().top);
 
+      // Verify all 9 clock styles share coordinated search bar anchor, serif preserves Georgia oldstyle figures with optical center shift
+      for (const clockStyle of ['serif', 'sans', 'stacked', 'flip', 'dotmatrix', 'editorial']) {
+        await dialPage.evaluate((s) => {
+          window.__willowPreferences.write('clockStyle', s);
+          window.__willowPreferences.write('showSeconds', false);
+        }, clockStyle);
+        await dialPage.waitForTimeout(30);
+        const alignInfo = await dialPage.evaluate(() => {
+          const cs = getComputedStyle(document.getElementById('time'));
+          return {
+            inpTop: document.getElementById('search-input').getBoundingClientRect().top,
+            fontFamily: cs.fontFamily,
+            fontVariantNumeric: cs.fontVariantNumeric,
+            transform: cs.transform,
+          };
+        });
+        assert(
+          Math.abs(alignInfo.inpTop - monoInputTop) <= 4,
+          `${vp.width}x${vp.height} ${clockStyle}: search input top (${alignInfo.inpTop}) must stay aligned with mono (${monoInputTop})`,
+        );
+        if (clockStyle === 'serif') {
+          assert(alignInfo.fontFamily.includes('Georgia'), `Serif clock must keep Georgia font stack, got ${alignInfo.fontFamily}`);
+          assert(!alignInfo.fontVariantNumeric.includes('lining-nums'), `Serif clock must preserve Georgia oldstyle figures, got ${alignInfo.fontVariantNumeric}`);
+          assert.notStrictEqual(alignInfo.transform, 'none', 'Serif clock must apply optical vertical centering transform');
+        }
+      }
+
       for (const dialStyle of ['analog', 'swiss']) {
         await dialPage.evaluate((s) => {
           window.__willowPreferences.write('clockStyle', s);
-          window.__willowPreferences.write('clockSubtitleMode', 'none');
           window.__willowPreferences.write('showSeconds', true);
         }, dialStyle);
+        if (dialStyle === 'swiss') {
+          const swissNumStyle = await dialPage.evaluate(() => {
+            const num = document.querySelector('#clock-stage .clock-swiss-num--quarter');
+            const cs = getComputedStyle(num);
+            return { fontSize: parseFloat(cs.fontSize), fontStyle: cs.fontStyle };
+          });
+          assert(swissNumStyle.fontSize >= 20, `Swiss quarter numerals must be enlarged (>= 20px in viewBox), got ${swissNumStyle.fontSize}`);
+          assert.strictEqual(swissNumStyle.fontStyle, 'italic', 'Swiss dial numerals must use italic art display style');
+        }
         await dialPage.click('#search-input');
         await dialPage.fill('#search-input', '');
         await dialPage.fill('#search-input', 'dial');

@@ -7,14 +7,10 @@ let settingsPanel = null;
 const t = (key, vars) => (window.__i18n ? window.__i18n.t(key, vars) : key);
 
 const clockApi = initClock();
-const onboardingApi = initOnboarding({
-  t,
-  onOpenSettings(returnFocus) {
-    settingsPanel?.open(returnFocus);
-  },
-});
+const onboardingApi = initOnboarding({ t });
 const searchApi = initSearch({
   openSettings(returnFocus) {
+    if (onboardingApi.isSettingsEntryLocked()) return;
     onboardingApi.completeBySettingsOpen();
     settingsPanel?.open(returnFocus);
   },

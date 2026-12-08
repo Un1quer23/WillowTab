@@ -1,6 +1,7 @@
 import { focusWhenAvailable, getFocusableElements, setPageInert } from './modal.js';
 
 const ONBOARDING_STORAGE_KEY = 'willowtab-onboarding-v1';
+export const ONBOARDING_STEP_LOCK_MS = 5000;
 
 export function shouldShowChromeFooterStep() {
   if (window.__willowPreferences?.isChromeStore) return true;
@@ -8,7 +9,30 @@ export function shouldShowChromeFooterStep() {
   return /\b(?:Headless)?Chrome\//.test(ua) && !/\bEdg\//.test(ua);
 }
 
-export function initOnboarding({ t, onOpenSettings }) {
+export function buildOnboardingSteps() {
+  const list = [];
+  if (shouldShowChromeFooterStep()) {
+    list.push({
+      id: 'footer',
+      titleKey: 'onboarding.step2.title',
+      descKey: 'onboarding.step2.desc',
+      spotlightEngine: false,
+      showFooterDiagram: true,
+      isPracticeStep: false,
+    });
+  }
+  list.push({
+    id: 'engine',
+    titleKey: 'onboarding.step1.title',
+    descKey: 'onboarding.step1.desc',
+    spotlightEngine: true,
+    showFooterDiagram: false,
+    isPracticeStep: true,
+  });
+  return list;
+}
+
+export function initOnboarding({ t }) {
   const backdrop = document.getElementById('onboarding-backdrop');
   const card = document.getElementById('onboarding-card');
   const stepBadge = document.getElementById('onboarding-step-badge');
@@ -16,20 +40,20 @@ export function initOnboarding({ t, onOpenSettings }) {
   const descEl = document.getElementById('onboarding-desc');
   const visualEl = document.getElementById('onboarding-visual');
   const actionHintEl = document.getElementById('onboarding-action-hint');
-  const skipBtn = document.getElementById('onboarding-skip');
+  const actionsEl = document.getElementById('onboarding-actions');
   const prevBtn = document.getElementById('onboarding-prev');
-  const openSettingsBtn = document.getElementById('onboarding-open-settings');
   const nextBtn = document.getElementById('onboarding-next');
   const engineToggle = document.getElementById('engine-toggle');
   const engineDropdown = document.getElementById('engine-dropdown');
 
-  if (!card || !stepBadge || !titleEl || !descEl || !nextBtn || !skipBtn) {
+  if (!card || !stepBadge || !titleEl || !descEl || !nextBtn) {
     return {
       maybeStart() {},
       start() {},
       close() {},
-      completeBySettingsOpen() {},
+      completeBySettingsOpen() { return false; },
       syncDropdownState() {},
+      isSettingsEntryLocked: () => false,
       isOpen: () => false,
     };
   }
@@ -37,8 +61,10 @@ export function initOnboarding({ t, onOpenSettings }) {
   let steps = [];
   let currentStepIndex = 0;
   let active = false;
-  let mandatory = false;
   let dropdownOpen = false;
+  let unlockedStepIds = new Set();
+  let lockUntil = 0;
+  let lockTimer = null;
 
   function markCompleted() {
     try {
@@ -54,35 +80,34 @@ export function initOnboarding({ t, onOpenSettings }) {
     }
   }
 
-  function buildSteps() {
-    const list = [
-      {
-        id: 'ready',
-        titleKey: 'onboarding.step3.title',
-        descKey: 'onboarding.step3.desc',
-        spotlightEngine: false,
-        showFooterDiagram: false,
-      },
-    ];
-    if (shouldShowChromeFooterStep()) {
-      list.push({
-        id: 'footer',
-        titleKey: 'onboarding.step2.title',
-        descKey: 'onboarding.step2.desc',
-        spotlightEngine: false,
-        showFooterDiagram: true,
-      });
+  function clearLockTimer() {
+    if (lockTimer !== null) {
+      clearTimeout(lockTimer);
+      lockTimer = null;
     }
-    list.push({
-      id: 'engine',
-      titleKey: 'onboarding.step1.title',
-      descKey: 'onboarding.step1.desc',
-      spotlightEngine: true,
-      showFooterDiagram: false,
-      isLast: true,
-      isPracticeStep: true,
-    });
-    return list;
+  }
+
+  function getRemainingLockSeconds(step = steps[currentStepIndex]) {
+    if (!active || !step || unlockedStepIds.has(step.id)) return 0;
+    const remainingMs = lockUntil - Date.now();
+    if (remainingMs <= 0) {
+      unlockedStepIds.add(step.id);
+      lockUntil = 0;
+      clearLockTimer();
+      return 0;
+    }
+    return Math.ceil(remainingMs / 1000);
+  }
+
+  function isCurrentStepLocked() {
+    return getRemainingLockSeconds(steps[currentStepIndex]) > 0;
+  }
+
+  function isSettingsEntryLocked() {
+    if (!active) return false;
+    const step = steps[currentStepIndex];
+    if (!step?.isPracticeStep) return true;
+    return getRemainingLockSeconds(step) > 0;
   }
 
   function buildFooterDiagram() {
@@ -106,15 +131,23 @@ export function initOnboarding({ t, onOpenSettings }) {
     return wrap;
   }
 
-  function renderActionHint(isMandatoryPractice) {
+  function renderActionHint(isPracticeStep, remainingSec = 0) {
     if (!actionHintEl) return;
     actionHintEl.textContent = '';
-    if (!isMandatoryPractice) {
+    if (!isPracticeStep) {
       actionHintEl.hidden = true;
+      delete actionHintEl.dataset.locked;
       return;
     }
-    const key = dropdownOpen ? 'onboarding.practiceHintMenuOpen' : 'onboarding.practiceHint';
-    const template = t(key);
+    const locked = remainingSec > 0;
+    actionHintEl.dataset.locked = locked ? 'true' : 'false';
+    let template;
+    if (locked) {
+      template = t('onboarding.practiceHintLocked', { seconds: remainingSec });
+    } else {
+      const key = dropdownOpen ? 'onboarding.practiceHintMenuOpen' : 'onboarding.practiceHint';
+      template = t(key);
+    }
     const marker = '{shortcut}';
     const parts = template.split(marker);
     parts.forEach((part, index) => {
@@ -158,8 +191,10 @@ export function initOnboarding({ t, onOpenSettings }) {
 
   function getAllowedFocusables(step) {
     const allowed = [...getFocusableElements(card)];
+    const locked = getRemainingLockSeconds(step) > 0;
     if (
       step?.spotlightEngine
+      && !locked
       && engineToggle
       && !engineToggle.disabled
       && !engineToggle.closest('[hidden], [inert]')
@@ -173,7 +208,8 @@ export function initOnboarding({ t, onOpenSettings }) {
   function isTargetAllowed(target, step) {
     if (!target || !(target instanceof Element)) return false;
     if (card.contains(target)) return true;
-    if (step?.spotlightEngine) {
+    const locked = getRemainingLockSeconds(step) > 0;
+    if (step?.spotlightEngine && !locked) {
       if (engineToggle && (target === engineToggle || engineToggle.contains(target))) return true;
       if (engineDropdown?.classList.contains('visible') && engineDropdown.contains(target)) return true;
     }
@@ -182,7 +218,14 @@ export function initOnboarding({ t, onOpenSettings }) {
 
   function syncMenuSpotlight(step) {
     if (!engineDropdown) return;
-    const shouldHighlight = Boolean(active && step?.spotlightEngine && dropdownOpen && engineDropdown.classList.contains('visible'));
+    const locked = getRemainingLockSeconds(step) > 0;
+    const shouldHighlight = Boolean(
+      active
+      && step?.spotlightEngine
+      && !locked
+      && dropdownOpen
+      && engineDropdown.classList.contains('visible'),
+    );
     engineDropdown.querySelectorAll('.engine-dropdown-settings').forEach((item) => {
       item.classList.toggle('onboarding-menu-spotlight', shouldHighlight);
       if (shouldHighlight && engineDropdown.scrollHeight > engineDropdown.clientHeight) {
@@ -336,14 +379,95 @@ export function initOnboarding({ t, onOpenSettings }) {
     });
   }
 
+  function syncLockUI(step, { justUnlocked = false } = {}) {
+    if (!active || !step) return;
+    const remainingSec = getRemainingLockSeconds(step);
+    const locked = remainingSec > 0;
+    const isPractice = Boolean(step.isPracticeStep);
+
+    if (engineToggle) {
+      const showSpotlight = Boolean(step.spotlightEngine);
+      engineToggle.classList.toggle('onboarding-spotlight', showSpotlight);
+      engineToggle.classList.toggle('onboarding-spotlight-locked', showSpotlight && locked);
+      if (showSpotlight && locked) {
+        engineToggle.setAttribute('aria-disabled', 'true');
+      } else {
+        engineToggle.removeAttribute('aria-disabled');
+      }
+    }
+
+    if (prevBtn) prevBtn.hidden = currentStepIndex === 0;
+
+    if (isPractice) {
+      nextBtn.hidden = true;
+      nextBtn.disabled = true;
+      nextBtn.setAttribute('aria-disabled', 'true');
+    } else {
+      nextBtn.hidden = false;
+      nextBtn.disabled = locked;
+      nextBtn.setAttribute('aria-disabled', String(locked));
+      nextBtn.textContent = locked
+        ? t('onboarding.nextLocked', { seconds: remainingSec })
+        : t('onboarding.next');
+    }
+
+    if (actionsEl) {
+      actionsEl.hidden = (prevBtn ? prevBtn.hidden : true) && nextBtn.hidden;
+    }
+
+    renderActionHint(isPractice, remainingSec);
+    syncMenuSpotlight(step);
+
+    if (justUnlocked) {
+      if (isPractice) {
+        if (document.activeElement !== prevBtn) {
+          engineToggle?.focus();
+        }
+        requestAnimationFrame(() => {
+          if (active && steps[currentStepIndex] === step) positionCard(step);
+        });
+      } else if (!nextBtn.hidden && !nextBtn.disabled) {
+        nextBtn.focus();
+      }
+    }
+  }
+
+  function scheduleStepLock(step) {
+    clearLockTimer();
+    if (!step || unlockedStepIds.has(step.id)) {
+      lockUntil = 0;
+      return;
+    }
+    lockUntil = Date.now() + ONBOARDING_STEP_LOCK_MS;
+
+    const tick = () => {
+      lockTimer = null;
+      if (!active || steps[currentStepIndex] !== step) return;
+      const remainingMs = lockUntil - Date.now();
+      if (remainingMs <= 0) {
+        unlockedStepIds.add(step.id);
+        lockUntil = 0;
+        syncLockUI(step, { justUnlocked: true });
+        return;
+      }
+      syncLockUI(step);
+      const msToNextSecond = ((remainingMs - 1) % 1000) + 1;
+      lockTimer = setTimeout(tick, Math.min(msToNextSecond, 200));
+    };
+
+    const initialRemainingMs = Math.max(0, lockUntil - Date.now());
+    const initialDelay = Math.min(((initialRemainingMs - 1) % 1000) + 1, 200);
+    lockTimer = setTimeout(tick, initialDelay);
+  }
+
   function renderStep() {
     const step = steps[currentStepIndex];
     if (!step) return;
     const total = steps.length;
-    const isLast = currentStepIndex === total - 1;
-    const isMandatoryPractice = mandatory && Boolean(step.isPracticeStep);
 
-    stepBadge.textContent = t('onboarding.badge', { step: currentStepIndex + 1, total });
+    stepBadge.textContent = total === 1
+      ? t('onboarding.badgeSingle')
+      : t('onboarding.badge', { step: currentStepIndex + 1, total });
     titleEl.textContent = t(step.titleKey);
     descEl.textContent = t(step.descKey);
 
@@ -357,21 +481,12 @@ export function initOnboarding({ t, onOpenSettings }) {
       }
     }
 
-    if (engineToggle) {
-      engineToggle.classList.toggle('onboarding-spotlight', Boolean(step.spotlightEngine));
-    }
+    scheduleStepLock(step);
     syncBackgroundInert(step, true);
-    syncMenuSpotlight(step);
+    syncLockUI(step);
 
-    skipBtn.hidden = mandatory;
-    if (prevBtn) prevBtn.hidden = currentStepIndex === 0;
-    if (openSettingsBtn) openSettingsBtn.hidden = mandatory || !isLast;
-    nextBtn.hidden = isMandatoryPractice;
-    nextBtn.textContent = t(isLast ? 'onboarding.finish' : 'onboarding.next');
-
-    renderActionHint(isMandatoryPractice);
-
-    if (isMandatoryPractice && document.activeElement === nextBtn) {
+    const locked = getRemainingLockSeconds(step) > 0;
+    if (step.isPracticeStep && !locked && document.activeElement === nextBtn) {
       engineToggle?.focus();
     } else if (!isTargetAllowed(document.activeElement, step)) {
       const allowed = getAllowedFocusables(step);
@@ -383,12 +498,16 @@ export function initOnboarding({ t, onOpenSettings }) {
 
   function close(restoreFocus = false, { force = false, markDone = true } = {}) {
     if (!active) return;
-    if (mandatory && !force) return;
+    if (!force) return;
     active = false;
-    mandatory = false;
     dropdownOpen = false;
+    lockUntil = 0;
+    clearLockTimer();
     if (markDone) markCompleted();
-    if (engineToggle) engineToggle.classList.remove('onboarding-spotlight');
+    if (engineToggle) {
+      engineToggle.classList.remove('onboarding-spotlight', 'onboarding-spotlight-locked');
+      engineToggle.removeAttribute('aria-disabled');
+    }
     engineDropdown?.querySelectorAll('.onboarding-menu-spotlight').forEach((item) => {
       item.classList.remove('onboarding-menu-spotlight');
     });
@@ -402,8 +521,9 @@ export function initOnboarding({ t, onOpenSettings }) {
   }
 
   function completeBySettingsOpen() {
-    if (!active) return;
+    if (!active || isSettingsEntryLocked()) return false;
     close(false, { force: true, markDone: true });
+    return true;
   }
 
   function syncDropdownState(isOpen) {
@@ -411,42 +531,50 @@ export function initOnboarding({ t, onOpenSettings }) {
     if (!active) return;
     const step = steps[currentStepIndex];
     syncMenuSpotlight(step);
-    renderActionHint(mandatory && Boolean(step?.isPracticeStep));
+    renderActionHint(Boolean(step?.isPracticeStep), getRemainingLockSeconds(step));
     requestAnimationFrame(() => {
       syncMenuSpotlight(step);
       positionCard(step);
     });
   }
 
-  function start({ mandatory: isMandatory = false } = {}) {
-    steps = buildSteps();
+  function start() {
+    clearLockTimer();
+    steps = buildOnboardingSteps();
     currentStepIndex = 0;
+    unlockedStepIds = new Set();
+    lockUntil = 0;
     active = true;
-    mandatory = Boolean(isMandatory);
     dropdownOpen = false;
     if (backdrop) backdrop.hidden = false;
     card.hidden = false;
     renderStep();
-    if (!nextBtn.hidden) nextBtn.focus();
-    else engineToggle?.focus();
+    const step = steps[currentStepIndex];
+    const allowed = getAllowedFocusables(step);
+    (allowed[0] || card).focus();
   }
 
   function maybeStart() {
     const panel = document.getElementById('settings-panel');
     if (hasCompleted() || (panel && !panel.hasAttribute('hidden'))) return;
-    start({ mandatory: true });
+    start();
   }
 
-  skipBtn.addEventListener('click', () => {
-    if (!mandatory) close(true, { markDone: true });
-  });
-  backdrop?.addEventListener('click', () => {
-    if (!mandatory) close(true, { markDone: true });
-  });
+  if (engineToggle) {
+    const blockLockedEngineInteraction = (event) => {
+      if (!active || !isSettingsEntryLocked()) return;
+      if (event.type === 'keydown' && !['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    engineToggle.addEventListener('click', blockLockedEngineInteraction, true);
+    engineToggle.addEventListener('keydown', blockLockedEngineInteraction, true);
+  }
 
   if (prevBtn) {
     prevBtn.addEventListener('click', () => {
       if (currentStepIndex > 0) {
+        clearLockTimer();
         currentStepIndex -= 1;
         renderStep();
       }
@@ -454,29 +582,16 @@ export function initOnboarding({ t, onOpenSettings }) {
   }
 
   nextBtn.addEventListener('click', () => {
+    if (isCurrentStepLocked()) return;
     if (currentStepIndex < steps.length - 1) {
+      clearLockTimer();
       currentStepIndex += 1;
       renderStep();
-    } else if (!mandatory) {
-      close(true, { markDone: true });
     }
   });
 
-  if (openSettingsBtn) {
-    openSettingsBtn.addEventListener('click', () => {
-      if (mandatory) return;
-      close(false, { force: true, markDone: true });
-      onOpenSettings?.(engineToggle);
-    });
-  }
-
   document.addEventListener('keydown', (event) => {
     if (!active) return;
-    if (event.key === 'Escape' && !mandatory && !event.defaultPrevented) {
-      event.preventDefault();
-      close(true, { markDone: true });
-      return;
-    }
     if (event.key === 'Tab') {
       const step = steps[currentStepIndex];
       const allowed = getAllowedFocusables(step);
@@ -511,12 +626,15 @@ export function initOnboarding({ t, onOpenSettings }) {
     });
   });
 
+  window.addEventListener('pagehide', clearLockTimer);
+
   return {
     maybeStart,
     start,
     close,
     completeBySettingsOpen,
     syncDropdownState,
+    isSettingsEntryLocked,
     isOpen: () => active,
   };
 }

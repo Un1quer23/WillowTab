@@ -17,11 +17,20 @@
     --font-mono: 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', 'Fira Code', 'Menlo', 'Consolas', 'Courier New', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', monospace;
     --font-body: var(--font-ui);
     --text-shadow-time: 0 2px 12px rgba(8, 36, 68, 0.14);
-    --text-shadow-greeting: 0 1px 6px rgba(8, 36, 68, 0.1);
-    --clock-flip-bg: var(--input-bg);
+    --text-shadow-clock-subtle: 0 1px 6px rgba(8, 36, 68, 0.1);
+    --clock-flip-bg: color-mix(in srgb, var(--input-bg) 38%, transparent);
     --clock-flip-text: var(--canvas-large-text);
-    --clock-flip-border: color-mix(in srgb, var(--border) 82%, transparent);
+    --clock-flip-border: rgba(255, 255, 255, 0.58);
     --clock-flip-hinge: color-mix(in srgb, var(--canvas-large-text) 14%, transparent);
+    --clock-flip-hinge-highlight: rgba(255, 255, 255, 0.44);
+    --clock-flip-sheen: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.36) 0%,
+      rgba(255, 255, 255, 0.08) 48%,
+      rgba(12, 32, 58, 0.04) 50%,
+      rgba(255, 255, 255, 0.04) 100%
+    );
+    --clock-flip-shadow: 0 8px 24px rgba(8, 32, 62, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(8, 32, 62, 0.06);
     --clock-swiss-accent: #d83b2d;
     --wallpaper-background-color: #131e2c;
     --wallpaper-text-color: var(--text-primary);
@@ -79,8 +88,10 @@
     --search-glass-sheen: none;
     --search-glass-inner-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
     --search-control-glow: none;
+    --canvas-text-scale: 1.03;
     --search-motto-optical-y: 0px;
-    --search-motto-scale: 1;
+    --search-motto-scale: 1.06;
+    --search-motto-cjk-scale: 1.02;
   }
 
   @media (min-width: 1920px) {
@@ -96,13 +107,17 @@
   }
 
   html[data-font="serif"] {
+    --canvas-text-scale: 1;
     --search-motto-optical-y: 0.04em;
-    --search-motto-scale: 1.04;
+    --search-motto-scale: 1.02;
+    --search-motto-cjk-scale: 1;
   }
 
   html[data-font="mono"] {
+    --canvas-text-scale: 0.98;
     --search-motto-optical-y: 0.04em;
     --search-motto-scale: 0.96;
+    --search-motto-cjk-scale: 1;
   }
 
   /* Search Bar Style 1: Crystal Vista (airy frosted translucent + 1px specular ridge + soft glow) */
@@ -201,6 +216,18 @@
   /* Dark mode UI chrome, refined neutral smoked charcoal settings panel, modal, toast & focus ring tokens */
   html[data-color-scheme="dark"] {
     color-scheme: dark;
+    --clock-flip-bg: color-mix(in srgb, var(--input-bg) 42%, transparent);
+    --clock-flip-border: rgba(255, 255, 255, 0.18);
+    --clock-flip-hinge: rgba(0, 6, 16, 0.42);
+    --clock-flip-hinge-highlight: rgba(255, 255, 255, 0.12);
+    --clock-flip-sheen: linear-gradient(
+      180deg,
+      rgba(210, 236, 255, 0.15) 0%,
+      rgba(210, 236, 255, 0.03) 48%,
+      rgba(0, 6, 16, 0.14) 50%,
+      rgba(255, 255, 255, 0.02) 100%
+    );
+    --clock-flip-shadow: 0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
     --clock-swiss-accent: #f05a4d;
     --scrollbar-thumb: rgba(255, 255, 255, 0.2);
     --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
@@ -634,6 +661,10 @@
       border-color 240ms var(--ease-drawer);
   }
 
+  :root {
+    --clock-stage-base-h: 94px;
+  }
+
   .container {
     position: relative;
     z-index: 1;
@@ -646,34 +677,61 @@
     padding: var(--stage-pad-top, 40px) 24px var(--stage-pad-bottom, 40px);
   }
 
-  html:is([data-clock-style="analog"], [data-clock-style="swiss"]) {
-    --stage-gap: 32px;
+  html[data-clock-style="stacked"] {
+    --stage-gap: 34px;
     --stage-pad-top: 40px;
-    --stage-pad-bottom: calc(40px + var(--clock-analog-size) - 96px);
-    --clock-analog-size: clamp(128px, min(17vw, 22dvh), 176px);
+    --stage-pad-bottom: calc(var(--stage-pad-top, 40px) + 15px);
+  }
+
+  html:is([data-clock-style="analog"], [data-clock-style="swiss"]) {
+    --stage-gap: 34px;
+    --stage-pad-top: 40px;
+    --clock-analog-size: clamp(124px, min(14.5vw, 19.5dvh), 152px);
+    --stage-pad-bottom: calc(var(--stage-pad-top, 40px) + var(--clock-analog-size) - calc(var(--clock-stage-base-h, 94px) + 6px));
   }
 
   @media (min-width: 1920px) {
+    :root {
+      --clock-stage-base-h: clamp(104px, 5.4vw, 120px);
+    }
+
     .container {
       gap: var(--stage-gap, 48px);
       max-width: 740px;
     }
 
+    html[data-clock-style="stacked"] {
+      --stage-gap: 42px;
+      --stage-pad-bottom: calc(var(--stage-pad-top, 40px) + 14px);
+    }
+
     html:is([data-clock-style="analog"], [data-clock-style="swiss"]) {
-      --stage-gap: 38px;
-      --stage-pad-bottom: calc(40px + var(--clock-analog-size) - 98px);
-      --clock-analog-size: clamp(172px, min(11vw, 21.5dvh), 208px);
+      --stage-gap: 40px;
+      --clock-analog-size: clamp(158px, min(9.5vw, 18.5dvh), 192px);
+      --stage-pad-bottom: calc(var(--stage-pad-top, 40px) + var(--clock-analog-size) - calc(var(--clock-stage-base-h) + 8px));
     }
   }
 
   @media (max-width: 480px) {
+    :root {
+      --clock-stage-base-h: 58px;
+    }
+
     .container {
       gap: 28px;
       padding: 24px 16px;
     }
+
+    html:is([data-clock-style="analog"], [data-clock-style="swiss"]) {
+      --clock-analog-size: clamp(112px, 32vw, 136px);
+    }
   }
 
   @media (max-height: 500px) {
+    :root {
+      --clock-stage-base-h: 56px;
+    }
+
     .newtab-stage {
       align-items: flex-start;
       overflow-y: auto;
@@ -701,6 +759,7 @@
     display: flex;
     justify-content: center;
     align-items: center;
+    min-height: var(--clock-stage-base-h, 94px);
     max-width: 100%;
   }
 
@@ -710,19 +769,16 @@
 
   html[data-clock-pending="true"][data-clock-style="analog"] #clock-stage,
   html[data-clock-pending="true"][data-clock-style="swiss"] #clock-stage {
-    min-height: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
+    min-height: var(--clock-analog-size, clamp(124px, min(14.5vw, 19.5dvh), 152px));
   }
 
-  html[data-clock-pending="true"][data-clock-style="flip"] #clock-stage {
-    min-height: clamp(64px, 9.5vw, 96px);
-  }
-
+  html[data-clock-pending="true"][data-clock-style="flip"] #clock-stage,
   html[data-clock-pending="true"][data-clock-style="dotmatrix"] #clock-stage {
-    min-height: clamp(56px, 8vw, 84px);
+    min-height: var(--clock-stage-base-h, 94px);
   }
 
   html[data-clock-pending="true"][data-clock-style="stacked"] #clock-stage {
-    min-height: calc(clamp(2.85rem, 7vw, 4.5rem) * 1.88 + 2px);
+    min-height: calc(clamp(2.55rem, 6vw, 3.9rem) * 1.8 + 3px);
   }
 
   .time-display {
@@ -741,46 +797,62 @@
     white-space: nowrap;
   }
 
+  .time-display--mono {
+    font-size: clamp(3.7rem, 8.4vw, 5.8rem);
+    -webkit-text-stroke: 0.7px currentColor;
+    paint-order: stroke fill;
+    transform: translateY(0.04em);
+  }
+
   .time-display--serif {
     font-family: Georgia, 'Times New Roman', 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STZhongsong', serif;
+    font-size: clamp(3.85rem, 8.8vw, 6rem);
     font-weight: 500;
+    line-height: 0.86;
     letter-spacing: -0.015em;
+    transform: translateY(-0.08em);
   }
 
   .time-display--sans {
-    font-family: var(--font-ui);
+    font-family: 'Segoe UI Variable Display', 'SF Pro Display', 'Inter', var(--font-ui);
     font-weight: 300;
-    letter-spacing: -0.03em;
+    letter-spacing: 0.03em;
+    transform: translateY(-0.04em) scaleX(1.06);
   }
 
   .time-display--stacked {
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: 3px;
     font-family: var(--font-ui);
-    font-size: clamp(2.85rem, 7vw, 4.5rem);
-    font-weight: 600;
-    line-height: 0.94;
+    font-size: clamp(2.55rem, 6vw, 3.9rem);
+    font-weight: 500;
+    line-height: 0.9;
     letter-spacing: -0.03em;
   }
 
   .clock-stacked-bottom {
+    position: relative;
     display: inline-flex;
     align-items: baseline;
-    gap: 0.16em;
+    justify-content: center;
   }
 
   .clock-stacked-seconds {
-    font-size: 0.42em;
+    position: absolute;
+    left: calc(100% + 0.14em);
+    bottom: 0.08em;
+    font-size: 0.4em;
     font-weight: 500;
-    opacity: 0.85;
+    line-height: 1;
+    opacity: 0.9;
   }
 
   .clock-period {
     font-size: 0.3em;
     font-weight: 500;
     letter-spacing: 0.08em;
-    opacity: 0.84;
+    opacity: 0.86;
   }
 
   .clock-period--stacked {
@@ -793,7 +865,7 @@
     font-size: 0.8rem;
     letter-spacing: 0.08em;
     color: var(--canvas-large-text);
-    text-shadow: var(--text-shadow-greeting);
+    text-shadow: var(--text-shadow-clock-subtle);
   }
 
   .clock-period--flip {
@@ -817,8 +889,8 @@
   }
 
   .clock-analog-svg {
-    width: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
-    height: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
+    width: var(--clock-analog-size, clamp(124px, min(14.5vw, 19.5dvh), 152px));
+    height: var(--clock-analog-size, clamp(124px, min(14.5vw, 19.5dvh), 152px));
     overflow: visible;
     filter: drop-shadow(0 3px 10px rgba(8, 28, 56, 0.16));
   }
@@ -827,19 +899,19 @@
     fill: none;
     stroke: currentColor;
     stroke-width: 3;
-    opacity: 0.88;
+    opacity: 1;
   }
 
   .clock-analog-tick {
     stroke: currentColor;
     stroke-width: 1.8;
     stroke-linecap: round;
-    opacity: 0.48;
+    opacity: 0.68;
   }
 
   .clock-analog-tick--major {
     stroke-width: 2.6;
-    opacity: 0.88;
+    opacity: 1;
   }
 
   .clock-analog-hand {
@@ -857,7 +929,7 @@
 
   .clock-analog-hand--second {
     stroke-width: 1.8;
-    opacity: 0.9;
+    opacity: 0.98;
   }
 
   .clock-analog-pivot {
@@ -865,9 +937,9 @@
   }
 
   .clock-flip {
-    --flip-card-w: clamp(46px, 7vw, 72px);
-    --flip-card-h: clamp(64px, 9.5vw, 96px);
-    --flip-font: clamp(2rem, 4.4vw, 3.25rem);
+    --flip-card-w: clamp(44px, 6.2vw, 64px);
+    --flip-card-h: clamp(60px, 8.2vw, 84px);
+    --flip-font: clamp(1.85rem, 4vw, 2.95rem);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -878,9 +950,9 @@
   }
 
   .clock-flip[data-has-seconds="true"] {
-    --flip-card-w: clamp(32px, 5.8vw, 62px);
-    --flip-card-h: clamp(48px, 8.2vw, 84px);
-    --flip-font: clamp(1.45rem, 3.6vw, 2.75rem);
+    --flip-card-w: clamp(32px, 5.2vw, 54px);
+    --flip-card-h: clamp(46px, 7vw, 72px);
+    --flip-font: clamp(1.38rem, 3.3vw, 2.45rem);
     gap: 5px;
   }
 
@@ -894,7 +966,7 @@
     font-size: calc(var(--flip-font) * 0.72);
     font-weight: 600;
     color: var(--canvas-large-text);
-    opacity: 0.72;
+    opacity: 0.95;
     line-height: 1;
     padding-bottom: 4px;
   }
@@ -909,20 +981,18 @@
     height: var(--flip-card-h);
     border-radius: min(var(--radius-ui), 14px);
     border: 1px solid var(--clock-flip-border);
-    background: var(--clock-flip-bg);
-    background-image: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.24) 0%,
-      rgba(255, 255, 255, 0) 50%,
-      rgba(0, 0, 0, 0.03) 100%
-    );
+    background-color: var(--clock-flip-bg);
+    background-image: var(--clock-flip-sheen);
+    backdrop-filter: blur(18px) saturate(165%);
+    -webkit-backdrop-filter: blur(18px) saturate(165%);
     color: var(--clock-flip-text);
-    box-shadow: var(--shadow-md);
+    box-shadow: var(--clock-flip-shadow);
     font-size: var(--flip-font);
-    font-weight: 600;
+    font-weight: 560;
     line-height: 1;
     overflow: hidden;
     user-select: none;
+    transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
   }
 
   .clock-flip-card.is-flipping {
@@ -965,6 +1035,7 @@
     top: 50%;
     height: 1px;
     background: var(--clock-flip-hinge);
+    box-shadow: 0 1px 0 var(--clock-flip-hinge-highlight);
     pointer-events: none;
   }
 
@@ -977,8 +1048,8 @@
   }
 
   .clock-swiss-svg {
-    width: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
-    height: var(--clock-analog-size, clamp(128px, min(17vw, 22dvh), 176px));
+    width: var(--clock-analog-size, clamp(124px, min(14.5vw, 19.5dvh), 152px));
+    height: var(--clock-analog-size, clamp(124px, min(14.5vw, 19.5dvh), 152px));
     overflow: visible;
     filter: drop-shadow(0 3px 10px rgba(8, 28, 56, 0.14));
   }
@@ -987,7 +1058,7 @@
     fill: none;
     stroke: currentColor;
     stroke-width: 1;
-    opacity: 0.1;
+    opacity: 0.18;
   }
 
   .clock-swiss-tick {
@@ -996,33 +1067,34 @@
   }
 
   .clock-swiss-tick--minute {
-    stroke-width: 1.1;
-    opacity: 0.36;
+    stroke-width: 1;
+    opacity: 0.52;
   }
 
   .clock-swiss-tick--hour {
-    stroke-width: 2.5;
-    opacity: 0.84;
+    stroke-width: 2;
+    opacity: 0.94;
   }
 
   .clock-swiss-tick--quarter {
-    stroke-width: 3.4;
-    opacity: 0.96;
+    stroke-width: 2.8;
+    opacity: 1;
   }
 
   .clock-swiss-num {
     fill: currentColor;
-    font-family: var(--font-ui);
-    font-size: 12.6px;
-    font-weight: 450;
-    opacity: 0.82;
+    font-family: 'Bodoni MT', 'Didot', 'Bodoni 72', 'Baskerville Old Face', 'Baskerville', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+    font-size: 19px;
+    font-weight: 600;
+    font-style: italic;
+    opacity: 1;
     user-select: none;
   }
 
   .clock-swiss-num--quarter {
-    font-size: 14.2px;
-    font-weight: 600;
-    opacity: 0.96;
+    font-size: 24px;
+    font-weight: 700;
+    opacity: 1;
   }
 
   .clock-swiss-hand {
@@ -1031,16 +1103,16 @@
   }
 
   .clock-swiss-hand--hour {
-    stroke-width: 5.8;
+    stroke-width: 5.2;
   }
 
   .clock-swiss-hand--minute {
-    stroke-width: 3.8;
+    stroke-width: 3.4;
   }
 
   .clock-swiss-hand--second {
     stroke: var(--clock-swiss-accent);
-    stroke-width: 1.8;
+    stroke-width: 1.6;
     stroke-linecap: round;
   }
 
@@ -1056,8 +1128,8 @@
     font-weight: 500;
     letter-spacing: 0.14em;
     color: var(--canvas-large-text);
-    opacity: 0.78;
-    text-shadow: var(--text-shadow-greeting);
+    opacity: 0.86;
+    text-shadow: var(--text-shadow-clock-subtle);
   }
 
   /* Clock Style: Nothing-inspired Circular Dot-Matrix Display */
@@ -1072,7 +1144,7 @@
 
   .clock-dotmatrix-svg {
     display: block;
-    height: clamp(56px, 8vw, 84px);
+    height: clamp(48px, 6.2vw, 68px);
     width: auto;
     max-width: 100%;
     overflow: visible;
@@ -1090,11 +1162,11 @@
   }
 
   .clock-dotmatrix-colon .clock-dot.is-on {
-    opacity: 0.84;
+    opacity: 0.98;
   }
 
   .clock-dotmatrix-seconds .clock-dot.is-on {
-    opacity: 0.78;
+    opacity: 0.88;
   }
 
   .clock-period--dotmatrix {
@@ -1104,8 +1176,8 @@
     font-weight: 500;
     letter-spacing: 0.14em;
     color: var(--canvas-large-text);
-    opacity: 0.72;
-    text-shadow: var(--text-shadow-greeting);
+    opacity: 0.86;
+    text-shadow: var(--text-shadow-clock-subtle);
   }
 
   /* Clock Style: Editorial Italic Serif with Hairline Divider */
@@ -1113,12 +1185,13 @@
     gap: 0;
     align-items: baseline;
     font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
-    font-size: clamp(3.75rem, 8.6vw, 5.9rem);
+    font-size: clamp(3.5rem, 8vw, 5.45rem);
     font-weight: 400;
     font-style: italic;
     line-height: 1;
     letter-spacing: -0.01em;
     font-variant-numeric: lining-nums tabular-nums;
+    transform: translateY(0.02em);
   }
 
   .clock-editorial-divider {
@@ -1141,7 +1214,7 @@
     height: 0.66em;
     border-radius: 1px;
     background: var(--canvas-large-text);
-    opacity: 0.36;
+    opacity: 0.54;
     transform: translate(-50%, -50%) rotate(13deg);
   }
 
@@ -1158,7 +1231,7 @@
     font-size: 0.34em;
     font-weight: 400;
     letter-spacing: 0.06em;
-    opacity: 0.62;
+    opacity: 0.86;
   }
 
   .clock-period--editorial {
@@ -1167,51 +1240,7 @@
     font-size: 0.24em;
     font-weight: 500;
     letter-spacing: 0.18em;
-    opacity: 0.68;
-  }
-
-  .greeting {
-    margin-top: 12px;
-    font-family: var(--font-body);
-    font-size: clamp(0.95rem, 2.2vw, 1.15rem);
-    font-weight: 400;
-    line-height: 1.45;
-    color: var(--canvas-text-secondary);
-    letter-spacing: 0.03em;
-    font-variant-numeric: lining-nums tabular-nums;
-    text-rendering: optimizeLegibility;
-    text-shadow: var(--text-shadow-greeting);
-  }
-
-  html[data-font="mono"] .greeting {
-    font-size: clamp(0.92rem, 2.05vw, 1.08rem);
-    letter-spacing: 0.04em;
-  }
-
-  html[data-font="serif"] .greeting {
-    letter-spacing: 0.04em;
-  }
-
-  html[data-clock-subtitle-pending="true"] .greeting[hidden] {
-    display: block;
-    visibility: hidden;
-  }
-
-  html[data-clock-subtitle-pending="true"] .greeting[hidden]::after {
-    content: '\00a0';
-  }
-
-  .greeting[data-interactive="true"] {
-    cursor: pointer;
-    transition: opacity var(--duration-fast) ease;
-  }
-
-  .greeting[data-interactive="true"]:hover {
-    opacity: 0.82;
-  }
-
-  .greeting[hidden] {
-    display: none;
+    opacity: 0.86;
   }
 
   /* Search Area & 3 Selectable Search Glass Styles */
@@ -1324,6 +1353,20 @@
       0 0 0 6px var(--accent),
       0 0 26px rgba(94, 200, 255, 0.85);
     animation: aeroSpotlightPulse 1.8s ease-in-out infinite;
+  }
+
+  .engine-toggle.onboarding-spotlight.onboarding-spotlight-locked {
+    cursor: not-allowed;
+  }
+
+  .engine-toggle.onboarding-spotlight.onboarding-spotlight-locked .search-control-visual,
+  .engine-toggle.onboarding-spotlight.onboarding-spotlight-locked:hover .search-control-visual,
+  .engine-toggle.onboarding-spotlight.onboarding-spotlight-locked:focus-visible .search-control-visual {
+    opacity: 0.78;
+    box-shadow:
+      0 0 0 2px rgba(255, 255, 255, 0.88),
+      0 0 0 5px color-mix(in srgb, var(--accent) 55%, transparent);
+    animation: none;
   }
 
   @keyframes aeroSpotlightPulse {
@@ -1455,7 +1498,7 @@
     -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(165%);
     color: var(--search-input-text);
     font-family: var(--font-body);
-    font-size: 1.05rem;
+    font-size: calc(1.05rem * var(--canvas-text-scale, 1));
     line-height: 1.3;
     outline: none;
     user-select: text;
@@ -1498,7 +1541,7 @@
   }
 
   .search-motto[data-cjk="true"] {
-    font-size: var(--search-motto-base-size);
+    font-size: calc(var(--search-motto-base-size) * var(--search-motto-cjk-scale, 1));
     font-style: normal;
     letter-spacing: 0.02em;
   }
@@ -1595,7 +1638,7 @@
     cursor: pointer;
     color: var(--search-input-text);
     font-family: var(--font-body);
-    font-size: 0.92rem;
+    font-size: calc(0.92rem * var(--canvas-text-scale, 1));
     transition: background-color var(--transition-fast);
   }
 
@@ -2267,11 +2310,47 @@
     box-shadow: 0 0 0 2px var(--panel-bg), 0 0 0 4px var(--selection-stroke-color);
   }
 
+  .settings-inline-hint-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 7px 4px 0;
+  }
+
+  .settings-inline-hint-row[hidden] {
+    display: none;
+  }
+
   .settings-inline-hint {
     margin: 7px 4px 0;
     color: var(--text-tertiary);
     font-size: 0.84rem;
     line-height: 1.45;
+  }
+
+  .settings-inline-hint-row .settings-inline-hint {
+    margin: 0;
+  }
+
+  .settings-inline-link {
+    border: 0;
+    background: transparent;
+    padding: 2px 4px;
+    border-radius: 6px;
+    color: var(--panel-accent-text);
+    font-family: var(--font-ui);
+    font-size: 0.84rem;
+    font-weight: 500;
+    line-height: 1.4;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color var(--duration-fast) ease, opacity var(--duration-fast) ease;
+  }
+
+  .settings-inline-link:hover {
+    color: var(--panel-control-hover-text);
+    text-decoration: underline;
   }
 
   .settings-inline-hint[hidden] {
@@ -3282,36 +3361,48 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 28px;
-    font-size: 1.08rem;
+    min-height: 32px;
+    height: 32px;
+    font-size: 1.2rem;
     line-height: 1;
     color: var(--panel-heading-text);
   }
 
   .clock-style-preview--mono {
     font-family: 'Courier New', 'Menlo', monospace;
+    font-size: 1.3rem;
+    font-weight: 500;
+    letter-spacing: -0.05em;
+    -webkit-text-stroke: 0.35px currentColor;
+    paint-order: stroke fill;
   }
 
   .clock-style-preview--serif {
     font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.38rem;
+    line-height: 0.86;
+    transform: translateY(-0.07em);
   }
 
   .clock-style-preview--sans {
-    font-family: var(--font-ui);
-    font-weight: 300;
+    font-family: 'Segoe UI Variable Display', 'SF Pro Display', 'Inter', var(--font-ui);
+    font-size: 1.24rem;
+    font-weight: 400;
+    letter-spacing: 0.02em;
   }
 
   .clock-style-preview--stacked {
     flex-direction: column;
     font-family: var(--font-ui);
-    font-size: 0.78rem;
-    font-weight: 700;
-    line-height: 0.92;
+    font-size: 0.96rem;
+    font-weight: 650;
+    line-height: 0.88;
   }
 
   .clock-style-preview--analog svg {
-    width: 26px;
-    height: 26px;
+    display: block;
+    width: 30px;
+    height: 30px;
   }
 
   .clock-style-preview--flip {
@@ -3319,16 +3410,52 @@
   }
 
   .clock-preview-chip {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 4px 5px;
+    min-width: 24px;
+    height: 23px;
+    padding: 0 4px;
     border-radius: 5px;
-    border: 1px solid color-mix(in srgb, var(--panel-border) 70%, transparent);
-    background: color-mix(in srgb, var(--panel-input-bg) 82%, transparent);
-    font-size: 0.74rem;
+    border: 1px solid rgba(255, 255, 255, 0.62);
+    background-color: color-mix(in srgb, var(--panel-input-bg) 44%, transparent);
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.34) 0%,
+      rgba(255, 255, 255, 0.06) 49%,
+      rgba(12, 32, 58, 0.05) 50%,
+      rgba(255, 255, 255, 0.04) 100%
+    );
+    box-shadow: 0 2px 6px rgba(10, 28, 52, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    font-size: 0.8rem;
     font-weight: 700;
     font-family: var(--font-ui);
+    overflow: hidden;
+  }
+
+  .clock-preview-chip::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    background: color-mix(in srgb, currentColor 16%, transparent);
+    pointer-events: none;
+  }
+
+  html[data-color-scheme="dark"] .clock-preview-chip {
+    border-color: rgba(255, 255, 255, 0.18);
+    background-color: rgba(255, 255, 255, 0.08);
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.02) 49%,
+      rgba(0, 0, 0, 0.18) 50%,
+      transparent 100%
+    );
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 
   .clock-style-preview--swiss svg {
@@ -3339,16 +3466,17 @@
 
   .clock-style-preview--dotmatrix svg {
     display: block;
-    width: 56px;
-    height: 17px;
+    width: 48px;
+    height: 15px;
   }
 
   .clock-style-preview--editorial {
-    gap: 4px;
+    gap: 3px;
     font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
-    font-size: 1.1rem;
+    font-size: 1.22rem;
     font-style: italic;
     font-weight: 400;
+    font-variant-numeric: lining-nums tabular-nums;
   }
 
   .clock-preview-editorial-bar {
@@ -3356,7 +3484,7 @@
     width: 1px;
     height: 15px;
     background: currentColor;
-    opacity: 0.4;
+    opacity: 0.58;
     transform: rotate(12deg);
   }
 
@@ -3365,7 +3493,6 @@
     white-space: nowrap;
   }
 
-  #clock-subtitle-custom-row:not([hidden]),
   #search-motto-custom-row:not([hidden]) {
     margin-top: 10px;
   }
@@ -3602,6 +3729,10 @@
     display: none;
   }
 
+  .onboarding-card:focus {
+    outline: none;
+  }
+
   .onboarding-header {
     display: flex;
     align-items: center;
@@ -3620,22 +3751,6 @@
     font-size: 0.82rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-  }
-
-  .onboarding-skip {
-    padding: 5px 10px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--panel-control-secondary);
-    font-family: var(--font-ui);
-    font-size: 0.88rem;
-    cursor: pointer;
-  }
-
-  .onboarding-skip:hover {
-    background: var(--segment-hover-bg);
-    color: var(--panel-control-hover-text);
   }
 
   .onboarding-title {
@@ -3711,8 +3826,8 @@
     white-space: nowrap;
   }
 
-  .onboarding-skip[hidden],
-  .onboarding-action-hint[hidden] {
+  .onboarding-action-hint[hidden],
+  .onboarding-actions[hidden] {
     display: none;
   }
 
@@ -3725,7 +3840,16 @@
     color: var(--panel-heading-text);
     font-size: 0.93rem;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
     line-height: 1.48;
+    transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  }
+
+  .onboarding-action-hint[data-locked="true"] {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--panel-border) 82%, transparent);
+    background: color-mix(in srgb, var(--panel-bg-secondary) 78%, transparent);
+    color: var(--panel-text-secondary);
   }
 
   .onboarding-kbd {
@@ -3741,22 +3865,6 @@
     font-weight: 600;
     line-height: 1.35;
     white-space: nowrap;
-  }
-
-  .engine-dropdown-settings.onboarding-menu-spotlight {
-    background: color-mix(in srgb, var(--panel-accent-subtle) 90%, #ffffff);
-    color: var(--panel-accent-text);
-    font-weight: 600;
-    box-shadow:
-      0 0 0 2px #ffffff,
-      0 0 0 4px var(--panel-accent),
-      0 0 18px rgba(94, 200, 255, 0.55);
-    animation: aeroSpotlightPulse 1.8s ease-in-out infinite;
-  }
-
-  body.has-wallpaper .engine-dropdown-settings.onboarding-menu-spotlight {
-    background: rgba(240, 248, 255, 0.94);
-    color: #125899;
   }
 
   .onboarding-actions {
@@ -3776,6 +3884,15 @@
 
   .onboarding-actions .action-btn[hidden] {
     display: none;
+  }
+
+  .onboarding-actions .action-btn {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .onboarding-actions .action-btn:disabled {
+    opacity: 0.62;
+    cursor: not-allowed;
   }
 
   /* Toast */
@@ -3837,7 +3954,7 @@
     .search-input {
       padding-top: 19px;
       padding-bottom: 17px;
-      font-size: 1.125rem;
+      font-size: calc(1.125rem * var(--canvas-text-scale, 1));
     }
 
     .search-motto {
@@ -3851,7 +3968,7 @@
     .suggest-item {
       gap: 21px;
       padding: 10px 20px 10px 21px;
-      font-size: 0.98rem;
+      font-size: calc(0.98rem * var(--canvas-text-scale, 1));
     }
 
     .suggest-icon {
@@ -3877,35 +3994,39 @@
     }
 
     .time-display {
-      font-size: clamp(5.5rem, 4.6vw, 7rem);
+      font-size: clamp(6rem, 5vw, 7rem);
+    }
+
+    .time-display--mono {
+      font-size: clamp(6.3rem, 5.25vw, 7.35rem);
+    }
+
+    .time-display--serif {
+      font-size: clamp(6.55rem, 5.45vw, 7.65rem);
     }
 
     .time-display--stacked {
-      font-size: clamp(4.5rem, 3.8vw, 5.6rem);
+      font-size: clamp(4.15rem, 3.45vw, 4.95rem);
     }
 
     .clock-dotmatrix-svg {
-      height: clamp(80px, 5.2vw, 100px);
+      height: clamp(72px, 4vw, 86px);
     }
 
     .time-display--editorial {
-      font-size: clamp(5.6rem, 4.8vw, 7.2rem);
+      font-size: clamp(5.9rem, 4.9vw, 6.9rem);
     }
 
     .clock-flip {
-      --flip-card-w: clamp(72px, 4.5vw, 88px);
-      --flip-card-h: clamp(96px, 6vw, 118px);
-      --flip-font: clamp(3.25rem, 2.8vw, 4rem);
+      --flip-card-w: clamp(66px, 3.8vw, 78px);
+      --flip-card-h: clamp(88px, 5vw, 102px);
+      --flip-font: clamp(3.05rem, 2.5vw, 3.6rem);
     }
 
     .clock-flip[data-has-seconds="true"] {
-      --flip-card-w: clamp(62px, 3.9vw, 76px);
-      --flip-card-h: clamp(84px, 5.2vw, 102px);
-      --flip-font: clamp(2.75rem, 2.3vw, 3.35rem);
-    }
-
-    .greeting {
-      font-size: clamp(1.15rem, 1.1vw, 1.35rem);
+      --flip-card-w: clamp(56px, 3.3vw, 66px);
+      --flip-card-h: clamp(76px, 4.4vw, 88px);
+      --flip-font: clamp(2.55rem, 2.1vw, 3rem);
     }
   }
 
@@ -3979,19 +4100,27 @@
     }
 
     .time-display {
-      font-size: clamp(2.15rem, 11vw, 3.35rem);
+      font-size: clamp(2.2rem, 11vw, 3.35rem);
+    }
+
+    .time-display--mono {
+      font-size: clamp(2.35rem, 11.6vw, 3.55rem);
+    }
+
+    .time-display--serif {
+      font-size: clamp(2.4rem, 12vw, 3.65rem);
     }
 
     .time-display--stacked {
-      font-size: clamp(2.4rem, 12vw, 3.35rem);
+      font-size: clamp(2.15rem, 10.5vw, 3rem);
     }
 
     .clock-dotmatrix-svg {
-      height: clamp(38px, 12vw, 56px);
+      height: clamp(36px, 10.5vw, 48px);
     }
 
     .time-display--editorial {
-      font-size: clamp(2.3rem, 11.4vw, 3.5rem);
+      font-size: clamp(2.2rem, 11vw, 3.3rem);
     }
 
     .clock-flip {
@@ -4113,29 +4242,36 @@
       font-size: clamp(2.25rem, 10.5vh, 3.4rem);
     }
 
+    .time-display--mono {
+      font-size: clamp(2.4rem, 11vh, 3.55rem);
+    }
+
+    .time-display--serif {
+      font-size: clamp(2.45rem, 11.3vh, 3.7rem);
+    }
+
     .time-display--stacked {
-      font-size: clamp(1.9rem, 9vh, 2.75rem);
+      font-size: clamp(1.85rem, 8.6vh, 2.6rem);
+    }
+
+    .time-display--editorial {
+      font-size: clamp(2.25rem, 10.2vh, 3.35rem);
     }
 
     .clock-analog,
     .clock-swiss {
-      --clock-analog-size: clamp(92px, 24vh, 132px);
+      --clock-analog-size: clamp(92px, 23vh, 126px);
     }
 
     .clock-dotmatrix-svg {
-      height: clamp(38px, 10.5vh, 56px);
+      height: clamp(34px, 9.5vh, 48px);
     }
 
     .clock-flip,
     .clock-flip[data-has-seconds="true"] {
-      --flip-card-w: clamp(32px, 6.2vw, 52px);
-      --flip-card-h: clamp(46px, 12vh, 66px);
-      --flip-font: clamp(1.45rem, 5vh, 2.1rem);
-    }
-
-    .greeting {
-      margin-top: 4px;
-      font-size: 1rem;
+      --flip-card-w: clamp(32px, 6vw, 48px);
+      --flip-card-h: clamp(44px, 11.5vh, 62px);
+      --flip-font: clamp(1.4rem, 4.8vh, 2rem);
     }
 
     .wallpaper-attribution {
@@ -4163,19 +4299,59 @@
     --wallpaper-button-bg: rgba(16, 28, 44, 0.34);
     --wallpaper-button-hover-bg: rgba(16, 28, 44, 0.44);
     --wallpaper-surface-border: rgba(215, 236, 255, 0.3);
-    --clock-flip-bg: rgba(16, 28, 44, 0.68);
-    --clock-flip-text: #f4f8fc;
-    --clock-flip-border: rgba(255, 255, 255, 0.28);
-    --clock-flip-hinge: rgba(255, 255, 255, 0.16);
   }
 
+  /* Flip Clock 3-Tone Translucent Glass over Wallpaper (Crystal Veil / Light Frost / Smoked Dark) */
   html[data-startup-background="wallpaper"] body,
   body.has-wallpaper {
-    --clock-flip-bg: rgba(244, 249, 255, 0.72);
+    --clock-flip-bg: rgba(18, 30, 46, 0.22);
+    --clock-flip-text: #f4f8fc;
+    --clock-flip-border: rgba(255, 255, 255, 0.38);
+    --clock-flip-hinge: rgba(0, 10, 24, 0.26);
+    --clock-flip-hinge-highlight: rgba(255, 255, 255, 0.24);
+    --clock-flip-sheen: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.06) 48%,
+      rgba(8, 20, 38, 0.08) 50%,
+      rgba(255, 255, 255, 0.03) 100%
+    );
+    --clock-flip-shadow: 0 10px 28px rgba(6, 16, 32, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+    background-color: var(--wallpaper-background-color);
+  }
+
+  html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"]:not([data-startup-wallpaper-surface="dark"]) body,
+  body.has-wallpaper[data-wallpaper-time-tone="dark"]:not([data-wallpaper-surface="dark"]) {
+    --clock-flip-bg: rgba(248, 252, 255, 0.38);
     --clock-flip-text: #132336;
     --clock-flip-border: rgba(255, 255, 255, 0.68);
     --clock-flip-hinge: rgba(19, 35, 54, 0.14);
-    background-color: var(--wallpaper-background-color);
+    --clock-flip-hinge-highlight: rgba(255, 255, 255, 0.5);
+    --clock-flip-sheen: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.08) 48%,
+      rgba(16, 36, 62, 0.04) 50%,
+      rgba(255, 255, 255, 0.05) 100%
+    );
+    --clock-flip-shadow: 0 8px 24px rgba(10, 24, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.78), inset 0 -1px 0 rgba(19, 35, 54, 0.06);
+  }
+
+  html[data-startup-background="wallpaper"][data-startup-wallpaper-surface="dark"] body,
+  body.has-wallpaper[data-wallpaper-surface="dark"] {
+    --clock-flip-bg: rgba(14, 24, 38, 0.44);
+    --clock-flip-text: #f4f8fc;
+    --clock-flip-border: rgba(255, 255, 255, 0.22);
+    --clock-flip-hinge: rgba(0, 6, 16, 0.36);
+    --clock-flip-hinge-highlight: rgba(255, 255, 255, 0.14);
+    --clock-flip-sheen: linear-gradient(
+      180deg,
+      rgba(204, 232, 255, 0.15) 0%,
+      rgba(204, 232, 255, 0.03) 48%,
+      rgba(0, 8, 20, 0.14) 50%,
+      rgba(255, 255, 255, 0.02) 100%
+    );
+    --clock-flip-shadow: 0 10px 30px rgba(0, 6, 18, 0.38), inset 0 1px 0 rgba(208, 234, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
   }
 
   html[data-startup-background="wallpaper"] .newtab-stage {
@@ -4216,30 +4392,30 @@
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-flip-card {
-    backdrop-filter: blur(18px) saturate(165%);
-    -webkit-backdrop-filter: blur(18px) saturate(165%);
-    background-image: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.34) 0%,
-      rgba(255, 255, 255, 0.04) 48%,
-      rgba(16, 36, 62, 0.04) 50%,
-      transparent 100%
-    );
-    box-shadow: 0 8px 24px rgba(8, 24, 46, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.68);
+    color: var(--wallpaper-time-color, var(--clock-flip-text));
+    backdrop-filter: blur(20px) saturate(165%) brightness(0.84);
+    -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(0.84);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.22);
+  }
+
+  :is(
+    html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"]:not([data-startup-wallpaper-surface="dark"]),
+    body.has-wallpaper[data-wallpaper-time-tone="dark"]:not([data-wallpaper-surface="dark"])
+  ) .clock-flip-card {
+    color: var(--wallpaper-time-color, var(--clock-flip-text));
+    backdrop-filter: blur(20px) saturate(160%) brightness(1.04);
+    -webkit-backdrop-filter: blur(20px) saturate(160%) brightness(1.04);
+    text-shadow: 0 1px 8px rgba(255, 255, 255, 0.52);
   }
 
   :is(
     html[data-startup-background="wallpaper"][data-startup-wallpaper-surface="dark"],
     body.has-wallpaper[data-wallpaper-surface="dark"]
   ) .clock-flip-card {
-    background-image: linear-gradient(
-      180deg,
-      rgba(200, 232, 255, 0.16) 0%,
-      rgba(200, 232, 255, 0.02) 48%,
-      rgba(0, 8, 20, 0.08) 50%,
-      transparent 100%
-    );
-    box-shadow: 0 10px 28px rgba(0, 8, 20, 0.38), inset 0 1px 0 rgba(205, 235, 255, 0.28);
+    color: var(--wallpaper-time-color, var(--clock-flip-text));
+    backdrop-filter: blur(20px) saturate(160%) brightness(0.84);
+    -webkit-backdrop-filter: blur(20px) saturate(160%) brightness(0.84);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.24);
   }
 
   html[data-startup-background="wallpaper"] .newtab-stage::before,
@@ -4535,42 +4711,68 @@
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-dotmatrix-colon .clock-dot.is-on {
-    opacity: 0.86;
+    opacity: 0.98;
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-dotmatrix-seconds .clock-dot.is-on {
-    opacity: 0.8;
+    opacity: 0.88;
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-editorial-divider::after {
     background: var(--wallpaper-time-color, var(--wallpaper-text-color));
-    opacity: 0.42;
+    opacity: 0.62;
   }
 
-  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .greeting {
-    color: var(--wallpaper-greeting-color, var(--wallpaper-text-color));
-    opacity: 0.94;
-  }
-
-  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.time-display, .greeting, .clock-period) {
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.time-display, .clock-period, .clock-flip-sep) {
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22);
   }
 
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.clock-analog-svg, .clock-swiss-svg, .clock-dotmatrix-svg) {
+    filter: none;
+  }
+
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.clock-analog, .clock-swiss, .clock-dotmatrix) {
-    filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.35));
+    filter: drop-shadow(0 2px 14px rgba(0, 0, 0, 0.38)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.22));
   }
 
   :is(
     html[data-startup-background="wallpaper"][data-startup-wallpaper-readable="true"],
     body.has-wallpaper.wallpaper-readable
-  ) :is(.time-display, .greeting, .clock-period) {
+  ) :is(.time-display, .clock-period, .clock-flip-sep) {
     text-shadow: 0 3px 20px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.34);
+  }
+
+  :is(
+    html[data-startup-background="wallpaper"][data-startup-wallpaper-readable="true"],
+    body.has-wallpaper.wallpaper-readable
+  ) :is(.clock-analog, .clock-swiss, .clock-dotmatrix) {
+    filter: drop-shadow(0 3px 18px rgba(0, 0, 0, 0.46)) drop-shadow(0 1px 4px rgba(0, 0, 0, 0.32));
+  }
+
+  html[data-color-scheme="dark"]:not([data-startup-background="wallpaper"]) body:not(.has-wallpaper) .time-display--sans {
+    color: #ffffff;
+    text-shadow: 0 0 0.9px rgba(255, 255, 255, 0.62), var(--text-shadow-time);
+  }
+
+  :is(
+    html[data-startup-background="wallpaper"]:not([data-startup-wallpaper-time-tone="dark"]),
+    body.has-wallpaper:not([data-wallpaper-time-tone="dark"])
+  ) .time-display--sans {
+    color: #ffffff;
+    text-shadow: 0 0 0.9px rgba(255, 255, 255, 0.72), 0 0 5px rgba(255, 255, 255, 0.16), 0 2px 14px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.24);
+  }
+
+  :is(
+    html[data-startup-background="wallpaper"][data-startup-wallpaper-readable="true"]:not([data-startup-wallpaper-time-tone="dark"]),
+    body.has-wallpaper.wallpaper-readable:not([data-wallpaper-time-tone="dark"])
+  ) .time-display--sans {
+    text-shadow: 0 0 0.9px rgba(255, 255, 255, 0.72), 0 0 5px rgba(255, 255, 255, 0.16), 0 3px 20px rgba(0, 0, 0, 0.5), 0 1px 4px rgba(0, 0, 0, 0.36);
   }
 
   :is(
     html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"],
     body.has-wallpaper[data-wallpaper-time-tone="dark"]
-  ) :is(.time-display, .greeting, .clock-period) {
+  ) :is(.time-display, .clock-period, .clock-flip-sep) {
     text-shadow: 0 1px 12px rgba(255, 255, 255, 0.56);
   }
 
@@ -4578,7 +4780,7 @@
     html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"],
     body.has-wallpaper[data-wallpaper-time-tone="dark"]
   ) :is(.clock-analog, .clock-swiss, .clock-dotmatrix) {
-    filter: drop-shadow(0 1px 8px rgba(255, 255, 255, 0.52));
+    filter: drop-shadow(0 1px 12px rgba(255, 255, 255, 0.56));
   }
 
   :is(
@@ -4600,20 +4802,6 @@
     body.has-wallpaper:not([data-wallpaper-search-tone="dark"])
   ) :is(.engine-toggle svg, .search-submit svg) {
     filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.24));
-  }
-
-  body.has-wallpaper[data-wallpaper-surface="dark"] {
-    --clock-flip-bg: rgba(16, 28, 44, 0.68);
-    --clock-flip-text: #f4f8fc;
-    --clock-flip-border: rgba(255, 255, 255, 0.28);
-    --clock-flip-hinge: rgba(255, 255, 255, 0.16);
-  }
-
-  body.has-wallpaper[data-wallpaper-surface="light"] {
-    --clock-flip-bg: rgba(244, 249, 255, 0.72);
-    --clock-flip-text: #132336;
-    --clock-flip-border: rgba(255, 255, 255, 0.68);
-    --clock-flip-hinge: rgba(19, 35, 54, 0.14);
   }
 
   /* Wallpaper Mode 3-Tone Translucent Minimalist Glass (matches minimal crystal search bar) */
@@ -4999,6 +5187,24 @@
     border-color: rgba(255, 255, 255, 0.14);
   }
 
+  :is(
+    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
+    body.has-wallpaper[data-wallpaper-surface="dark"],
+    html[data-color-scheme="dark"] body.has-wallpaper
+  ) .settings-panel .clock-preview-chip {
+    border-color: rgba(255, 255, 255, 0.28);
+    background-color: rgba(255, 255, 255, 0.14);
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.04) 49%,
+      rgba(0, 0, 0, 0.14) 50%,
+      transparent 100%
+    );
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+  }
+
   /* White pearl sliders & frosted white switches for crystal & dark wallpaper panels */
   :is(
     html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
@@ -5100,8 +5306,92 @@
       0 0 26px rgba(94, 200, 255, 0.85);
   }
 
+  body.has-wallpaper .engine-toggle.onboarding-spotlight.onboarding-spotlight-locked:hover .search-control-visual,
+  body.has-wallpaper .engine-toggle.onboarding-spotlight.onboarding-spotlight-locked:focus-visible .search-control-visual {
+    box-shadow:
+      0 0 0 2px rgba(255, 255, 255, 0.88),
+      0 0 0 5px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+
   .search-input-wrapper:has(.onboarding-spotlight) .engine-dropdown {
     z-index: 107;
+  }
+
+  @keyframes onboardingMenuPulse {
+    0%, 100% {
+      box-shadow:
+        0 0 0 1.5px var(--menu-spotlight-inner),
+        0 0 0 3px var(--menu-spotlight-outer),
+        0 0 14px var(--menu-spotlight-glow);
+    }
+    50% {
+      box-shadow:
+        0 0 0 1.5px var(--menu-spotlight-inner),
+        0 0 0 4.5px var(--menu-spotlight-outer),
+        0 0 22px var(--menu-spotlight-glow);
+    }
+  }
+
+  .engine-dropdown-settings.onboarding-menu-spotlight {
+    --menu-spotlight-inner: rgba(255, 255, 255, 0.96);
+    --menu-spotlight-outer: var(--panel-accent);
+    --menu-spotlight-glow: rgba(24, 100, 171, 0.34);
+    background: color-mix(in srgb, var(--panel-accent-subtle) 86%, #ffffff);
+    color: #0b467a;
+    font-weight: 600;
+    box-shadow:
+      0 0 0 1.5px var(--menu-spotlight-inner),
+      0 0 0 3px var(--menu-spotlight-outer),
+      0 0 14px var(--menu-spotlight-glow);
+    animation: onboardingMenuPulse 1.8s ease-in-out infinite;
+  }
+
+  .engine-dropdown-settings.onboarding-menu-spotlight:hover,
+  .engine-dropdown-settings.onboarding-menu-spotlight:focus-visible {
+    background: color-mix(in srgb, var(--panel-accent-subtle) 96%, #ffffff);
+    color: #083862;
+  }
+
+  html[data-color-scheme="dark"] .engine-dropdown-settings.onboarding-menu-spotlight {
+    --menu-spotlight-inner: rgba(20, 26, 36, 0.92);
+    --menu-spotlight-outer: var(--panel-accent);
+    --menu-spotlight-glow: rgba(126, 200, 255, 0.45);
+    background: rgba(34, 62, 92, 0.95);
+    color: #f4f9ff;
+  }
+
+  html[data-color-scheme="dark"] .engine-dropdown-settings.onboarding-menu-spotlight:hover,
+  html[data-color-scheme="dark"] .engine-dropdown-settings.onboarding-menu-spotlight:focus-visible {
+    background: rgba(44, 78, 114, 0.98);
+    color: #ffffff;
+  }
+
+  body.has-wallpaper .engine-dropdown-settings.onboarding-menu-spotlight {
+    --menu-spotlight-inner: rgba(16, 26, 40, 0.8);
+    --menu-spotlight-outer: #7ec8ff;
+    --menu-spotlight-glow: rgba(126, 200, 255, 0.55);
+    background: rgba(20, 48, 78, 0.9);
+    color: #ffffff;
+  }
+
+  body.has-wallpaper .engine-dropdown-settings.onboarding-menu-spotlight:hover,
+  body.has-wallpaper .engine-dropdown-settings.onboarding-menu-spotlight:focus-visible {
+    background: rgba(28, 62, 98, 0.95);
+    color: #ffffff;
+  }
+
+  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-search-tone="dark"] .engine-dropdown-settings.onboarding-menu-spotlight {
+    --menu-spotlight-inner: rgba(255, 255, 255, 0.96);
+    --menu-spotlight-outer: #1864ab;
+    --menu-spotlight-glow: rgba(24, 100, 171, 0.36);
+    background: rgba(224, 241, 255, 0.94);
+    color: #0b467a;
+  }
+
+  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-search-tone="dark"] .engine-dropdown-settings.onboarding-menu-spotlight:hover,
+  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-search-tone="dark"] .engine-dropdown-settings.onboarding-menu-spotlight:focus-visible {
+    background: rgba(210, 234, 255, 0.98);
+    color: #083862;
   }
 
   /* Double high-contrast focus rings across canvas and panels */
@@ -5355,8 +5645,18 @@
       background-color: #f4f8fc;
     }
 
+    .clock-flip-card {
+      background-color: var(--input-bg);
+      background-image: none;
+    }
+
     body.has-wallpaper .clock-flip-card {
-      background-color: #f4f9ff;
+      background-color: #1a2838;
+      background-image: none;
+    }
+
+    body.has-wallpaper[data-wallpaper-time-tone="dark"]:not([data-wallpaper-surface="dark"]) .clock-flip-card {
+      background-color: #f4f8fc;
       background-image: none;
     }
 

@@ -41,8 +41,6 @@ export function initWallpaperGallery({
   const wallpaperFolderBtn = document.getElementById('wallpaper-folder-btn');
   const wallpaperFolderInput = document.getElementById('wallpaper-folder-input');
   const wallpaperGallery = document.getElementById('wallpaper-gallery');
-  const wallpaperReadabilityToggle = document.getElementById('wallpaper-readability-toggle');
-  const wallpaperSurfaceModeOptions = document.getElementById('wallpaper-surface-mode-options');
   const wallpaperRotationOptions = document.getElementById('wallpaper-rotation-options');
   const wallpaperRotationModeOptions = document.getElementById('wallpaper-rotation-mode-options');
   const wallpaperRotationHint = document.getElementById('wallpaper-rotation-hint');
@@ -63,7 +61,7 @@ export function initWallpaperGallery({
   let wallpaperSelectionMode = false;
   let draggedWallpaperId = '';
   let draggedWallpaperBoundary = -1;
-  let wallpaperSubView = 'library';
+  let wallpaperSubView = 'bing';
   let wallpaperImportInProgress = false;
   let wallpaperImportProgress = { current: 0, total: 0 };
   let pendingWallpaperDeleteIds = [];
@@ -120,12 +118,6 @@ export function initWallpaperGallery({
     const wallpaperCount = settings.wallpapers.length;
     const allSelected = wallpaperCount > 0 && selectedWallpaperIds.size === wallpaperCount;
 
-    if (wallpaperReadabilityToggle) {
-      wallpaperReadabilityToggle.checked = settings.wallpaperReadability;
-    }
-    if (wallpaperSurfaceModeOptions) {
-      syncRadioOptions(wallpaperSurfaceModeOptions, '.theme-option', 'surfaceMode', settings.wallpaperSurfaceMode);
-    }
     if (wallpaperRotationOptions) {
       const rotationUnavailable = !canUseRotation;
       wallpaperRotationOptions.querySelectorAll('.theme-option').forEach((opt) => {
@@ -467,7 +459,7 @@ export function initWallpaperGallery({
   }
 
   function setWallpaperSubView(view, focusTab = false) {
-    const nextView = view === 'preferences' || view === 'bing' ? view : 'library';
+    const nextView = view === 'preferences' || view === 'library' ? view : 'bing';
     if (wallpaperSubView !== nextView) setWallpaperSelectionMode(false);
     wallpaperSubView = nextView;
     clearFileDropState();
@@ -916,26 +908,6 @@ export function initWallpaperGallery({
     draggedWallpaperId = '';
     clearWallpaperDragIndicators();
   });
-
-  if (wallpaperReadabilityToggle) {
-    wallpaperReadabilityToggle.addEventListener('change', () => {
-      settings.wallpaperReadability = wallpaperReadabilityToggle.checked;
-      saveSetting('wallpaperReadability');
-      wallpaperView.updateWallpaperPresentation();
-    });
-  }
-
-  if (wallpaperSurfaceModeOptions) {
-    wallpaperSurfaceModeOptions.addEventListener('click', (e) => {
-      const opt = e.target.closest('.theme-option');
-      if (!opt) return;
-      settings.wallpaperSurfaceMode = opt.dataset.surfaceMode;
-      saveSetting('wallpaperSurfaceMode');
-      wallpaperView.updateWallpaperPresentation();
-      onSyncUI();
-    });
-    enableRadioKeyboard(wallpaperSurfaceModeOptions, '.theme-option');
-  }
 
   if (wallpaperRotationOptions) {
     wallpaperRotationOptions.addEventListener('click', (e) => {

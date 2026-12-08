@@ -14,11 +14,10 @@
 <body>
   <div id="newtab-stage" class="newtab-stage">
     <div class="container">
-      <header id="clock-section" class="clock-section" data-clock-style="mono">
+      <header id="clock-section" class="clock-section" data-clock-style="sans">
         <div id="clock-stage" class="clock-stage">
           <time id="time" class="time-display">00:00</time>
         </div>
-        <p id="greeting" class="greeting" hidden></p>
       </header>
 
       <main class="search-section">
@@ -106,8 +105,10 @@
 
         <button id="settings-tab-general" class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settings-pane-general" tabindex="-1" data-settings-tab="general">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="7"/>
-            <path d="M20 20l-3.8-3.8"/>
+            <line x1="4" y1="7" x2="20" y2="7"/>
+            <line x1="4" y1="17" x2="20" y2="17"/>
+            <circle cx="9" cy="7" r="2.2" fill="currentColor" stroke="none"/>
+            <circle cx="15" cy="17" r="2.2" fill="currentColor" stroke="none"/>
           </svg>
           <span class="settings-nav-label" data-i18n="settings.navGeneral">通用</span>
         </button>
@@ -116,23 +117,7 @@
       <div class="settings-panes">
         <section id="settings-pane-appearance" class="settings-content settings-pane" role="tabpanel" aria-labelledby="settings-tab-appearance" tabindex="0">
           <section class="setting-group setting-card">
-            <h3 class="setting-group-title" data-i18n="settings.background">背景</h3>
-
-            <div class="setting-row">
-              <div class="setting-label" data-i18n="settings.bgMode">背景模式</div>
-              <div class="mode-toggle" id="mode-toggle" role="radiogroup" data-i18n-aria="settings.bgMode" aria-label="背景模式">
-                <button type="button" class="mode-option active" data-mode="color" data-i18n="settings.bgColorMode">纯色背景</button>
-                <button type="button" class="mode-option" data-mode="wallpaper" data-i18n="settings.bgWallpaperMode">壁纸</button>
-              </div>
-              <p id="wallpaper-mode-hint" class="settings-inline-hint" data-i18n="hint.addWallpaperFirst" hidden>请先添加壁纸</p>
-            </div>
-
-            <div class="setting-subgroup" id="color-section">
-              <div class="setting-row">
-                <div class="setting-label" data-i18n="settings.themePalette">主题配色</div>
-                <div class="color-presets" id="color-presets" role="radiogroup" data-i18n-aria="settings.themePalette" aria-label="主题配色"></div>
-              </div>
-            </div>
+            <h3 class="setting-group-title" data-i18n="settings.themeAndBackground">主题与背景</h3>
 
             <div class="setting-row" id="theme-section">
               <div class="setting-label" data-i18n="settings.displayMode">显示模式</div>
@@ -140,6 +125,25 @@
                 <button type="button" class="theme-option" data-theme="auto" data-i18n="settings.followSystem">跟随系统</button>
                 <button type="button" class="theme-option" data-theme="dark" data-i18n="settings.dark">深色</button>
                 <button type="button" class="theme-option" data-theme="light" data-i18n="settings.light">浅色</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label" data-i18n="settings.bgMode">背景模式</div>
+              <div class="mode-toggle" id="mode-toggle" role="radiogroup" data-i18n-aria="settings.bgMode" aria-label="背景模式">
+                <button type="button" class="mode-option active" data-mode="color" data-i18n="settings.bgColorMode">纯色背景</button>
+                <button type="button" class="mode-option" data-mode="wallpaper" data-i18n="settings.bgWallpaperMode">壁纸</button>
+              </div>
+              <div id="wallpaper-mode-hint-row" class="settings-inline-hint-row" hidden>
+                <p id="wallpaper-mode-hint" class="settings-inline-hint" data-i18n="hint.addWallpaperFirst">请先添加壁纸</p>
+                <button type="button" id="go-to-wallpaper-btn" class="settings-inline-link" data-i18n="settings.goToWallpaper">前往壁纸库</button>
+              </div>
+            </div>
+
+            <div class="setting-subgroup" id="color-section">
+              <div class="setting-row">
+                <div class="setting-label" data-i18n="settings.themePalette">主题配色</div>
+                <div class="color-presets" id="color-presets" role="radiogroup" data-i18n-aria="settings.themePalette" aria-label="主题配色"></div>
               </div>
             </div>
           </section>
@@ -157,8 +161,8 @@
             </div>
 
             <div class="setting-row">
-              <label class="setting-label" for="shadow-slider"><span data-i18n="settings.shadowStrength">阴影强度</span> <span id="shadow-value">25</span></label>
-              <input type="range" id="shadow-slider" class="range-slider" data-i18n-aria="settings.shadowStrength" aria-label="阴影强度" aria-valuetext="25" min="0" max="50" value="25" step="5">
+              <label class="setting-label" for="shadow-slider"><span data-i18n="settings.shadowStrength">阴影强度</span> <span id="shadow-value">20</span></label>
+              <input type="range" id="shadow-slider" class="range-slider" data-i18n-aria="settings.shadowStrength" aria-label="阴影强度" aria-valuetext="20" min="0" max="50" value="20" step="5">
             </div>
 
             <div class="setting-row">
@@ -183,12 +187,12 @@
 
         <section id="settings-pane-wallpaper" class="settings-content settings-pane wallpaper-settings-content" role="tabpanel" aria-labelledby="settings-tab-wallpaper" tabindex="0" hidden>
           <div id="wallpaper-tabs" class="wallpaper-tabs" role="tablist" data-i18n-aria="settings.wallpaperSettings" aria-label="壁纸设置">
-            <button id="wallpaper-library-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-library-panel" tabindex="0" data-wallpaper-tab="library" data-i18n="settings.wallpaperLibrary">本地壁纸库</button>
-            <button id="wallpaper-bing-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-bing-panel" tabindex="-1" data-wallpaper-tab="bing" data-i18n="settings.wallpaperBing">必应每日</button>
+            <button id="wallpaper-bing-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-bing-panel" tabindex="0" data-wallpaper-tab="bing" data-i18n="settings.wallpaperBing">必应每日</button>
+            <button id="wallpaper-library-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-library-panel" tabindex="-1" data-wallpaper-tab="library" data-i18n="settings.wallpaperLibrary">本地壁纸库</button>
             <button id="wallpaper-preferences-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-preferences-panel" tabindex="-1" data-wallpaper-tab="preferences" data-i18n="settings.wallpaperPreferences">显示与轮播</button>
           </div>
 
-          <section id="wallpaper-library-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-library-tab" tabindex="0">
+          <section id="wallpaper-library-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-library-tab" tabindex="0" hidden>
             <div class="wallpaper-library-header">
               <span id="wallpaper-library-count" class="wallpaper-library-count"></span>
               <div class="wallpaper-library-actions">
@@ -222,7 +226,7 @@
             <div id="wallpaper-reorder-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
           </section>
 
-          <section id="wallpaper-bing-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-bing-tab" tabindex="0" hidden>
+          <section id="wallpaper-bing-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-bing-tab" tabindex="0">
             <section class="setting-group setting-card bing-settings-card">
               <div class="setting-row">
                 <label class="setting-toggle-row" for="bing-enable-toggle">
@@ -245,7 +249,7 @@
                 <div class="setting-row">
                   <label class="setting-toggle-row" for="bing-attribution-toggle">
                     <span data-i18n="settings.bingShowAttribution">显示壁纸出处</span>
-                    <input type="checkbox" id="bing-attribution-toggle" class="setting-switch" checked>
+                    <input type="checkbox" id="bing-attribution-toggle" class="setting-switch">
                   </label>
                 </div>
               </div>
@@ -262,27 +266,12 @@
 
           <section id="wallpaper-preferences-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-preferences-tab" tabindex="0" hidden>
             <section class="setting-group setting-card">
-              <h3 class="setting-group-title" data-i18n="settings.readabilitySettings">可读性设置</h3>
+              <h3 class="setting-group-title" data-i18n="settings.wallpaperDisplay">画面调节</h3>
 
               <div class="setting-row">
-                <label class="setting-toggle-row" for="wallpaper-readability-toggle">
-                  <span data-i18n="settings.wallpaperReadability">自动可读性保护</span>
-                  <input type="checkbox" id="wallpaper-readability-toggle" class="setting-switch" checked>
-                </label>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label" data-i18n="settings.wallpaperSurfaceMode">搜索框样式</div>
-                <div class="theme-options" id="wallpaper-surface-mode-options" role="radiogroup" data-i18n-aria="settings.wallpaperSurfaceMode" aria-label="搜索框样式">
-                  <button type="button" class="theme-option" data-surface-mode="auto" data-i18n="settings.surfaceAuto">自适应</button>
-                  <button type="button" class="theme-option active" data-surface-mode="light" data-i18n="settings.surfaceLight">浅色</button>
-                  <button type="button" class="theme-option" data-surface-mode="dark" data-i18n="settings.surfaceDark">深色</button>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <label class="setting-label" for="overlay-slider"><span data-i18n="settings.overlayStrength">遮罩强度</span> <span id="overlay-value">25%</span></label>
-                <input type="range" id="overlay-slider" class="range-slider" data-i18n-aria="settings.overlayStrength" aria-label="遮罩强度" aria-valuetext="25%" min="0" max="50" value="25" step="5">
+                <label class="setting-label" for="overlay-slider"><span data-i18n="settings.overlayStrength">遮罩强度</span> <span id="overlay-value">5%</span></label>
+                <input type="range" id="overlay-slider" class="range-slider" data-i18n-aria="settings.overlayStrength" aria-label="遮罩强度" aria-valuetext="5%" min="0" max="50" value="5" step="5">
+                <p class="setting-hint-copy" data-i18n="settings.wallpaperReadabilityAlwaysOn">已自动开启时钟与搜索框可读性保护，保持画面风格统一。</p>
               </div>
             </section>
 
@@ -335,10 +324,10 @@
               </button>
               <button type="button" class="clock-style-card" data-clock-style="analog">
                 <span class="clock-style-preview clock-style-preview--analog" aria-hidden="true">
-                  <svg viewBox="0 0 40 40" width="32" height="32" fill="none" stroke="currentColor" stroke-linecap="round">
-                    <circle cx="20" cy="20" r="16" stroke-width="2"/>
-                    <line x1="20" y1="20" x2="20" y2="11" stroke-width="2.2"/>
-                    <line x1="20" y1="20" x2="28" y2="20" stroke-width="1.8"/>
+                  <svg viewBox="0 0 40 40" width="30" height="30" fill="none" stroke="currentColor" stroke-linecap="round">
+                    <circle cx="20" cy="20" r="16.5" stroke-width="1.8"/>
+                    <line x1="20" y1="20" x2="20" y2="11" stroke-width="2.1"/>
+                    <line x1="20" y1="20" x2="28" y2="20" stroke-width="1.7"/>
                   </svg>
                 </span>
                 <span class="clock-style-name" data-i18n="clock.style.analog">极简指针</span>
@@ -353,11 +342,11 @@
               <button type="button" class="clock-style-card" data-clock-style="swiss">
                 <span class="clock-style-preview clock-style-preview--swiss" aria-hidden="true">
                   <svg viewBox="0 0 40 40" width="30" height="30" fill="none">
-                    <circle cx="20" cy="20" r="16.5" stroke="currentColor" stroke-width="1.5" opacity="0.82"/>
-                    <text x="20" y="10.4" text-anchor="middle" fill="currentColor" font-size="6.8" font-weight="600">12</text>
-                    <circle cx="32.4" cy="20" r="1.15" fill="currentColor" opacity="0.65"/>
-                    <circle cx="20" cy="32.4" r="1.15" fill="currentColor" opacity="0.65"/>
-                    <circle cx="7.6" cy="20" r="1.15" fill="currentColor" opacity="0.65"/>
+                    <circle cx="20" cy="20" r="16.5" stroke="currentColor" stroke-width="1.5" opacity="0.96"/>
+                    <text x="20" y="11.2" text-anchor="middle" fill="currentColor" font-size="8.2" font-weight="700" font-style="italic" font-family="'Bodoni MT', 'Didot', 'Baskerville', Georgia, serif">12</text>
+                    <circle cx="32.4" cy="20" r="1.15" fill="currentColor" opacity="0.86"/>
+                    <circle cx="20" cy="32.4" r="1.15" fill="currentColor" opacity="0.86"/>
+                    <circle cx="7.6" cy="20" r="1.15" fill="currentColor" opacity="0.86"/>
                     <line x1="20" y1="20" x2="13.4" y2="16.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
                     <line x1="20" y1="20" x2="28" y2="14.6" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
                     <line x1="18.4" y1="17.8" x2="25.2" y2="27.2" stroke="var(--clock-swiss-accent)" stroke-width="1.15" stroke-linecap="round"/>
@@ -369,8 +358,8 @@
               </button>
               <button type="button" class="clock-style-card" data-clock-style="dotmatrix">
                 <span class="clock-style-preview clock-style-preview--dotmatrix" aria-hidden="true">
-                  <svg viewBox="0 0 119 35" width="56" height="17" fill="none">
-                    <path d="M7.5 2.5h0.01 M12.5 2.5h0.01 M17.5 2.5h0.01 M2.5 7.5h0.01 M22.5 7.5h0.01 M2.5 12.5h0.01 M22.5 12.5h0.01 M2.5 17.5h0.01 M22.5 17.5h0.01 M2.5 22.5h0.01 M22.5 22.5h0.01 M2.5 27.5h0.01 M22.5 27.5h0.01 M7.5 32.5h0.01 M12.5 32.5h0.01 M17.5 32.5h0.01 M36.5 2.5h0.01 M41.5 2.5h0.01 M46.5 2.5h0.01 M31.5 7.5h0.01 M51.5 7.5h0.01 M31.5 12.5h0.01 M51.5 12.5h0.01 M36.5 17.5h0.01 M41.5 17.5h0.01 M46.5 17.5h0.01 M51.5 17.5h0.01 M51.5 22.5h0.01 M31.5 27.5h0.01 M51.5 27.5h0.01 M36.5 32.5h0.01 M41.5 32.5h0.01 M46.5 32.5h0.01 M59.5 12.5h0.01 M59.5 22.5h0.01 M72.5 2.5h0.01 M77.5 2.5h0.01 M82.5 2.5h0.01 M67.5 7.5h0.01 M87.5 7.5h0.01 M87.5 12.5h0.01 M77.5 17.5h0.01 M82.5 17.5h0.01 M87.5 22.5h0.01 M67.5 27.5h0.01 M87.5 27.5h0.01 M72.5 32.5h0.01 M77.5 32.5h0.01 M82.5 32.5h0.01 M101.5 2.5h0.01 M106.5 2.5h0.01 M111.5 2.5h0.01 M96.5 7.5h0.01 M116.5 7.5h0.01 M96.5 12.5h0.01 M116.5 12.5h0.01 M96.5 17.5h0.01 M116.5 17.5h0.01 M96.5 22.5h0.01 M116.5 22.5h0.01 M96.5 27.5h0.01 M116.5 27.5h0.01 M101.5 32.5h0.01 M106.5 32.5h0.01 M111.5 32.5h0.01" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
+                  <svg viewBox="0 0 119 35" width="48" height="15" fill="none">
+                    <path d="M7.5 2.5h0.01 M12.5 2.5h0.01 M17.5 2.5h0.01 M2.5 7.5h0.01 M22.5 7.5h0.01 M2.5 12.5h0.01 M22.5 12.5h0.01 M2.5 17.5h0.01 M22.5 17.5h0.01 M2.5 22.5h0.01 M22.5 22.5h0.01 M2.5 27.5h0.01 M22.5 27.5h0.01 M7.5 32.5h0.01 M12.5 32.5h0.01 M17.5 32.5h0.01 M36.5 2.5h0.01 M41.5 2.5h0.01 M46.5 2.5h0.01 M31.5 7.5h0.01 M51.5 7.5h0.01 M31.5 12.5h0.01 M51.5 12.5h0.01 M36.5 17.5h0.01 M41.5 17.5h0.01 M46.5 17.5h0.01 M51.5 17.5h0.01 M51.5 22.5h0.01 M31.5 27.5h0.01 M51.5 27.5h0.01 M36.5 32.5h0.01 M41.5 32.5h0.01 M46.5 32.5h0.01 M59.5 12.5h0.01 M59.5 22.5h0.01 M72.5 2.5h0.01 M77.5 2.5h0.01 M82.5 2.5h0.01 M67.5 7.5h0.01 M87.5 7.5h0.01 M87.5 12.5h0.01 M77.5 17.5h0.01 M82.5 17.5h0.01 M87.5 22.5h0.01 M67.5 27.5h0.01 M87.5 27.5h0.01 M72.5 32.5h0.01 M77.5 32.5h0.01 M82.5 32.5h0.01 M101.5 2.5h0.01 M106.5 2.5h0.01 M111.5 2.5h0.01 M96.5 7.5h0.01 M116.5 7.5h0.01 M96.5 12.5h0.01 M116.5 12.5h0.01 M96.5 17.5h0.01 M116.5 17.5h0.01 M96.5 22.5h0.01 M116.5 22.5h0.01 M96.5 27.5h0.01 M116.5 27.5h0.01 M101.5 32.5h0.01 M106.5 32.5h0.01 M111.5 32.5h0.01" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>
                   </svg>
                 </span>
                 <span class="clock-style-name" data-i18n="clock.style.dotmatrix">极简点阵</span>
@@ -397,62 +386,45 @@
               <input type="checkbox" id="clock-seconds-toggle" class="setting-switch">
             </label>
           </section>
+        </section>
 
+        <section id="settings-pane-general" class="settings-content settings-pane" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="0" hidden>
           <section class="setting-group setting-card">
-            <h3 class="setting-group-title" data-i18n="settings.clockSubtitle">副标题内容</h3>
-            <div class="setting-row">
-              <div class="theme-options clock-mode-options" id="clock-subtitle-mode-options" role="radiogroup" data-i18n-aria="settings.clockSubtitle" aria-label="副标题内容">
-                <button type="button" class="theme-option" data-subtitle-mode="none" data-i18n="settings.subtitleNone">隐藏</button>
-                <button type="button" class="theme-option" data-subtitle-mode="greeting" data-i18n="settings.subtitleGreeting">问候语</button>
-                <button type="button" class="theme-option" data-subtitle-mode="date" data-i18n="settings.subtitleDate">日期</button>
-                <button type="button" class="theme-option" data-subtitle-mode="custom" data-i18n="settings.subtitleCustom">自定义</button>
-              </div>
-            </div>
-            <div class="setting-row" id="clock-subtitle-custom-row" hidden>
-              <label class="sr-only" for="clock-subtitle-input" data-i18n="settings.clockSubtitle">副标题内容</label>
-              <input type="text" id="clock-subtitle-input" class="tab-title-input clock-text-input" data-i18n-placeholder="settings.clockSubtitleCustomPlaceholder" data-i18n-aria="settings.clockSubtitle" aria-label="副标题内容" placeholder="输入自定义副标题" maxlength="80" spellcheck="false">
-            </div>
-          </section>
+            <h3 class="setting-group-title" data-i18n="settings.searchSection">搜索</h3>
 
-          <section class="setting-group setting-card">
-            <h3 class="setting-group-title" data-i18n="settings.searchMotto">搜索框标语</h3>
             <div class="setting-row">
+              <div class="setting-label" data-i18n="settings.searchMotto">搜索框标语</div>
               <div class="theme-options clock-mode-options" id="search-motto-mode-options" role="radiogroup" data-i18n-aria="settings.searchMotto" aria-label="搜索框标语">
                 <button type="button" class="theme-option" data-motto-mode="default" data-i18n="settings.mottoDefault">默认</button>
                 <button type="button" class="theme-option" data-motto-mode="custom" data-i18n="settings.mottoCustom">自定义</button>
                 <button type="button" class="theme-option" data-motto-mode="none" data-i18n="settings.mottoNone">隐藏</button>
               </div>
+              <div class="setting-row" id="search-motto-custom-row" hidden>
+                <label class="sr-only" for="search-motto-input" data-i18n="settings.searchMotto">搜索框标语</label>
+                <input type="text" id="search-motto-input" class="tab-title-input clock-text-input" data-i18n-placeholder="settings.searchMottoCustomPlaceholder" data-i18n-aria="settings.searchMotto" aria-label="搜索框标语" placeholder="输入搜索框标语" maxlength="60" spellcheck="false">
+              </div>
             </div>
-            <div class="setting-row" id="search-motto-custom-row" hidden>
-              <label class="sr-only" for="search-motto-input" data-i18n="settings.searchMotto">搜索框标语</label>
-              <input type="text" id="search-motto-input" class="tab-title-input clock-text-input" data-i18n-placeholder="settings.searchMottoCustomPlaceholder" data-i18n-aria="settings.searchMotto" aria-label="搜索框标语" placeholder="输入搜索框标语" maxlength="60" spellcheck="false">
-            </div>
-          </section>
-        </section>
 
-        <section id="settings-pane-general" class="settings-content settings-pane" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="0" hidden>
-          <section class="setting-group setting-card" id="suggestions-group">
-            <div class="setting-row">
+            <div class="setting-row" id="suggestions-group">
               <label class="setting-toggle-row" for="suggestions-toggle">
                 <span data-i18n="settings.suggestions">搜索联想</span>
                 <input type="checkbox" id="suggestions-toggle" class="setting-switch" data-enabled="false">
               </label>
               <p class="setting-hint-copy" data-i18n="settings.suggestionsDesc">开启后，输入的关键词会发送到当前选择的搜索引擎以获取建议。使用浏览器默认搜索时不支持搜索联想。</p>
             </div>
+            <!-- End of suggestions group -->
           </section>
-          <!-- End of suggestions group -->
 
           <section class="setting-group setting-card">
-            <h3 class="setting-group-title" data-i18n="settings.tabTitle">标签页名称</h3>
+            <h3 class="setting-group-title" data-i18n="settings.generalSection">常规与引导</h3>
+
             <div class="setting-row">
-              <label class="sr-only" for="tab-title-input" data-i18n="settings.tabTitle">标签页名称</label>
+              <label class="setting-label" for="tab-title-input" data-i18n="settings.tabTitle">标签页名称</label>
               <input type="text" id="tab-title-input" class="tab-title-input" data-i18n-placeholder="settings.tabTitlePlaceholder" data-i18n-aria="settings.tabTitle" aria-label="标签页名称" placeholder="留空使用默认名称" maxlength="50" spellcheck="false">
             </div>
-          </section>
 
-          <section class="setting-group setting-card">
-            <h3 class="setting-group-title" data-i18n="settings.onboardingEntry">新手引导</h3>
             <div class="setting-row">
+              <div class="setting-label" data-i18n="settings.onboardingEntry">新手引导</div>
               <button type="button" id="onboarding-replay-btn" class="action-btn small" data-i18n="settings.onboardingReplay">重新查看引导</button>
               <p class="setting-hint-copy" data-i18n="settings.shortcutHint">快捷键：Alt + , 打开设置</p>
             </div>
@@ -502,17 +474,15 @@
   <div id="onboarding-card" class="onboarding-card" role="dialog" aria-modal="false" aria-labelledby="onboarding-title" aria-describedby="onboarding-desc" tabindex="-1" hidden>
     <div class="onboarding-header">
       <span id="onboarding-step-badge" class="onboarding-step-badge"></span>
-      <button type="button" id="onboarding-skip" class="onboarding-skip" data-i18n="onboarding.skip">跳过</button>
     </div>
     <h2 id="onboarding-title" class="onboarding-title"></h2>
     <p id="onboarding-desc" class="onboarding-desc"></p>
     <div id="onboarding-visual" class="onboarding-visual" aria-hidden="true" hidden></div>
     <p id="onboarding-action-hint" class="onboarding-action-hint" hidden></p>
-    <div class="onboarding-actions">
+    <div id="onboarding-actions" class="onboarding-actions">
       <button type="button" id="onboarding-prev" class="action-btn small" data-i18n="onboarding.prev" hidden>上一步</button>
       <div class="onboarding-actions-end">
-        <button type="button" id="onboarding-open-settings" class="action-btn small" data-i18n="onboarding.openSettings" hidden>打开设置</button>
-        <button type="button" id="onboarding-next" class="action-btn small primary" data-i18n="onboarding.next">下一步</button>
+        <button type="button" id="onboarding-next" class="action-btn small primary">下一步</button>
       </div>
     </div>
   </div>

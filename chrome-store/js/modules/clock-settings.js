@@ -1,9 +1,7 @@
 import { CLOCK_STYLES } from './clock-renderers.js';
 import { enableRadioKeyboard, syncRadioOptions } from './modal.js';
 
-const SUBTITLE_MODES = ['none', 'greeting', 'date', 'custom'];
 const MOTTO_MODES = ['default', 'custom', 'none'];
-const MAX_SUBTITLE_LENGTH = 80;
 const MAX_MOTTO_LENGTH = 60;
 
 export function initClockSettings({
@@ -17,9 +15,6 @@ export function initClockSettings({
   const styleOptions = document.getElementById('clock-style-options');
   const formatOptions = document.getElementById('clock-format-options');
   const secondsToggle = document.getElementById('clock-seconds-toggle');
-  const subtitleModeOptions = document.getElementById('clock-subtitle-mode-options');
-  const subtitleCustomRow = document.getElementById('clock-subtitle-custom-row');
-  const subtitleInput = document.getElementById('clock-subtitle-input');
   const mottoModeOptions = document.getElementById('search-motto-mode-options');
   const mottoCustomRow = document.getElementById('search-motto-custom-row');
   const mottoInput = document.getElementById('search-motto-input');
@@ -41,15 +36,6 @@ export function initClockSettings({
     }
     if (secondsToggle) {
       secondsToggle.checked = settings.showSeconds === true;
-    }
-    if (subtitleModeOptions) {
-      syncRadioOptions(subtitleModeOptions, '.theme-option', 'subtitleMode', settings.clockSubtitleMode);
-    }
-    if (subtitleCustomRow) {
-      subtitleCustomRow.hidden = settings.clockSubtitleMode !== 'custom';
-    }
-    if (subtitleInput && document.activeElement !== subtitleInput) {
-      subtitleInput.value = settings.clockSubtitleText || '';
     }
     if (mottoModeOptions) {
       syncRadioOptions(mottoModeOptions, '.theme-option', 'mottoMode', settings.searchMottoMode);
@@ -97,34 +83,6 @@ export function initClockSettings({
     });
   }
 
-  if (subtitleModeOptions) {
-    subtitleModeOptions.addEventListener('click', (event) => {
-      const option = event.target.closest('.theme-option');
-      const nextMode = option?.dataset.subtitleMode;
-      if (!option || !SUBTITLE_MODES.includes(nextMode)) return;
-      const changed = settings.clockSubtitleMode !== nextMode;
-      if (changed) {
-        settings.clockSubtitleMode = nextMode;
-        writeImmediatePreference('clockSubtitleMode');
-        syncClockSettingsUI();
-        onClockChange?.();
-      }
-      if (nextMode === 'custom' && subtitleInput) subtitleInput.focus();
-    });
-  }
-
-  if (subtitleInput) {
-    subtitleInput.addEventListener('input', () => {
-      settings.clockSubtitleText = subtitleInput.value.trim().slice(0, MAX_SUBTITLE_LENGTH);
-      saveSetting('clockSubtitleText');
-    });
-    subtitleInput.addEventListener('blur', () => {
-      settings.clockSubtitleText = subtitleInput.value.trim().slice(0, MAX_SUBTITLE_LENGTH);
-      subtitleInput.value = settings.clockSubtitleText;
-      writeImmediatePreference('clockSubtitleText');
-    });
-  }
-
   if (mottoModeOptions) {
     mottoModeOptions.addEventListener('click', (event) => {
       const option = event.target.closest('.theme-option');
@@ -155,7 +113,6 @@ export function initClockSettings({
   [
     [styleOptions, '.clock-style-card'],
     [formatOptions, '.theme-option'],
-    [subtitleModeOptions, '.theme-option'],
     [mottoModeOptions, '.theme-option'],
   ].forEach(([container, selector]) => enableRadioKeyboard(container, selector));
 

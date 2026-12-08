@@ -23,35 +23,32 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   const themeApi = window.__theme;
   const t = (key, vars) => (window.__i18n ? window.__i18n.t(key, vars) : key);
 
+  const isChromeStore = Boolean(preferences?.isChromeStore);
   const DEFAULTS = {
-    bgMode: 'color',
+    bgMode: isChromeStore ? 'color' : 'wallpaper',
     lightPalette: themeApi?.defaultLightPalette || 'sky-aero',
     darkPalette: themeApi?.defaultDarkPalette || 'midnight-aero',
     searchGlassStyle: themeApi?.defaultSearchGlassStyle || 'minimal',
     wallpapers: [],
     activeWallpaperId: '',
     font: 'system',
-    overlayStrength: 25,
-    shadowStrength: 25,
+    overlayStrength: themeApi?.defaultOverlayStrength ?? 5,
+    shadowStrength: themeApi?.defaultShadowStrength ?? 20,
     tabTitle: '',
-    clockStyle: themeApi?.defaultClockStyle || 'mono',
+    clockStyle: themeApi?.defaultClockStyle || 'sans',
     clockFormat: '24h',
     showSeconds: false,
-    clockSubtitleMode: 'none',
-    clockSubtitleText: '',
     searchMottoMode: 'default',
     searchMottoText: '',
-    wallpaperReadability: true,
-    wallpaperSurfaceMode: 'light',
     wallpaperRotation: 'off',
     wallpaperRotationMode: 'sequence',
     lastWallpaperRotationAt: 0,
-    wallpaperSource: 'local',
-    bingEnabled: false,
+    wallpaperSource: isChromeStore ? 'local' : 'bing',
+    bingEnabled: !isChromeStore,
     bingAutoDaily: true,
     activeBingDateKey: '',
     bingLastSyncDate: '',
-    showWallpaperAttribution: true,
+    showWallpaperAttribution: false,
     onlineWallpapers: [],
   };
 
@@ -119,13 +116,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
 
   function loadSettings() {
     const savedPreferences = preferences.read();
-    const hasExplicitSubtitleMode = Object.hasOwn(savedPreferences, 'clockSubtitleMode');
     Object.keys(settings).forEach((key) => { delete settings[key]; });
     Object.assign(settings, DEFAULTS, savedPreferences, wallpaperAssets.readStartupLibrary());
     if (!Object.hasOwn(savedPreferences, 'lightPalette')) {
       delete settings.lightPalette;
     }
-    if (!['auto', 'light', 'dark'].includes(settings.wallpaperSurfaceMode)) settings.wallpaperSurfaceMode = 'light';
     if (themeApi?.legacyDarkPaletteMap?.[settings.darkPalette]) {
       settings.darkPalette = themeApi.legacyDarkPaletteMap[settings.darkPalette];
       writeImmediatePreference('darkPalette');
@@ -136,25 +131,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       settings.searchGlassStyle = themeApi.defaultSearchGlassStyle;
     }
     themeApi?.setSearchGlassStyle?.(settings.searchGlassStyle);
-    if (!hasExplicitSubtitleMode) {
-      if (savedPreferences.showGreeting === true) {
-        settings.clockSubtitleMode = 'greeting';
-        writeImmediatePreference('clockSubtitleMode');
-      } else if (savedPreferences.showGreeting === false) {
-        settings.clockSubtitleMode = 'none';
-        writeImmediatePreference('clockSubtitleMode');
-      } else {
-        settings.clockSubtitleMode = 'none';
-      }
-    } else if (!['none', 'greeting', 'date', 'custom'].includes(settings.clockSubtitleMode)) {
-      settings.clockSubtitleMode = 'none';
-    }
     if (!themeApi?.clockStyles?.includes(settings.clockStyle)) {
-      settings.clockStyle = themeApi?.defaultClockStyle || 'mono';
+      settings.clockStyle = themeApi?.defaultClockStyle || 'sans';
     }
     settings.clockFormat = settings.clockFormat === '12h' ? '12h' : '24h';
     settings.showSeconds = settings.showSeconds === true;
-    settings.clockSubtitleText = String(settings.clockSubtitleText ?? '').trim().slice(0, 80);
     if (!['default', 'custom', 'none'].includes(settings.searchMottoMode)) {
       settings.searchMottoMode = 'default';
     }
@@ -273,6 +254,9 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       if (settings.bgMode !== 'wallpaper') wallpaperView.applyBackground();
       if (!panel.hidden) syncUI();
     },
+    onOpenWallpapers() {
+      setSettingsCategory('wallpaper', false);
+    },
     t,
   });
 
@@ -366,12 +350,8 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     },
     clockFormat: notifyClockPresentationChange,
     showSeconds: notifyClockPresentationChange,
-    clockSubtitleMode: notifyClockPresentationChange,
-    clockSubtitleText: notifyClockPresentationChange,
     searchMottoMode() {},
     searchMottoText() {},
-    wallpaperReadability: () => wallpaperView.updateWallpaperPresentation(),
-    wallpaperSurfaceMode: () => wallpaperView.updateWallpaperPresentation(),
   };
 
   function syncSavedPreferences(changedField) {
@@ -457,6 +437,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   }
 
   function openPanel(returnFocus = document.activeElement, category = 'appearance') {
+    if (onboardingApi?.isSettingsEntryLocked?.()) return;
     onboardingApi?.completeBySettingsOpen?.();
     if (!panel.hasAttribute('hidden') && !panel.classList.contains('is-closing')) {
       setSettingsCategory(category);
@@ -611,7 +592,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   if (onboardingReplayBtn && onboardingApi) {
     onboardingReplayBtn.addEventListener('click', () => {
       closePanel(() => {
-        onboardingApi.start({ mandatory: false });
+        onboardingApi.start();
       });
     });
   }
@@ -635,6 +616,10 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     }
     if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === ',' || e.code === 'Comma')) {
       if (gallery.isConfirmOpen()) return;
+      if (onboardingApi?.isSettingsEntryLocked?.()) {
+        e.preventDefault();
+        return;
+      }
       e.preventDefault();
       if (!isPanelActive) openPanel(document.activeElement);
       else closePanel();
