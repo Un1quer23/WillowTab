@@ -654,9 +654,11 @@
       timeEl.dataset.hasPeriod = parts.period ? 'true' : 'false';
       timeEl.textContent = '';
       timeEl.dateTime = parts.dateTime;
+      timeEl.setAttribute('aria-label', parts.period ? `${parts.text} ${parts.period}` : parts.text);
 
       const mainEl = document.createElement('span');
       mainEl.className = 'clock-main';
+      mainEl.setAttribute('aria-hidden', 'true');
 
       const hoursEl = document.createElement('span');
       hoursEl.className = 'clock-hours';
@@ -664,7 +666,6 @@
 
       const sepEl = document.createElement('span');
       sepEl.className = 'clock-sep';
-      sepEl.setAttribute('aria-hidden', 'true');
       sepEl.textContent = ':';
 
       const minutesEl = document.createElement('span');
@@ -675,6 +676,7 @@
 
       const metaEl = document.createElement('span');
       metaEl.className = 'clock-meta';
+      metaEl.setAttribute('aria-hidden', 'true');
       metaEl.hidden = !showSeconds && !parts.period;
 
       const secondsWrapEl = document.createElement('span');
@@ -683,7 +685,6 @@
 
       const secSepEl = document.createElement('span');
       secSepEl.className = 'clock-sec-sep';
-      secSepEl.setAttribute('aria-hidden', 'true');
       secSepEl.textContent = showSeconds ? ':' : '';
 
       const secondsEl = document.createElement('span');

@@ -86,6 +86,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   let suggestionRequestId = 0;
   let debounceTimer = null;
   let dropdownFocusTimer = null;
+  let dropdownExit = null;
   let composing = false;
   let displayedSuggestions = null;
   let suggestionsEnabled = false;
@@ -211,6 +212,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     dropdownFocusTimer = null;
     selectedMenuIndex = focusIndex;
     renderEngineDropdown();
+    dropdownExit = null;
     engineDropdown.dataset.openSource = source;
     engineDropdown.classList.add('visible');
     syncEngineDropdownBounds();
@@ -232,7 +234,21 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     dropdownFocusTimer = null;
     const wasVisible = engineDropdown.classList.contains('visible');
     engineDropdown.classList.remove('visible');
-    clearEngineDropdownBounds();
+    if (wasVisible) {
+      // Leave placement and clipping intact until the last visible frame.
+      const exit = engineDropdown.getAnimations().find((anim) => anim.transitionProperty === 'opacity');
+      if (exit) {
+        dropdownExit = exit;
+        const finish = () => {
+          if (dropdownExit !== exit) return;
+          dropdownExit = null;
+          clearEngineDropdownBounds();
+        };
+        exit.finished.then(finish, finish);
+      } else {
+        clearEngineDropdownBounds();
+      }
+    }
     toggle.setAttribute('aria-expanded', 'false');
     getEngineMenuItems().forEach((item) => { item.tabIndex = -1; });
     if (wasVisible) onEngineDropdownToggle?.(false);
@@ -657,18 +673,18 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   function scrollActiveSuggestionIntoView(items) {
     if (selectedSuggestIndex < 0 || !items[selectedSuggestIndex]) return;
     const selected = items[selectedSuggestIndex];
+    // In a short viewport the separator and the first row may not fit together.
+    const top = selected.offsetTop;
+    const bottom = top + selected.offsetHeight;
+    const height = suggestionsEl.clientHeight;
     if (selectedSuggestIndex === 0) {
-      if (suggestionsEl.scrollTop > 0) suggestionsEl.scrollTop = 0;
+      suggestionsEl.scrollTop = Math.max(0, bottom - height);
     } else if (selectedSuggestIndex === items.length - 1) {
-      const maxScroll = Math.max(0, suggestionsEl.scrollHeight - suggestionsEl.clientHeight);
-      if (suggestionsEl.scrollTop < maxScroll) suggestionsEl.scrollTop = maxScroll;
-    } else {
-      const itemTop = selected.offsetTop;
-      const itemBottom = itemTop + selected.offsetHeight;
-      if (itemTop < suggestionsEl.scrollTop) suggestionsEl.scrollTop = itemTop;
-      else if (itemBottom > suggestionsEl.scrollTop + suggestionsEl.clientHeight) {
-        suggestionsEl.scrollTop = itemBottom - suggestionsEl.clientHeight;
-      }
+      suggestionsEl.scrollTop = Math.min(top, suggestionsEl.scrollHeight - height);
+    } else if (top < suggestionsEl.scrollTop) {
+      suggestionsEl.scrollTop = top;
+    } else if (bottom > suggestionsEl.scrollTop + height) {
+      suggestionsEl.scrollTop = bottom - height;
     }
   }
 

@@ -862,6 +862,16 @@
     max-width: 100%;
   }
 
+  /* Keep the entire clock inside the solid center, feather only outside it. */
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-section::before {
+    content: '';
+    position: absolute;
+    inset: -85% -55%;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse 50% 50%, var(--wallpaper-time-scrim, transparent) 61%, transparent);
+  }
+
   .clock-stage {
     display: flex;
     justify-content: center;
@@ -965,9 +975,9 @@
     display: none;
   }
 
-  .time-display[data-has-seconds="true"][data-has-period="true"] .clock-period {
+  .time-display[data-has-seconds="true"][data-has-period="true"] .clock-meta .clock-period {
     margin-left: 0;
-    font-size: 0.2em;
+    font-size: max(11px, 0.2em);
   }
 
   .time-display--mono {
@@ -1042,7 +1052,7 @@
 
   .clock-period {
     margin-left: 0.22em;
-    font-size: 0.24em;
+    font-size: max(11px, 0.24em);
     font-weight: 550;
     letter-spacing: 0.14em;
     opacity: 0.78;
@@ -1051,7 +1061,7 @@
   .clock-period--stacked {
     margin-left: 0;
     margin-top: 4px;
-    font-size: 0.23em;
+    font-size: max(11px, 0.23em);
     letter-spacing: 0.16em;
   }
 
@@ -1586,24 +1596,22 @@
   .clock-period--editorial {
     margin-left: 0.34em;
     font-style: normal;
-    font-size: 0.24em;
+    font-size: max(11px, 0.24em);
     font-weight: 500;
     letter-spacing: 0.18em;
     opacity: 0.86;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    @keyframes stageReveal {
-      from {
-        opacity: 0;
-      }
-      to {
-        opacity: 1;
-      }
+    .search-section {
+      transition: opacity 240ms var(--ease-out-expo) 40ms;
     }
 
-    html:not([data-startup-background="wallpaper"]) body:not(.has-wallpaper) .search-section {
-      animation: stageReveal 240ms var(--ease-out-expo) 40ms backwards;
+    /* Only a newly rendered search section should fade in, never a mode change. */
+    @starting-style {
+      html:not([data-startup-background="wallpaper"]) body:not(.has-wallpaper) .search-section {
+        opacity: 0;
+      }
     }
   }
 
@@ -1973,7 +1981,9 @@
 
   .search-input {
     width: 100%;
-    padding: 17px calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap)) 15px;
+    --input-inset: calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap));
+    /* Reserve the clear button before the browser scrolls a pasted value into view. */
+    padding: 17px calc(var(--input-inset) + 34px) 15px var(--input-inset);
     border: 1px solid color-mix(in srgb, var(--search-glass-border) 66%, var(--border));
     border-radius: var(--radius-ui);
     background: color-mix(in srgb, var(--search-surface) 84%, transparent);
@@ -1991,12 +2001,7 @@
       background-color var(--duration-fast) var(--ease-out-expo),
       border-color var(--duration-fast) var(--ease-out-expo),
       color var(--duration-fast) var(--ease-out-expo),
-      padding-right var(--duration-fast) var(--ease-out-expo),
       box-shadow var(--duration-drawer-in) var(--ease-out-expo);
-  }
-
-  .search-input-wrapper.has-value .search-input {
-    padding-right: calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap) + 34px);
   }
 
   .search-input::placeholder {
@@ -3337,6 +3342,10 @@
       background-color var(--duration-fast) ease;
   }
 
+  html[data-color-scheme="light"] .setting-switch:not(:checked)::before {
+    background: #516980;
+  }
+
   .setting-switch:active::before {
     width: 22px;
   }
@@ -3724,6 +3733,17 @@
     gap: 10px;
     min-height: 40px;
     margin-bottom: 12px;
+  }
+
+  .bing-header .wallpaper-library-count {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .bing-header .action-btn {
+    flex: none;
   }
 
   .bing-thumb {
@@ -4848,6 +4868,7 @@
 
     .search-input {
       padding-top: 19px;
+      padding-right: calc(var(--input-inset) + 38px);
       padding-bottom: 17px;
       font-size: calc(1.125rem * var(--canvas-text-scale, 1));
     }
@@ -4860,10 +4881,6 @@
     .search-clear-btn svg {
       width: 15px;
       height: 15px;
-    }
-
-    .search-input-wrapper.has-value .search-input {
-      padding-right: calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap) + 38px);
     }
 
     .search-motto {
@@ -4990,7 +5007,7 @@
     }
 
     .search-input {
-      padding: 15px calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap)) 13px;
+      padding-block: 15px 13px;
     }
 
     .suggest-item {
@@ -5010,7 +5027,7 @@
       gap: 8px;
     }
 
-    .wallpaper-library-count {
+    .wallpaper-library-header .wallpaper-library-count {
       flex: 1 0 100%;
     }
 
