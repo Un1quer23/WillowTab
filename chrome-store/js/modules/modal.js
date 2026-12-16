@@ -9,6 +9,72 @@ export const FOCUSABLE_SELECTOR = [
 
 const pendingHides = new Map();
 const pendingOpens = new Map();
+const SEGMENTED_CONTAINER_SELECTOR = '.mode-toggle, .theme-options, .wallpaper-tabs, .settings-nav';
+const observedSegmentedContainers = new WeakSet();
+let segmentedResizeObserver = null;
+
+function ensureSegmentedResizeObserver() {
+  if (segmentedResizeObserver || typeof ResizeObserver !== 'function') return segmentedResizeObserver;
+  segmentedResizeObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      syncSegmentedIndicator(entry.target, { instant: true });
+    }
+  });
+  return segmentedResizeObserver;
+}
+
+export function syncSegmentedIndicator(container, { instant = false } = {}) {
+  if (!container || typeof container.matches !== 'function' || !container.matches(SEGMENTED_CONTAINER_SELECTOR)) {
+    return;
+  }
+
+  let indicator = container.querySelector(':scope > .segment-indicator');
+  if (!indicator) {
+    indicator = document.createElement('span');
+    indicator.className = 'segment-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    container.prepend(indicator);
+  }
+  container.classList.add('has-segment-indicator');
+
+  const observer = ensureSegmentedResizeObserver();
+  if (observer && !observedSegmentedContainers.has(container)) {
+    observedSegmentedContainers.add(container);
+    observer.observe(container);
+  }
+
+  const active = container.querySelector(':scope > .active');
+  if (!active || container.offsetWidth <= 0 || active.offsetWidth <= 0 || active.offsetHeight <= 0) {
+    indicator.classList.remove('is-visible');
+    return;
+  }
+
+  const wasVisible = indicator.classList.contains('is-visible');
+  const shouldInstant = instant || !wasVisible || prefersReducedMotion();
+  if (shouldInstant) {
+    indicator.classList.add('is-instant');
+  }
+
+  indicator.style.width = `${active.offsetWidth}px`;
+  indicator.style.height = `${active.offsetHeight}px`;
+  indicator.style.transform = `translate3d(${active.offsetLeft}px, ${active.offsetTop}px, 0)`;
+  indicator.classList.add('is-visible');
+
+  if (shouldInstant) {
+    void indicator.offsetWidth;
+    indicator.classList.remove('is-instant');
+  }
+}
+
+export function syncContainerSegmentedIndicators(root, options = {}) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  if (typeof root.matches === 'function' && root.matches(SEGMENTED_CONTAINER_SELECTOR)) {
+    syncSegmentedIndicator(root, options);
+  }
+  root.querySelectorAll(SEGMENTED_CONTAINER_SELECTOR).forEach((container) => {
+    syncSegmentedIndicator(container, options);
+  });
+}
 
 export function getFocusableElements(container) {
   if (!container) return [];
@@ -148,6 +214,7 @@ export function syncRadioOptions(container, selector, dataKey, selectedValue) {
     const firstEnabled = options.find((option) => !option.disabled);
     if (firstEnabled) firstEnabled.tabIndex = 0;
   }
+  syncSegmentedIndicator(container);
 }
 
 export function enableRadioKeyboard(container, selector) {

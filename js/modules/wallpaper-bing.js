@@ -52,13 +52,25 @@ export function initWallpaperBing({
       && !wallpaperPane?.hidden && !bingPanel?.hidden;
   }
 
+  function bindBingThumbFadeIn(img) {
+    if (!img || img.dataset.fadeBound === 'true') return;
+    img.dataset.fadeBound = 'true';
+    const markLoaded = () => {
+      if (img.naturalWidth > 0) img.classList.add('is-loaded');
+    };
+    img.addEventListener('load', markLoaded);
+    if (img.complete && img.naturalWidth > 0) markLoaded();
+  }
+
   const thumbnailObserver = new IntersectionObserver((entries) => {
     for (const { isIntersecting, target: image } of entries) {
       if (!isIntersecting || !image.isConnected || !bingPanelVisible()) continue;
       thumbnailObserver.unobserve(image);
       wallpaperAssets.getThumbnail(image.dataset.bingId).then((data) => {
         if (data && image.isConnected && wallpaperAssets.isSafeImageDataUrl(data)) {
+          bindBingThumbFadeIn(image);
           image.src = data;
+          if (image.complete && image.naturalWidth > 0) image.classList.add('is-loaded');
           image.closest('.bing-thumb-visual')?.classList.remove('is-placeholder');
         }
       }).catch(() => {});
@@ -320,6 +332,14 @@ export function initWallpaperBing({
       if (res?.duplicate) {
         showToast(t('toast.bingAlreadyInLocal'));
       } else if (res?.added) {
+        if (triggerBtn) {
+          triggerBtn.classList.remove('is-just-saved');
+          void triggerBtn.offsetWidth;
+          triggerBtn.classList.add('is-just-saved');
+          triggerBtn.addEventListener('animationend', () => {
+            triggerBtn.classList.remove('is-just-saved');
+          }, { once: true });
+        }
         showToast(t('toast.bingSavedToLocal'));
       } else {
         showToast(t('toast.bingSaveFailed'), { isError: true });
@@ -348,10 +368,12 @@ export function initWallpaperBing({
     const img = card.querySelector('img');
     const visual = card.querySelector('.bing-thumb-visual');
     if (img) {
+      bindBingThumbFadeIn(img);
       const cached = wallpaperAssets.getCachedThumbnail(item.id);
       if (cached) {
         thumbnailObserver.unobserve(img);
         if (img.getAttribute('src') !== cached) img.src = cached;
+        if (img.complete && img.naturalWidth > 0) img.classList.add('is-loaded');
         visual?.classList.remove('is-placeholder');
       } else if (item.hasData) {
         thumbnailObserver.observe(img);

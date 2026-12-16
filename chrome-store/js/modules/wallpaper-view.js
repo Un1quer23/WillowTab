@@ -127,6 +127,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let activeWallpaperDominantColor = null;
   let wallpaperSurfaceAnalysisToken = 0;
   let resizeSyncTimer = null;
+  let wallpaperCrossfadeTimer = null;
 
   function pickReadableColor(surfaces, desired, endpoint, targetContrast = 4.5) {
     return window.__willowColor.readableColor(surfaces, desired, endpoint, targetContrast).hex;
@@ -834,15 +835,25 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const hasWallpaper = document.body.classList.contains('has-wallpaper');
     const isDark = root.dataset.colorScheme === 'dark';
 
+    root.style.setProperty('--shadow-scale', scale.toFixed(3));
+
     if (hasWallpaper) {
       const isDarkWallpaperTime = document.body.dataset.wallpaperTimeTone === 'dark';
-      root.style.setProperty('--input-shadow',
-        `0 2px 8px rgba(0,0,0,${(0.25 * scale).toFixed(3)}), 0 4px 20px rgba(0,0,0,${(0.15 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-sm', `0 2px 6px rgba(0,0,0,${(0.2 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-md', `0 4px 20px rgba(0,0,0,${(0.3 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-lg', `0 12px 40px rgba(0,0,0,${(0.4 * scale).toFixed(3)})`);
-      root.style.setProperty('--input-shadow-focus',
-        `0 2px 8px rgba(0,0,0,${(0.15 * scale).toFixed(3)}), 0 6px 24px color-mix(in srgb, var(--wallpaper-search-focus-stroke) ${(15 * scale).toFixed(1)}%, transparent)`);
+      root.style.setProperty('--input-shadow', scale === 0
+        ? 'none'
+        : `0 2px 6px rgba(0, 0, 0, ${(0.22 * scale).toFixed(3)}), 0 10px 28px rgba(0, 0, 0, ${(0.18 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-sm', scale === 0
+        ? 'none'
+        : `0 1px 4px rgba(0, 0, 0, ${(0.18 * scale).toFixed(3)}), 0 4px 12px rgba(0, 0, 0, ${(0.13 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-md', scale === 0
+        ? 'none'
+        : `0 3px 10px rgba(0, 0, 0, ${(0.22 * scale).toFixed(3)}), 0 10px 28px rgba(0, 0, 0, ${(0.24 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-lg', scale === 0
+        ? 'none'
+        : `0 8px 24px rgba(0, 0, 0, ${(0.26 * scale).toFixed(3)}), 0 24px 56px rgba(0, 0, 0, ${(0.36 * scale).toFixed(3)})`);
+      root.style.setProperty('--input-shadow-focus', scale === 0
+        ? 'none'
+        : `0 0 0 3px color-mix(in srgb, var(--wallpaper-search-focus-stroke) ${(18 * scale).toFixed(1)}%, transparent), 0 4px 12px rgba(0, 0, 0, ${(0.24 * scale).toFixed(3)}), 0 14px 36px rgba(0, 0, 0, ${(0.22 * scale).toFixed(3)})`);
       if (isDarkWallpaperTime) {
         const outerWhite = Math.min(0.92, 0.78 * Math.max(0.65, scale));
         const innerWhite = Math.min(0.85, 0.62 * Math.max(0.65, scale));
@@ -861,24 +872,47 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     } else if (isDark) {
       root.style.setProperty('--input-shadow', scale === 0
         ? 'none'
-        : `0 2px 8px rgba(0,0,0,${(0.25 * scale).toFixed(3)}), 0 4px 20px rgba(0,0,0,${(0.14 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-sm', scale === 0 ? 'none' : `0 2px 6px rgba(0,0,0,${(0.18 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-md', `0 4px 20px rgba(0,0,0,${(0.26 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-lg', `0 12px 40px rgba(0,0,0,${(0.34 * scale).toFixed(3)})`);
-      root.style.setProperty('--input-shadow-focus',
-        `0 0 0 1px color-mix(in srgb, var(--search-focus-stroke) ${(15 * scale).toFixed(1)}%, transparent)`);
-      root.style.setProperty('--text-shadow-time', `0 2px 10px rgba(0,0,0,${(0.35 * scale).toFixed(3)})`);
-      root.style.setProperty('--text-shadow-clock-subtle', `0 1px 6px rgba(0,0,0,${(0.28 * scale).toFixed(3)})`);
+        : `0 2px 6px rgba(0, 0, 0, ${(0.30 * scale).toFixed(3)}), 0 12px 32px rgba(0, 0, 0, ${(0.28 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-sm', scale === 0
+        ? 'none'
+        : `0 1px 4px rgba(0, 0, 0, ${(0.26 * scale).toFixed(3)}), 0 4px 12px rgba(0, 0, 0, ${(0.20 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-md', scale === 0
+        ? 'none'
+        : `0 4px 12px rgba(0, 0, 0, ${(0.32 * scale).toFixed(3)}), 0 12px 32px rgba(0, 0, 0, ${(0.30 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-lg', scale === 0
+        ? 'none'
+        : `0 10px 26px rgba(0, 0, 0, ${(0.38 * scale).toFixed(3)}), 0 26px 64px rgba(0, 0, 0, ${(0.46 * scale).toFixed(3)})`);
+      root.style.setProperty('--input-shadow-focus', scale === 0
+        ? '0 0 0 1px color-mix(in srgb, var(--search-focus-stroke) 32%, transparent)'
+        : `0 0 0 3px color-mix(in srgb, var(--search-focus-stroke) ${(24 * scale).toFixed(1)}%, transparent), 0 4px 14px rgba(0, 0, 0, ${(0.36 * scale).toFixed(3)}), 0 16px 40px color-mix(in srgb, var(--search-focus-stroke) ${(16 * scale).toFixed(1)}%, rgba(0, 0, 0, ${(0.34 * scale).toFixed(3)}))`);
+      root.style.setProperty('--text-shadow-time', scale === 0
+        ? 'none'
+        : `0 1px 2px rgba(0, 0, 0, ${(0.38 * scale).toFixed(3)}), 0 6px 22px rgba(0, 0, 0, ${(0.34 * scale).toFixed(3)})`);
+      root.style.setProperty('--text-shadow-clock-subtle', scale === 0
+        ? 'none'
+        : `0 1px 2px rgba(0, 0, 0, ${(0.32 * scale).toFixed(3)}), 0 3px 10px rgba(0, 0, 0, ${(0.24 * scale).toFixed(3)})`);
     } else {
-      root.style.setProperty('--input-shadow',
-        `0 2px 6px rgba(8,36,68,${(0.06 * scale).toFixed(3)}), 0 6px 20px rgba(8,36,68,${(0.05 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-sm', `0 1px 3px rgba(8,36,68,${(0.05 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-md', `0 6px 20px rgba(8,36,68,${(0.09 * scale).toFixed(3)})`);
-      root.style.setProperty('--shadow-lg', `0 16px 44px rgba(8,36,68,${(0.14 * scale).toFixed(3)})`);
-      root.style.setProperty('--input-shadow-focus',
-        `0 2px 6px rgba(8,36,68,${(0.08 * scale).toFixed(3)}), 0 8px 26px color-mix(in srgb, var(--search-focus-stroke) ${(14 * scale).toFixed(1)}%, transparent)`);
-      root.style.setProperty('--text-shadow-time', `0 2px 10px rgba(8,36,68,${(0.14 * scale).toFixed(3)})`);
-      root.style.setProperty('--text-shadow-clock-subtle', `0 1px 4px rgba(8,36,68,${(0.1 * scale).toFixed(3)})`);
+      root.style.setProperty('--input-shadow', scale === 0
+        ? 'none'
+        : `0 1px 3px rgba(10, 32, 60, ${(0.07 * scale).toFixed(3)}), 0 8px 24px rgba(10, 32, 60, ${(0.08 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-sm', scale === 0
+        ? 'none'
+        : `0 1px 3px rgba(10, 32, 60, ${(0.06 * scale).toFixed(3)}), 0 4px 10px rgba(10, 32, 60, ${(0.05 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-md', scale === 0
+        ? 'none'
+        : `0 3px 10px rgba(10, 32, 60, ${(0.08 * scale).toFixed(3)}), 0 10px 26px rgba(10, 32, 60, ${(0.09 * scale).toFixed(3)})`);
+      root.style.setProperty('--shadow-lg', scale === 0
+        ? 'none'
+        : `0 8px 22px rgba(10, 32, 60, ${(0.10 * scale).toFixed(3)}), 0 24px 56px rgba(10, 32, 60, ${(0.14 * scale).toFixed(3)})`);
+      root.style.setProperty('--input-shadow-focus', scale === 0
+        ? '0 0 0 1px color-mix(in srgb, var(--search-focus-stroke) 28%, transparent)'
+        : `0 0 0 3px color-mix(in srgb, var(--search-focus-stroke) ${(18 * scale).toFixed(1)}%, transparent), 0 4px 12px rgba(10, 32, 60, ${(0.09 * scale).toFixed(3)}), 0 14px 34px color-mix(in srgb, var(--search-focus-stroke) ${(16 * scale).toFixed(1)}%, transparent)`);
+      root.style.setProperty('--text-shadow-time', scale === 0
+        ? 'none'
+        : `0 1px 0 rgba(255, 255, 255, ${(0.48 * scale).toFixed(3)}), 0 3px 14px rgba(10, 32, 60, ${(0.13 * scale).toFixed(3)})`);
+      root.style.setProperty('--text-shadow-clock-subtle', scale === 0
+        ? 'none'
+        : `0 1px 0 rgba(255, 255, 255, ${(0.40 * scale).toFixed(3)}), 0 2px 8px rgba(10, 32, 60, ${(0.10 * scale).toFixed(3)})`);
     }
   }
 
@@ -932,8 +966,12 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           && (activeWallpaperId === active.id || (!activeWallpaperId && root.style.getPropertyValue('--wallpaper-engine-color').trim())),
         );
         const stage = document.getElementById('newtab-stage');
+        const isStartupFrame = root.hasAttribute('data-startup-background');
+        const reducedMotion = typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const canCrossfade = Boolean(!isStartupFrame && !reducedMotion && !sameWallpaper);
         const imageEl = document.createElement('img');
-        imageEl.className = 'wallpaper-image';
+        imageEl.className = canCrossfade ? 'wallpaper-image is-entering' : 'wallpaper-image';
         imageEl.alt = '';
         imageEl.setAttribute('aria-hidden', 'true');
         imageEl.decoding = 'async';
@@ -954,9 +992,37 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           imageEl.remove();
           return;
         }
+        clearTimeout(wallpaperCrossfadeTimer);
+        wallpaperCrossfadeTimer = null;
         if (decodedImage) {
-          imageEl.classList.add('is-ready');
           body.classList.add('wallpaper-image-ready');
+          if (canCrossfade) {
+            let cleaned = false;
+            const finishCrossfade = () => {
+              if (cleaned) return;
+              cleaned = true;
+              clearTimeout(wallpaperCrossfadeTimer);
+              wallpaperCrossfadeTimer = null;
+              imageEl.removeEventListener('transitionend', onCrossfadeEnd);
+              if (token !== wallpaperApplyToken) return;
+              imageEl.classList.remove('is-entering');
+              clearWallpaperImages(imageEl);
+              window.__theme.finishStartupBackground();
+            };
+            const onCrossfadeEnd = (event) => {
+              if (event.target === imageEl && event.propertyName === 'opacity') {
+                finishCrossfade();
+              }
+            };
+            imageEl.addEventListener('transitionend', onCrossfadeEnd);
+            wallpaperCrossfadeTimer = setTimeout(finishCrossfade, 420);
+            requestAnimationFrame(() => {
+              if (token !== wallpaperApplyToken) return;
+              imageEl.classList.add('is-ready');
+            });
+          } else {
+            imageEl.classList.add('is-ready');
+          }
         } else {
           imageEl.remove();
           body.classList.remove('wallpaper-image-ready');
@@ -966,13 +1032,15 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         activeWallpaperData = rawData;
         activeWallpaperImage = decodedImage;
         activeWallpaperDominantColor = computeDominantColor(decodedImage);
-        requestAnimationFrame(() => {
+        if (!decodedImage || !canCrossfade) {
           requestAnimationFrame(() => {
-            if (token !== wallpaperApplyToken) return;
-            clearWallpaperImages(decodedImage ? imageEl : null);
-            window.__theme.finishStartupBackground();
+            requestAnimationFrame(() => {
+              if (token !== wallpaperApplyToken) return;
+              clearWallpaperImages(decodedImage ? imageEl : null);
+              window.__theme.finishStartupBackground();
+            });
           });
-        });
+        }
         if (decodedImage && needsPreview) wallpaperAssets.saveStartupPreview(active.id, decodedImage, rawData);
 
         const brightness = active.brightness ?? source.brightness;
@@ -1081,6 +1149,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     wallpaperRotationTimer = null;
     clearTimeout(resizeSyncTimer);
     resizeSyncTimer = null;
+    clearTimeout(wallpaperCrossfadeTimer);
+    wallpaperCrossfadeTimer = null;
     engineIconObserver.disconnect();
   }
 

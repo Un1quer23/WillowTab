@@ -5,7 +5,9 @@ import {
   getFocusableElements,
   openAnimatedLayer,
   prefersReducedMotion,
+  syncContainerSegmentedIndicators,
   syncRadioOptions,
+  syncSegmentedIndicator,
 } from './modal.js';
 import { showToast } from './toast.js';
 import { analyzeWallpaperImage, compressImage } from './wallpaper-view.js';
@@ -75,13 +77,54 @@ export function initWallpaperGallery({
       && !wallpaperPane?.hidden && wallpaperSubView === 'library';
   }
 
+  function bindThumbFadeIn(img) {
+    if (!img || img.dataset.fadeBound === 'true') return;
+    img.dataset.fadeBound = 'true';
+    const markLoaded = () => {
+      if (img.naturalWidth > 0) img.classList.add('is-loaded');
+    };
+    img.addEventListener('load', markLoaded);
+    if (img.complete && img.naturalWidth > 0) markLoaded();
+  }
+
+  function createEmptyGalleryIcon() {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'wallpaper-empty-icon');
+    svg.setAttribute('viewBox', '0 0 36 36');
+    svg.setAttribute('width', '36');
+    svg.setAttribute('height', '36');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const rect = document.createElementNS(svgNS, 'rect');
+    rect.setAttribute('x', '4.5');
+    rect.setAttribute('y', '6.5');
+    rect.setAttribute('width', '27');
+    rect.setAttribute('height', '23');
+    rect.setAttribute('rx', '5');
+    const sun = document.createElementNS(svgNS, 'circle');
+    sun.setAttribute('cx', '13');
+    sun.setAttribute('cy', '14.5');
+    sun.setAttribute('r', '2.4');
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', 'M31.5 23.5l-7-7-8.5 8.5-3.5-3.5-8 8');
+    svg.append(rect, sun, path);
+    return svg;
+  }
+
   const thumbnailObserver = new IntersectionObserver((entries) => {
     for (const { isIntersecting, target: image } of entries) {
       if (!isIntersecting || !image.isConnected || !wallpaperLibraryVisible()) continue;
       thumbnailObserver.unobserve(image);
       wallpaperAssets.getThumbnail(image.dataset.wallpaperId).then((data) => {
         if (data && image.isConnected && wallpaperAssets.isSafeImageDataUrl(data)) {
+          bindThumbFadeIn(image);
           image.src = data;
+          if (image.complete && image.naturalWidth > 0) image.classList.add('is-loaded');
         }
       }).catch(() => {});
     }
@@ -225,11 +268,15 @@ export function initWallpaperGallery({
 
     const img = thumb.querySelector('img');
     if (img) {
+      bindThumbFadeIn(img);
       const inlineData = wallpaperAssets.isSafeImageDataUrl(wallpaper.data) ? wallpaper.data : '';
       const cached = inlineData || wallpaperAssets.getCachedThumbnail(wallpaper.id);
       if (cached && img.getAttribute('src') !== cached) {
         thumbnailObserver.unobserve(img);
         img.src = cached;
+        if (img.complete && img.naturalWidth > 0) img.classList.add('is-loaded');
+      } else if (img.complete && img.naturalWidth > 0) {
+        img.classList.add('is-loaded');
       }
     }
 
@@ -361,7 +408,7 @@ export function initWallpaperGallery({
         const dropHint = document.createElement('p');
         dropHint.className = 'wallpaper-empty-drop-hint';
 
-        empty.append(emptyText, actions, dropHint);
+        empty.append(createEmptyGalleryIcon(), emptyText, actions, dropHint);
         wallpaperGallery.appendChild(empty);
       }
       const emptyText = empty.querySelector('.wallpaper-empty-text');
@@ -474,6 +521,12 @@ export function initWallpaperGallery({
         tab.setAttribute('aria-selected', String(selected));
         tab.tabIndex = selected ? 0 : -1;
         if (selected && focusTab) tab.focus();
+      });
+      syncSegmentedIndicator(wallpaperTabs);
+    }
+    if (nextView === 'preferences' && wallpaperPreferencesPanel) {
+      requestAnimationFrame(() => {
+        syncContainerSegmentedIndicators(wallpaperPreferencesPanel, { instant: true });
       });
     }
     if (wallpaperPane) wallpaperPane.scrollTop = 0;

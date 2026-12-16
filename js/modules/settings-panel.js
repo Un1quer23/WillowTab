@@ -5,7 +5,9 @@ import {
   openAnimatedLayer,
   prefersReducedMotion,
   setPageInert,
+  syncContainerSegmentedIndicators,
   syncRadioOptions,
+  syncSegmentedIndicator,
   trapFocus,
 } from './modal.js';
 import { initClockSettings } from './clock-settings.js';
@@ -36,6 +38,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     shadowStrength: themeApi?.defaultShadowStrength ?? 20,
     tabTitle: '',
     clockStyle: themeApi?.defaultClockStyle || 'sans',
+    clockSize: themeApi?.defaultClockSize || 'normal',
     clockFormat: '24h',
     showSeconds: false,
     searchMottoMode: 'default',
@@ -134,6 +137,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     if (!themeApi?.clockStyles?.includes(settings.clockStyle)) {
       settings.clockStyle = themeApi?.defaultClockStyle || 'sans';
     }
+    const validClockSizes = themeApi?.clockSizes || ['compact', 'normal', 'large'];
+    if (!validClockSizes.includes(settings.clockSize)) {
+      settings.clockSize = themeApi?.defaultClockSize || 'normal';
+    }
+    themeApi?.setClockSize?.(settings.clockSize);
     settings.clockFormat = settings.clockFormat === '12h' ? '12h' : '24h';
     settings.showSeconds = settings.showSeconds === true;
     if (!['default', 'custom', 'none'].includes(settings.searchMottoMode)) {
@@ -300,8 +308,21 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     saveSetting,
     writeImmediatePreference,
     onClockChange: notifyClockPresentationChange,
+    onClockSizeChange() {
+      themeApi?.setClockSize?.(settings.clockSize);
+      notifyClockPresentationChange();
+    },
     t,
   });
+
+  function syncSliderProgress(slider) {
+    if (!slider) return;
+    const min = Number(slider.min || 0);
+    const max = Number(slider.max || 100);
+    const value = Number(slider.value || 0);
+    const pct = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
+    slider.style.setProperty('--range-progress', `${pct.toFixed(2)}%`);
+  }
 
   function syncUI() {
     themePicker.syncThemePickerUI();
@@ -309,14 +330,17 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     gallery.syncWallpaperControls();
     wallpaperBing.syncUI();
     clockSettings.syncClockSettingsUI();
+    clockSettings.syncClockSize?.();
 
     shadowSlider.value = settings.shadowStrength;
     shadowSlider.setAttribute('aria-valuetext', String(settings.shadowStrength));
     shadowValue.textContent = settings.shadowStrength;
+    syncSliderProgress(shadowSlider);
 
     overlaySlider.value = settings.overlayStrength;
     overlaySlider.setAttribute('aria-valuetext', `${settings.overlayStrength}%`);
     overlayValue.textContent = `${settings.overlayStrength}%`;
+    syncSliderProgress(overlaySlider);
 
     syncRadioOptions(fontOptions, '.font-option', 'font', settings.font);
 
@@ -348,6 +372,10 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       themeApi?.setClockStyle?.(settings.clockStyle);
       notifyClockPresentationChange();
     },
+    clockSize() {
+      themeApi?.setClockSize?.(settings.clockSize);
+      notifyClockPresentationChange();
+    },
     clockFormat: notifyClockPresentationChange,
     showSeconds: notifyClockPresentationChange,
     searchMottoMode() {},
@@ -372,6 +400,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
 
   function setSettingsCategory(category, focusTab = false) {
     const nextCategory = SETTINGS_CATEGORIES.includes(category) ? category : 'appearance';
+    const categoryChanged = activeCategory !== nextCategory;
     activeCategory = nextCategory;
 
     if (nextCategory !== 'wallpaper') {
@@ -387,14 +416,24 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
         tab.tabIndex = selected ? 0 : -1;
         if (selected && focusTab) tab.focus();
       });
+      syncSegmentedIndicator(settingsNav);
     }
 
+    let currentPane = null;
     for (const key of SETTINGS_CATEGORIES) {
       const pane = document.getElementById(`settings-pane-${key}`);
       if (!pane) continue;
       const isCurrent = key === nextCategory;
       pane.hidden = !isCurrent;
-      if (isCurrent) pane.scrollTop = 0;
+      if (isCurrent) {
+        currentPane = pane;
+        pane.scrollTop = 0;
+        if (categoryChanged && !panel.hidden && !prefersReducedMotion()) {
+          pane.classList.remove('is-pane-entering');
+          void pane.offsetWidth;
+          pane.classList.add('is-pane-entering');
+        }
+      }
     }
 
     if (nextCategory === 'wallpaper') {
@@ -403,6 +442,13 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       wallpaperBing.renderBingGallery();
     } else if (nextCategory === 'clock') {
       clockSettings.syncClockSettingsUI();
+      clockSettings.syncClockSize?.();
+    }
+
+    if (currentPane) {
+      requestAnimationFrame(() => {
+        syncContainerSegmentedIndicators(currentPane, { instant: true });
+      });
     }
   }
 
@@ -455,6 +501,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     setSettingsCategory(category);
     syncUI();
     openAnimatedLayer(panel, settingsOverlay, () => {
+      syncContainerSegmentedIndicators(panel, { instant: true });
       closeBtn.focus();
     });
   }
@@ -497,6 +544,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   function applyAll() {
     gallery.reconcileState();
     themeApi?.setSearchGlassStyle?.(settings.searchGlassStyle);
+    themeApi?.setClockSize?.(settings.clockSize);
     wallpaperView.applyBackground();
     applyFont();
     wallpaperView.applyShadowStrength();
@@ -545,6 +593,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     settings.shadowStrength = parseInt(shadowSlider.value, 10);
     shadowSlider.setAttribute('aria-valuetext', String(settings.shadowStrength));
     shadowValue.textContent = settings.shadowStrength;
+    syncSliderProgress(shadowSlider);
     wallpaperView.applyShadowStrength();
     saveSetting('shadowStrength');
   });
@@ -553,6 +602,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     settings.overlayStrength = parseInt(overlaySlider.value, 10);
     overlaySlider.setAttribute('aria-valuetext', `${settings.overlayStrength}%`);
     overlayValue.textContent = `${settings.overlayStrength}%`;
+    syncSliderProgress(overlaySlider);
     wallpaperView.updateWallpaperPresentation();
     saveSetting('overlayStrength');
   });

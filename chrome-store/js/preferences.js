@@ -4,7 +4,7 @@
   const FIELDS = [
     'bgColor', 'lightPalette', 'darkPalette', 'searchGlassStyle',
     'font', 'overlayStrength', 'shadowStrength', 'tabTitle',
-    'clockStyle', 'clockFormat', 'showSeconds',
+    'clockStyle', 'clockSize', 'clockFormat', 'showSeconds',
     'searchMottoMode', 'searchMottoText',
     'enableSuggestions', 'bingEnabled',
   ];

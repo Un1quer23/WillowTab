@@ -2,6 +2,7 @@ import { CLOCK_STYLES, formatClockParts, renderClockInto } from './clock-rendere
 
 const WATCHED_FIELDS = new Set([
   'clockStyle',
+  'clockSize',
   'clockFormat',
   'showSeconds',
 ]);
@@ -31,7 +32,7 @@ export function initClock() {
     return { clockStyle, clockFormat, showSeconds };
   }
 
-  function update(config = readConfig()) {
+  function update(config = readConfig(), { instant = false } = {}) {
     const now = new Date();
     const parts = formatClockParts(now, config);
     if (sectionEl) sectionEl.dataset.clockStyle = config.clockStyle;
@@ -39,7 +40,7 @@ export function initClock() {
       document.documentElement.dataset.clockStyle = config.clockStyle;
       delete document.documentElement.dataset.clockPending;
     }
-    renderClockInto(stageEl, parts, config);
+    renderClockInto(stageEl, parts, { ...config, instant });
   }
 
   function millisecondsUntilNextTick(showSeconds, now = Date.now()) {
@@ -58,12 +59,12 @@ export function initClock() {
     if (document.hidden) return;
     updateTimer = setTimeout(() => {
       const latest = readConfig();
-      update(latest);
+      update(latest, { instant: false });
       scheduleUpdate(latest.showSeconds);
     }, millisecondsUntilNextTick(showSeconds));
   }
 
-  function refreshAndSchedule() {
+  function refreshAndSchedule({ instant = false } = {}) {
     const config = readConfig();
     if (sectionEl) sectionEl.dataset.clockStyle = config.clockStyle;
     document.documentElement.dataset.clockStyle = config.clockStyle;
@@ -72,19 +73,19 @@ export function initClock() {
       clearScheduledUpdate();
       return;
     }
-    update(config);
+    update(config, { instant });
     scheduleUpdate(config.showSeconds);
   }
 
-  document.addEventListener('visibilitychange', refreshAndSchedule);
+  document.addEventListener('visibilitychange', () => refreshAndSchedule({ instant: true }));
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) refreshAndSchedule();
+    if (event.persisted) refreshAndSchedule({ instant: true });
   });
   window.addEventListener('pagehide', clearScheduledUpdate);
   preferences.subscribe((field) => {
-    if (field === null || WATCHED_FIELDS.has(field)) refreshAndSchedule();
+    if (field === null || WATCHED_FIELDS.has(field)) refreshAndSchedule({ instant: true });
   });
 
-  refreshAndSchedule();
+  refreshAndSchedule({ instant: true });
   return { refreshAndSchedule };
 }
