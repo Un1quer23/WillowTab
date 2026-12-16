@@ -388,6 +388,20 @@ for (const [name, timeCase] of Object.entries(wallpaperTimeCases)) {
   }
 }
 
+for (const [tone, ink, patch] of [
+  ['light', '#f4f8fc', '#fff8aa'],
+  ['dark', '#132336', '#151b22'],
+]) {
+  const result = wallpaperColor.solveTextStyle({
+    surfaces: [wallpaperColor.normalizeColor(patch)],
+  }, ink, WALLPAPER_TIME_TARGET, tone);
+  assert.strictEqual(result.color, ink);
+  assert(result.scrimAlpha > 0 && result.scrimAlpha < 1, 'Protect only the low-contrast clock area');
+  assert(result.minimumContrast >= WALLPAPER_TIME_TARGET);
+  const clear = wallpaperColor.solveTextStyle({ surfaces: result.surfaces }, ink, WALLPAPER_TIME_TARGET, tone);
+  assert.strictEqual(clear.scrimAlpha, 0, 'Do not add extra protection on a readable surface');
+}
+
 function parseRgbaColor(value) {
   const match = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)/i.exec(value || '');
   assert(match, `Expected rgba()/rgb() color, got ${value}`);

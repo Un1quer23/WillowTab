@@ -229,6 +229,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-text-color',
       '--wallpaper-motto-text',
       '--wallpaper-time-color',
+      '--wallpaper-time-scrim',
       '--wallpaper-input-bg',
       '--wallpaper-button-bg',
       '--wallpaper-button-hover-bg',
@@ -658,6 +659,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity);
       if (!result) return;
       root.style.setProperty('--wallpaper-time-color', result.color);
+      root.style.setProperty('--wallpaper-time-scrim', result.scrim);
       document.body.dataset.wallpaperTimeTone = lockedPolarity;
       root.style.setProperty('--wallpaper-time-analysis-min', result.minimumContrast.toFixed(3));
       root.style.setProperty('--wallpaper-time-analysis-target', WALLPAPER_TIME_TARGET.toFixed(1));
@@ -745,6 +747,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-text-color',
     '--wallpaper-motto-text',
     '--wallpaper-time-color',
+    '--wallpaper-time-scrim',
     '--wallpaper-input-bg',
     '--wallpaper-button-bg',
     '--wallpaper-button-hover-bg',
