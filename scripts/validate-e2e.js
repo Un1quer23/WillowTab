@@ -3307,7 +3307,40 @@ async function main() {
     if (!extremeState.fullyVisible) {
       assert.strictEqual(submittedResizeUrls[0], 'https://www.google.com/search?q=resize', 'Enter must submit typed input when active suggestion is not visibly shown');
     }
+    // Issue #15: in a 44px list the leading divider must scroll out of the first row's way.
+    await resizeSugPage.setViewportSize({ width: 800, height: 260 });
+    await resizeSugPage.goto(`${baseUrl}/newtab.html`);
+    await resizeSugPage.evaluate(() => {
+      window.__willowPreferences.write('clockStyle', 'analog');
+      window.__willowPreferences.write('clockFormat', '12h');
+    });
+    await resizeSugPage.fill('#search-input', 'resize');
+    await resizeSugPage.waitForSelector('#suggestion-0');
+    await resizeSugPage.keyboard.press('ArrowDown');
+    await Promise.all([
+      resizeSugPage.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+      resizeSugPage.keyboard.press('Enter'),
+    ]);
+    assert.strictEqual(new URL(submittedResizeUrls.at(-1)).searchParams.get('q'), 'resize 1');
     await resizeSugCtx.close();
+
+    for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
+      const pasteCtx = await setupContext(browser, { viewport: { width: 320, height: 568 } });
+      const pastePage = await pasteCtx.newPage();
+      await pastePage.goto(`${baseUrl}/${variant}`);
+      await pastePage.focus('#search-input');
+      const url = 'https://example.org/'.padEnd(72, 'a') + '1234567890';
+      await pastePage.keyboard.insertText(url);
+      await pastePage.waitForSelector('.search-input-wrapper.has-value');
+      await pastePage.waitForTimeout(250);
+      const caret = await pastePage.$eval('#search-input', (input) => ({
+        end: input.selectionEnd,
+        remaining: input.scrollWidth - input.clientWidth - input.scrollLeft,
+      }));
+      assert.strictEqual(caret.end, url.length);
+      assert(caret.remaining <= 2, `${variant}: pasted URL clipped by ${caret.remaining}px`);
+      await pasteCtx.close();
+    }
 
     // 17c. Issue #11 #3: Onboarding Tab & Shift+Tab focus trap + inert isolation across all steps in generic & chrome-store
     for (const variant of [

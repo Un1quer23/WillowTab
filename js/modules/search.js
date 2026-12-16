@@ -86,6 +86,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   let suggestionRequestId = 0;
   let debounceTimer = null;
   let dropdownFocusTimer = null;
+  let dropdownExit = null;
   let composing = false;
   let displayedSuggestions = null;
   let suggestionsEnabled = false;
@@ -211,6 +212,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     dropdownFocusTimer = null;
     selectedMenuIndex = focusIndex;
     renderEngineDropdown();
+    dropdownExit = null;
     engineDropdown.dataset.openSource = source;
     engineDropdown.classList.add('visible');
     syncEngineDropdownBounds();
@@ -232,7 +234,21 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     dropdownFocusTimer = null;
     const wasVisible = engineDropdown.classList.contains('visible');
     engineDropdown.classList.remove('visible');
-    clearEngineDropdownBounds();
+    if (wasVisible) {
+      // Leave placement and clipping intact until the last visible frame.
+      const exit = engineDropdown.getAnimations().find((anim) => anim.transitionProperty === 'opacity');
+      if (exit) {
+        dropdownExit = exit;
+        const finish = () => {
+          if (dropdownExit !== exit) return;
+          dropdownExit = null;
+          clearEngineDropdownBounds();
+        };
+        exit.finished.then(finish, finish);
+      } else {
+        clearEngineDropdownBounds();
+      }
+    }
     toggle.setAttribute('aria-expanded', 'false');
     getEngineMenuItems().forEach((item) => { item.tabIndex = -1; });
     if (wasVisible) onEngineDropdownToggle?.(false);

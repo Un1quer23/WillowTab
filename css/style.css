@@ -1603,17 +1603,15 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    @keyframes stageReveal {
-      from {
-        opacity: 0;
-      }
-      to {
-        opacity: 1;
-      }
+    .search-section {
+      transition: opacity 240ms var(--ease-out-expo) 40ms;
     }
 
-    html:not([data-startup-background="wallpaper"]) body:not(.has-wallpaper) .search-section {
-      animation: stageReveal 240ms var(--ease-out-expo) 40ms backwards;
+    /* Only a newly rendered search section should fade in, never a mode change. */
+    @starting-style {
+      html:not([data-startup-background="wallpaper"]) body:not(.has-wallpaper) .search-section {
+        opacity: 0;
+      }
     }
   }
 

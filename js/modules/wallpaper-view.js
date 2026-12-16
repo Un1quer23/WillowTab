@@ -127,7 +127,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let activeWallpaperDominantColor = null;
   let wallpaperSurfaceAnalysisToken = 0;
   let resizeSyncTimer = null;
-  let wallpaperCrossfadeTimer = null;
+  let finishWallpaperFade = null;
 
   function pickReadableColor(surfaces, desired, endpoint, targetContrast = 4.5) {
     return window.__willowColor.readableColor(surfaces, desired, endpoint, targetContrast).hex;
@@ -531,6 +531,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const root = document.documentElement;
     const preserved = preserveSolved ? {
       time: root.style.getPropertyValue('--wallpaper-time-color').trim(),
+      timeScrim: root.style.getPropertyValue('--wallpaper-time-scrim').trim(),
       engine: root.style.getPropertyValue('--wallpaper-engine-color').trim(),
       submit: root.style.getPropertyValue('--wallpaper-submit-color').trim(),
       engineHover: root.style.getPropertyValue('--wallpaper-engine-hover-color').trim(),
@@ -608,6 +609,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         const parsedTime = colorApi.parseHex(preserved.time);
         if (parsedTime && (colorApi.relativeLuminance(parsedTime) < 0.35) === unifiedLightSurface) {
           root.style.setProperty('--wallpaper-time-color', preserved.time);
+          root.style.setProperty('--wallpaper-time-scrim', preserved.timeScrim);
         }
       }
       if (preserved.engine && colorApi?.parseHex) {
@@ -781,6 +783,48 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     });
   }
 
+  function showWallpaperImage(stage, image, crossfade) {
+    // Settle the previous pair before mounting another decoded image.
+    finishWallpaperFade?.();
+    if (!image || !stage) {
+      clearWallpaperImages();
+      document.body.classList.remove('wallpaper-image-ready');
+      window.__theme.finishStartupBackground();
+      return;
+    }
+    document.body.classList.add('wallpaper-image-ready');
+    stage.insertBefore(image, stage.querySelector('.container'));
+    if (!crossfade) {
+      image.classList.add('is-ready');
+      clearWallpaperImages(image);
+      window.__theme.finishStartupBackground();
+      return;
+    }
+
+    image.classList.add('is-entering');
+    const finish = () => {
+      if (finishWallpaperFade !== finish) return;
+      finishWallpaperFade = null;
+      clearTimeout(timer);
+      image.removeEventListener('transitionend', onTransition);
+      image.removeEventListener('transitioncancel', onTransition);
+      image.classList.remove('is-entering');
+      image.classList.add('is-ready');
+      clearWallpaperImages(image);
+    };
+    const onTransition = (event) => {
+      if (event.target === image && event.propertyName === 'opacity') finish();
+    };
+    finishWallpaperFade = finish;
+    image.addEventListener('transitionend', onTransition);
+    image.addEventListener('transitioncancel', onTransition);
+    const timer = setTimeout(finish, 480);
+    // Allow one paint at zero opacity, including when decode finished before the next frame.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (finishWallpaperFade === finish) image.classList.add('is-ready');
+    }));
+  }
+
   function persistStartupAppearance(active) {
     if (!active?.id || settings.bgMode !== 'wallpaper' || !wallpaperAssets?.saveStartupAppearance) return;
     const key = wallpaperAssets.getStartupAppearanceKey?.({
@@ -947,6 +991,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           delete body.dataset.wallpaperPanelTone;
           delete body.dataset.wallpaperTimeTone;
           delete body.dataset.wallpaperSearchTone;
+          finishWallpaperFade?.();
           clearWallpaperImages();
           body.style.removeProperty('--wallpaper');
           activeWallpaperId = '';
@@ -969,19 +1014,12 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           && (activeWallpaperId === active.id || (!activeWallpaperId && root.style.getPropertyValue('--wallpaper-engine-color').trim())),
         );
         const stage = document.getElementById('newtab-stage');
-        const isStartupFrame = root.hasAttribute('data-startup-background');
-        const reducedMotion = typeof window.matchMedia === 'function'
-          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const canCrossfade = Boolean(!isStartupFrame && !reducedMotion && !sameWallpaper);
         const imageEl = document.createElement('img');
-        imageEl.className = canCrossfade ? 'wallpaper-image is-entering' : 'wallpaper-image';
+        imageEl.className = 'wallpaper-image';
         imageEl.alt = '';
         imageEl.setAttribute('aria-hidden', 'true');
         imageEl.decoding = 'async';
         imageEl.src = rawData;
-        if (stage) {
-          stage.insertBefore(imageEl, stage.querySelector('.container') || null);
-        }
 
         let decodedImage = null;
         try {
@@ -991,81 +1029,41 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           }
         } catch (_) {}
 
-        if (token !== wallpaperApplyToken) {
-          imageEl.remove();
-          return;
+        if (token !== wallpaperApplyToken) return;
+        let brightness = active.brightness ?? source.brightness;
+        let complexity = active.complexity ?? source.complexity;
+        const needsAnalysis = brightness == null || complexity == null;
+        if (needsAnalysis) {
+          ({ brightness, complexity } = await analyzeWallpaperImage(decodedImage || rawData));
+          if (token !== wallpaperApplyToken) return;
         }
-        clearTimeout(wallpaperCrossfadeTimer);
-        wallpaperCrossfadeTimer = null;
-        if (decodedImage) {
-          body.classList.add('wallpaper-image-ready');
-          if (canCrossfade) {
-            let cleaned = false;
-            const finishCrossfade = () => {
-              if (cleaned) return;
-              cleaned = true;
-              clearTimeout(wallpaperCrossfadeTimer);
-              wallpaperCrossfadeTimer = null;
-              imageEl.removeEventListener('transitionend', onCrossfadeEnd);
-              if (token !== wallpaperApplyToken) return;
-              imageEl.classList.remove('is-entering');
-              clearWallpaperImages(imageEl);
-              window.__theme.finishStartupBackground();
-            };
-            const onCrossfadeEnd = (event) => {
-              if (event.target === imageEl && event.propertyName === 'opacity') {
-                finishCrossfade();
-              }
-            };
-            imageEl.addEventListener('transitionend', onCrossfadeEnd);
-            wallpaperCrossfadeTimer = setTimeout(finishCrossfade, 420);
-            requestAnimationFrame(() => {
-              if (token !== wallpaperApplyToken) return;
-              imageEl.classList.add('is-ready');
-            });
-          } else {
-            imageEl.classList.add('is-ready');
-          }
-        } else {
-          imageEl.remove();
-          body.classList.remove('wallpaper-image-ready');
-        }
-        body.style.setProperty('--wallpaper', `url("${rawData}")`);
+
+        // Choose the text tone before exposing the decoded image. If it changes,
+        // replace the image and its foreground in the same paint.
+        const previousTone = body.dataset.wallpaperTimeTone;
+        const hadImage = Boolean(activeWallpaperImage);
         activeWallpaperId = active.id || '';
         activeWallpaperData = rawData;
         activeWallpaperImage = decodedImage;
         activeWallpaperDominantColor = computeDominantColor(decodedImage);
-        if (!decodedImage || !canCrossfade) {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              if (token !== wallpaperApplyToken) return;
-              clearWallpaperImages(decodedImage ? imageEl : null);
-              window.__theme.finishStartupBackground();
-            });
-          });
+        const surfaceAnalysis = sampleSurfaceImage(decodedImage);
+        if (brightness >= 0) {
+          applyWallpaperTextColor(brightness, complexity, surfaceAnalysis, { preserveSolved: sameWallpaper });
+        }
+        const canCrossfade = hadImage && !sameWallpaper
+          && !root.hasAttribute('data-startup-background')
+          && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          && previousTone === body.dataset.wallpaperTimeTone;
+
+        body.style.setProperty('--wallpaper', `url("${rawData}")`);
+        showWallpaperImage(stage, decodedImage, canCrossfade);
+        if (brightness >= 0) {
+          syncWallpaperSurfaceAnalysis(brightness, complexity, token, surfaceAnalysis);
         }
         if (decodedImage && needsPreview) wallpaperAssets.saveStartupPreview(active.id, decodedImage, rawData);
-
-        const brightness = active.brightness ?? source.brightness;
-        const complexity = active.complexity ?? source.complexity;
-        const detectSurface = () => sampleSurfaceImage(decodedImage);
-        if (brightness == null || complexity == null) {
-          analyzeWallpaperImage(decodedImage || rawData).then((analysis) => {
-            if (token !== wallpaperApplyToken) return;
-            if (analysis.brightness >= 0) {
-              const surfaceAnalysis = detectSurface();
-              applyWallpaperTextColor(analysis.brightness, analysis.complexity, surfaceAnalysis, { preserveSolved: sameWallpaper });
-              syncWallpaperSurfaceAnalysis(analysis.brightness, analysis.complexity, token, surfaceAnalysis);
-            }
-            if (record) {
-              wallpaperAssets.updateAnalysis(active.id, analysis.brightness, analysis.complexity)
-                .then(({ state }) => onLibraryApplied(state)).catch(() => {});
-            }
-          });
-        } else if (brightness >= 0) {
-          const surfaceAnalysis = detectSurface();
-          applyWallpaperTextColor(brightness, complexity, surfaceAnalysis, { preserveSolved: sameWallpaper });
-          syncWallpaperSurfaceAnalysis(brightness, complexity, token, surfaceAnalysis);
+        if (record && needsAnalysis) {
+          wallpaperAssets.updateAnalysis(active.id, brightness, complexity)
+            .then(({ state }) => onLibraryApplied(state)).catch(() => {});
         }
       };
 
@@ -1082,6 +1080,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       delete body.dataset.wallpaperPanelTone;
       delete body.dataset.wallpaperTimeTone;
       delete body.dataset.wallpaperSearchTone;
+      finishWallpaperFade?.();
       clearWallpaperImages();
       body.style.removeProperty('--wallpaper');
       activeWallpaperId = '';
@@ -1152,8 +1151,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     wallpaperRotationTimer = null;
     clearTimeout(resizeSyncTimer);
     resizeSyncTimer = null;
-    clearTimeout(wallpaperCrossfadeTimer);
-    wallpaperCrossfadeTimer = null;
+    finishWallpaperFade?.();
     engineIconObserver.disconnect();
   }
 
