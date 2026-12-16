@@ -545,6 +545,8 @@ function assertMinuteClock() {
     listeners.preferences('clockStyle');
     assert.strictEqual(sectionEl.dataset.clockStyle, style);
     assert.strictEqual(sandbox.document.documentElement.dataset.clockStyle, style);
+    const isTextClock = ['mono', 'serif', 'sans'].includes(style);
+    assert.strictEqual(timeEl.getAttribute('aria-label'), isTextClock ? '09:00 AM' : null);
     assert(stageEl.querySelector('#time') === timeEl, `${style} must preserve #time inside #clock-stage`);
   }
   assert.strictEqual(countByClass(stageEl, 'clock-editorial-hours'), 1);
@@ -686,6 +688,9 @@ function assertClockSizeAndStartupHydration() {
     assert.strictEqual(htmlEl.dataset.clockSize, cfg.size);
     assert.strictEqual(stageEl._clockRenderState.schemaVersion, 2);
 
+    if (cfg.style === 'sans') {
+      assert.strictEqual(timeEl.getAttribute('aria-label'), rawDomTextContent(timeEl));
+    }
     const preNode = cfg.style === 'sans' ? timeEl.children[0] : stageEl.children[stageEl.children.length - 1];
     vm.runInNewContext(renderersSource, sandbox, { filename: 'js/modules/clock-renderers.js' });
     const parts = sandbox.formatClockParts(new Date(2026, 0, 1, 8, 59, 5), { clockFormat: cfg.fmt, showSeconds: cfg.sec });

@@ -107,13 +107,13 @@ function createTextDisplay(timeEl, style, showSeconds) {
 
   const mainEl = document.createElement('span');
   mainEl.className = 'clock-main';
+  mainEl.setAttribute('aria-hidden', 'true');
 
   const hoursEl = document.createElement('span');
   hoursEl.className = 'clock-hours';
 
   const sepEl = document.createElement('span');
   sepEl.className = 'clock-sep';
-  sepEl.setAttribute('aria-hidden', 'true');
   sepEl.textContent = ':';
 
   const minutesEl = document.createElement('span');
@@ -123,6 +123,7 @@ function createTextDisplay(timeEl, style, showSeconds) {
 
   const metaEl = document.createElement('span');
   metaEl.className = 'clock-meta';
+  metaEl.setAttribute('aria-hidden', 'true');
   metaEl.hidden = !showSeconds;
 
   const secondsWrapEl = document.createElement('span');
@@ -131,7 +132,6 @@ function createTextDisplay(timeEl, style, showSeconds) {
 
   const secSepEl = document.createElement('span');
   secSepEl.className = 'clock-sec-sep';
-  secSepEl.setAttribute('aria-hidden', 'true');
   secSepEl.textContent = showSeconds ? ':' : '';
 
   const secondsEl = document.createElement('span');
@@ -675,6 +675,7 @@ export function renderClockInto(stageEl, parts, { clockStyle = 'sans', showSecon
       });
     }
     clearNonTimeChildren(stageEl, timeEl);
+    timeEl.removeAttribute('aria-label');
     if (style === 'stacked') {
       state = { schemaVersion: CLOCK_RENDER_SCHEMA_VERSION, style, showSeconds, refs: createStackedDisplay(timeEl, showSeconds) };
     } else if (style === 'analog') {
@@ -696,6 +697,7 @@ export function renderClockInto(stageEl, parts, { clockStyle = 'sans', showSecon
   const { refs } = state;
   if (refs.kind === 'text') {
     timeEl.dateTime = parts.dateTime;
+    timeEl.setAttribute('aria-label', parts.period ? `${parts.text} ${parts.period}` : parts.text);
     timeEl.dataset.hasSeconds = showSeconds ? 'true' : 'false';
     timeEl.dataset.hasPeriod = parts.period ? 'true' : 'false';
     refs.hoursEl.textContent = parts.hoursStr;

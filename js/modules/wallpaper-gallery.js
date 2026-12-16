@@ -507,7 +507,10 @@ export function initWallpaperGallery({
 
   function setWallpaperSubView(view, focusTab = false) {
     const nextView = view === 'preferences' || view === 'library' ? view : 'bing';
-    if (wallpaperSubView !== nextView) setWallpaperSelectionMode(false);
+    if (wallpaperSubView !== nextView) {
+      setWallpaperSelectionMode(false);
+      if (wallpaperPane) wallpaperPane.closest('.settings-panes').scrollTop = 0;
+    }
     wallpaperSubView = nextView;
     clearFileDropState();
     closeWallpaperAddMenu(false);
@@ -529,7 +532,6 @@ export function initWallpaperGallery({
         syncContainerSegmentedIndicators(wallpaperPreferencesPanel, { instant: true });
       });
     }
-    if (wallpaperPane) wallpaperPane.scrollTop = 0;
     renderWallpaperGallery();
     onSubViewChange?.(nextView);
   }
