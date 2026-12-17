@@ -161,7 +161,8 @@ function assertRuntimeWiring() {
 
     const wallpaperView = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-view.js'), 'utf8');
     assert.match(wallpaperView, /isSafeImageDataUrl/);
-    assert.match(wallpaperView, /url\("\$\{rawData\}"\)/);
+    assert.match(wallpaperView, /url\("\$\{cssUrl\}"\)/);
+    assert.match(wallpaperView, /MAX_CSS_WALLPAPER_VAR_CHARS/);
     assert.match(wallpaperView, /image:\s*activeWallpaperImage/);
 
     const gallery = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-gallery.js'), 'utf8');
@@ -1164,18 +1165,28 @@ async function assertStartupPreviewAndPreload() {
   // 4. Oversized 960px encode (> 110k chars) picks first WebP tier fitting under 110k chars (768px, 75KB)
   oversize960 = true;
   const hugeRaw = `data:image/webp;base64,${'H'.repeat(220000)}`;
-  assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  const savedTieredPreview = assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
   const tieredMeta = JSON.parse(localStore.get('wallpaper-startup-preview-meta'));
   assert.strictEqual(tieredMeta.v, 3);
   assert.strictEqual(tieredMeta.isFull, false);
   assert.strictEqual(tieredMeta.maxEdge, 768, 'Must skip 960px (130KB > 110KB) and select 768px (75KB)');
   assert(assets.getStartupPreview('wall-hd-1').length <= 110000, 'Startup preview data URL must remain <= 110k chars');
+  assert.strictEqual(savedTieredPreview, assets.getStartupPreview('wall-hd-1'), 'saveStartupPreview must return the compact preview data URL');
   assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
+  assert.strictEqual(
+    assets.makePreviewDataUrl(mockImg, hugeRaw),
+    savedTieredPreview,
+    'makePreviewDataUrl must generate a compact preview without writing storage',
+  );
 
-  // 5. Exhaustive quota failure leaves storage clean instead of throwing
+  // 5. Exhaustive quota failure leaves storage clean instead of throwing, while returning in-memory preview for CSS backdrop
   quotaLimit = 100;
-  assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  const quotaFallbackPreview = assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
   assert.strictEqual(assets.getStartupPreview('wall-hd-1'), '');
+  assert(
+    assets.isSafeImageDataUrl(quotaFallbackPreview) && quotaFallbackPreview.length <= 110000,
+    'Quota-failed saveStartupPreview must still return an in-memory compact preview for --wallpaper',
+  );
 
   // 6. Startup appearance snapshot save/read/clear lifecycle
   quotaLimit = 10_000_000;

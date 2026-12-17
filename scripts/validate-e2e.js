@@ -3788,8 +3788,116 @@ async function main() {
       await dialCtx.close();
     }
 
+    // Regression: First-use UHD / >2MiB wallpaper must keep non-black blurred settings backdrop (avoid Blink kMaxVariableBytes silent drop)
+    {
+      const oversizedPng = encodePng(1920, 1080, (x, y, w, h) => {
+        const noise = ((x * 2654435761 ^ y * 2246822519) >>> 24) & 63;
+        return [
+          Math.min(255, Math.round(90 + (x / w) * 100 + noise)),
+          Math.min(255, Math.round(135 + (y / h) * 65 + (noise >> 1))),
+          Math.min(255, Math.round(180 - (y / h) * 40 + (noise >> 1))),
+          255,
+        ];
+      });
+      assert(
+        Math.ceil((oversizedPng.length * 4) / 3) > 2_097_152,
+        `Oversized test PNG base64 must exceed Blink 2 MiB CSS variable limit, got ${Math.ceil((oversizedPng.length * 4) / 3)}`,
+      );
+      const uhdCtx = await browser.newContext({
+        locale: 'zh-CN',
+        viewport: { width: 1280, height: 800 },
+        colorScheme: 'light',
+      });
+      await uhdCtx.addInitScript(() => {
+        localStorage.setItem('willowtab-onboarding-v1', '1');
+      });
+      await uhdCtx.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        const corsHeaders = { 'access-control-allow-origin': '*' };
+        if (url.includes('HPImageArchive.aspx')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: corsHeaders,
+            body: JSON.stringify({
+              images: [{
+                startdate: '20261217',
+                enddate: '20261217',
+                url: '/th?id=OHR.OversizedTest_1920x1080.jpg',
+                urlbase: '/th?id=OHR.OversizedTest',
+                title: 'Oversized First Use Test',
+                copyright: 'Oversized First Use Test (© Test)',
+                copyrightlink: 'https://www.bing.com/search?q=test',
+              }],
+            }),
+          });
+        } else {
+          await route.fulfill({
+            status: 200,
+            contentType: 'image/png',
+            headers: corsHeaders,
+            body: oversizedPng,
+          });
+        }
+      });
+
+      const uhdPage = await uhdCtx.newPage();
+      uhdPage.on('pageerror', (err) => errors.push(`uhd-backdrop pageerror: ${err.message}`));
+      uhdPage.on('console', (msg) => {
+        if (msg.type() === 'error') errors.push(`uhd-backdrop console.error: ${msg.text()}`);
+      });
+
+      await uhdPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await uhdPage.waitForFunction(() => document.body.classList.contains('wallpaper-image-ready'), { timeout: 20000 });
+      await openSettings(uhdPage);
+      await uhdPage.waitForTimeout(260);
+
+      const firstUseBackdrop = await uhdPage.evaluate(() => {
+        const img = document.querySelector('#newtab-stage img.wallpaper-image.is-ready');
+        const beforeStyle = getComputedStyle(document.body, '::before');
+        return {
+          rawImgLen: img?.src?.length || 0,
+          cssVar: document.body.style.getPropertyValue('--wallpaper').trim(),
+          beforeBgImage: beforeStyle.backgroundImage,
+          ambientColor: document.documentElement.style.getPropertyValue('--wallpaper-ambient-color').trim(),
+        };
+      });
+      assert(firstUseBackdrop.rawImgLen > 2_097_152, `Stage img must still render full >2MiB wallpaper, got ${firstUseBackdrop.rawImgLen}`);
+      assert(firstUseBackdrop.cssVar.startsWith('url("data:image/'), `First-use --wallpaper must be populated with compact data URL, got "${firstUseBackdrop.cssVar.slice(0, 40)}"`);
+      assert(firstUseBackdrop.cssVar.length <= 200_000, `Compact --wallpaper CSS variable must stay well below Blink 2 MiB limit, got ${firstUseBackdrop.cssVar.length}`);
+      assert(firstUseBackdrop.beforeBgImage.startsWith('url("data:image/'), `Settings ::before backdrop must render wallpaper image instead of black fallback, got "${firstUseBackdrop.beforeBgImage.slice(0, 40)}"`);
+      assert.match(firstUseBackdrop.ambientColor, /^#[0-9a-f]{6}$/i, `Ambient fallback color must be populated, got "${firstUseBackdrop.ambientColor}"`);
+
+      // Reload & reopen settings after finishStartupBackground() clears --startup-wallpaper
+      await uhdPage.reload({ waitUntil: 'domcontentloaded' });
+      await uhdPage.waitForFunction(
+        () => document.body.classList.contains('wallpaper-image-ready') && !document.documentElement.hasAttribute('data-startup-background'),
+        { timeout: 20000 },
+      );
+      await openSettings(uhdPage);
+      await uhdPage.waitForTimeout(260);
+
+      const reloadBackdrop = await uhdPage.evaluate(() => ({
+        cssVarLen: document.body.style.getPropertyValue('--wallpaper').trim().length,
+        beforeBgImage: getComputedStyle(document.body, '::before').backgroundImage,
+      }));
+      assert(reloadBackdrop.cssVarLen > 0, 'Reloaded >2MiB wallpaper must keep --wallpaper populated');
+      assert(reloadBackdrop.beforeBgImage.startsWith('url("data:image/'), `Reloaded settings ::before backdrop must render wallpaper image, got "${reloadBackdrop.beforeBgImage.slice(0, 40)}"`);
+
+      // Switching back to color mode must clear --wallpaper and --wallpaper-ambient-color
+      await uhdPage.click('#mode-toggle .mode-option[data-mode="color"]');
+      await uhdPage.waitForFunction(() => !document.body.classList.contains('has-wallpaper'));
+      const clearedVars = await uhdPage.evaluate(() => ({
+        cssVar: document.body.style.getPropertyValue('--wallpaper').trim(),
+        ambientColor: document.documentElement.style.getPropertyValue('--wallpaper-ambient-color').trim(),
+      }));
+      assert.strictEqual(clearedVars.cssVar, '', 'Switching to color mode must remove --wallpaper');
+      assert.strictEqual(clearedVars.ambientColor, '', 'Switching to color mode must remove --wallpaper-ambient-color');
+      await uhdCtx.close();
+    }
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow/wide EN settings nav, concentric spotlight, 1920px motto alignment, wallpaper-tinted suggestions, Issue #11 short-viewport onboarding + resize suggestions + Tab focus trap, short 480p, and dark privacy-policy.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow/wide EN settings nav, concentric spotlight, 1920px motto alignment, wallpaper-tinted suggestions, Issue #11 short-viewport onboarding + resize suggestions + Tab focus trap, short 480p, dark privacy-policy, and >2MiB UHD first-use settings backdrop.');
   } finally {
     await browser.close().catch(() => {});
     server.close();
