@@ -1653,10 +1653,16 @@ async function main() {
 
     await page.click('#wallpaper-manage-done-btn');
 
-    // Check aria-valuetext on overlay slider (default 5%) & unified wallpaper flip card contrast
+    // Check aria-valuetext on overlay & readability sliders (default 5% / 100%) & unified wallpaper flip card contrast
     await page.click('#wallpaper-preferences-tab');
     const overlayVal = await page.evaluate(() => document.getElementById('overlay-slider').getAttribute('aria-valuetext'));
     assert.strictEqual(overlayVal, '5%');
+    const readabilityDefaults = await page.evaluate(() => ({
+      value: document.getElementById('readability-slider')?.value,
+      ariaValuetext: document.getElementById('readability-slider')?.getAttribute('aria-valuetext'),
+      labelText: document.getElementById('readability-value')?.textContent?.trim(),
+    }));
+    assert.deepStrictEqual(readabilityDefaults, { value: '100', ariaValuetext: '100%', labelText: '100%' });
     assert.strictEqual(await page.evaluate(() => document.getElementById('wallpaper-readability-toggle')), null);
     assert.strictEqual(await page.evaluate(() => document.getElementById('wallpaper-surface-mode-options')), null);
 
@@ -2835,6 +2841,159 @@ async function main() {
     assert(relativeLuminance(parseRgb(penguinState.engineColor)) > 0.70, `Mixed wallpaper engine icon must stay bright white, got ${penguinState.engineColor}`);
     assert(relativeLuminance(parseRgb(penguinState.submitColor)) > 0.70, `Mixed wallpaper submit icon must stay bright white, got ${penguinState.submitColor}`);
     assert(relativeLuminance(parseRgb(penguinState.inputColor)) > 0.70, `Mixed wallpaper input text must stay bright white, got ${penguinState.inputColor}`);
+
+    // 11b. Readability protection slider continuous scaling (100% -> 50% -> 0%), zero-flash reload & snow/sandstone checks
+    const readProtectionMetrics = () => sandstonePage.evaluate(() => {
+      const rootStyle = getComputedStyle(document.documentElement);
+      const timeStyle = getComputedStyle(document.querySelector('.time-display'));
+      const stageAfter = getComputedStyle(document.getElementById('newtab-stage'), '::after');
+      return {
+        hasReadableClass: document.body.classList.contains('wallpaper-readable'),
+        timeTone: document.body.dataset.wallpaperTimeTone,
+        searchTone: document.body.dataset.wallpaperSearchTone,
+        protectionBg: rootStyle.getPropertyValue('--wallpaper-protection-bg').trim(),
+        vignetteAlpha: parseFloat(rootStyle.getPropertyValue('--wallpaper-vignette-alpha')),
+        readabilityScale: parseFloat(rootStyle.getPropertyValue('--wallpaper-readability-scale')),
+        backdropBrightness: parseFloat(rootStyle.getPropertyValue('--wallpaper-search-backdrop-brightness')),
+        inputBg: rootStyle.getPropertyValue('--wallpaper-input-bg').trim(),
+        timeScrim: rootStyle.getPropertyValue('--wallpaper-time-scrim').trim(),
+        timeShadow: timeStyle.textShadow,
+        afterContent: stageAfter.content,
+        sliderVal: document.getElementById('readability-slider')?.value,
+        sliderText: document.getElementById('readability-value')?.textContent?.trim(),
+        sliderAria: document.getElementById('readability-slider')?.getAttribute('aria-valuetext'),
+        sliderProgress: document.getElementById('readability-slider')?.style.getPropertyValue('--range-progress').trim(),
+      };
+    });
+
+    await openSettings(sandstonePage);
+    await sandstonePage.click('#settings-tab-wallpaper');
+    await sandstonePage.click('#wallpaper-library-tab');
+    await sandstonePage.locator('.wallpaper-thumb[data-id]', { hasText: 'sandstone' }).locator('.wallpaper-thumb-main').click();
+    await sandstonePage.click('#wallpaper-preferences-tab');
+    await sandstonePage.waitForTimeout(240);
+    await maybeScreenshot(sandstonePage, 'readability-settings-slider.png');
+
+    const sand100 = await readProtectionMetrics();
+    assert.strictEqual(sand100.hasReadableClass, true, 'Sandstone at 100% must have .wallpaper-readable');
+    assert.strictEqual(sand100.sliderVal, '100');
+    assert.strictEqual(sand100.sliderText, '100%');
+    assert.strictEqual(sand100.sliderAria, '100%');
+    assert.strictEqual(sand100.sliderProgress, '100.00%');
+    assert.strictEqual(sand100.readabilityScale, 1);
+    assert(Math.abs(sand100.vignetteAlpha - 0.08) <= 0.002, `Expected 0.08 vignette at 100%, got ${sand100.vignetteAlpha}`);
+    const sand100ProtAlpha = parseRgb(sand100.protectionBg)?.a ?? 0;
+    assert(sand100ProtAlpha > 0.2, `Sandstone at 100% must apply radial protection (>0.2), got ${sand100.protectionBg}`);
+    assert(sand100.backdropBrightness < 0.90, `Sandstone at 100% must dim search backdrop (<0.90), got ${sand100.backdropBrightness}`);
+
+    await sandstonePage.locator('#readability-slider').fill('50');
+    await sandstonePage.locator('#readability-slider').dispatchEvent('input');
+    await sandstonePage.waitForTimeout(220);
+    const sand50 = await readProtectionMetrics();
+    const sand50ProtAlpha = parseRgb(sand50.protectionBg)?.a ?? 0;
+    assert.strictEqual(sand50.hasReadableClass, true, 'Sandstone at 50% must keep .wallpaper-readable');
+    assert.strictEqual(sand50.sliderText, '50%');
+    assert.strictEqual(sand50.sliderAria, '50%');
+    assert.strictEqual(sand50.sliderProgress, '50.00%');
+    assert.strictEqual(sand50.readabilityScale, 0.5);
+    assert(Math.abs(sand50.vignetteAlpha - 0.04) <= 0.002, `Expected 0.04 vignette at 50%, got ${sand50.vignetteAlpha}`);
+    assert(
+      Math.abs(sand50ProtAlpha - sand100ProtAlpha * 0.5) <= 0.02,
+      `Sandstone at 50% protection alpha (${sand50ProtAlpha}) should be ~half of 100% (${sand100ProtAlpha})`,
+    );
+    assert(
+      sand50.backdropBrightness > sand100.backdropBrightness + 0.03 && sand50.backdropBrightness < 0.98,
+      `Sandstone at 50% backdrop brightness (${sand50.backdropBrightness}) should lie halfway between ${sand100.backdropBrightness} and 1`,
+    );
+
+    await sandstonePage.locator('#readability-slider').fill('0');
+    await sandstonePage.locator('#readability-slider').dispatchEvent('input');
+    await sandstonePage.waitForTimeout(240);
+    await sandstonePage.click('#settings-close');
+    await sandstonePage.waitForTimeout(260);
+    const sand0 = await readProtectionMetrics();
+    assert.strictEqual(sand0.hasReadableClass, false, 'Sandstone at 0% must remove .wallpaper-readable');
+    assert.strictEqual(sand0.readabilityScale, 0);
+    assert.strictEqual(sand0.vignetteAlpha, 0);
+    assert.strictEqual(parseRgb(sand0.protectionBg)?.a, 0, `Sandstone at 0% must zero protection alpha, got ${sand0.protectionBg}`);
+    assert.strictEqual(parseRgb(sand0.timeScrim || 'rgba(0,0,0,0)')?.a, 0, `Sandstone at 0% must zero local clock scrim, got ${sand0.timeScrim}`);
+    assert.strictEqual(sand0.sliderProgress, '0.00%');
+    assert.strictEqual(sand0.backdropBrightness, 1, `Sandstone at 0% must restore neutral backdrop brightness 1, got ${sand0.backdropBrightness}`);
+    assert.strictEqual(sand0.afterContent, 'none', 'Sandstone at 0% must not render .newtab-stage::after');
+    assert.strictEqual(sand0.timeTone, 'light', 'Sandstone at 0% must preserve automatic polarity');
+    assert.strictEqual(sand0.searchTone, 'light', 'Sandstone at 0% must preserve search polarity');
+    await maybeScreenshot(sandstonePage, 'readability-sandstone-0.png');
+
+    // Expanded suggestions must stay high-contrast even when readability slider is 0%
+    await sandstonePage.fill('#search-input', 'hi');
+    await sandstonePage.waitForSelector('#suggestions-dropdown:not([hidden]) .suggest-item');
+    await sandstonePage.waitForTimeout(220);
+    const sand0SuggestContrast = await sandstonePage.evaluate(() => {
+      const wrapBefore = getComputedStyle(document.querySelector('.search-input-wrapper'), '::before');
+      const item = document.querySelector('#suggestions-dropdown .suggest-item');
+      return { bg: wrapBefore.backgroundColor, fg: getComputedStyle(item).color };
+    });
+    const sand0SuggestBg = parseRgb(sand0SuggestContrast.bg);
+    const sand0SuggestFg = parseRgb(sand0SuggestContrast.fg);
+    assert(sand0SuggestBg.a >= 0.9, `Expanded suggestions must remain opaque frosted at 0% readability, got ${sand0SuggestContrast.bg}`);
+    assert(
+      contrastRatio(sand0SuggestFg, compositeOver(sand0SuggestBg, { r: 255, g: 255, b: 255 })) >= 4.5,
+      'Expanded suggestions must maintain >= 4.5:1 contrast even at 0% readability',
+    );
+    await sandstonePage.fill('#search-input', '');
+    await sandstonePage.keyboard.press('Escape');
+
+    // Reload at 0% readability: verify zero-flash startup cache & persistence
+    await sandstonePage.reload({ waitUntil: 'domcontentloaded' });
+    const earlyReadability0 = await sandstonePage.evaluate(() => ({
+      startupReadable: document.documentElement.dataset.startupWallpaperReadable ?? null,
+      scale: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-readability-scale')),
+      brightness: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-search-backdrop-brightness')),
+    }));
+    assert.strictEqual(earlyReadability0.startupReadable, null, 'First frame at 0% readability must not set data-startup-wallpaper-readable');
+    assert.strictEqual(earlyReadability0.scale, 0, `First frame readability scale must be 0, got ${earlyReadability0.scale}`);
+    assert.strictEqual(earlyReadability0.brightness, 1, `First frame backdrop brightness at 0% must be 1, got ${earlyReadability0.brightness}`);
+    await sandstonePage.waitForLoadState('networkidle');
+    await sandstonePage.waitForFunction(() => !document.documentElement.hasAttribute('data-startup-background'));
+    await sandstonePage.waitForTimeout(160);
+    const postReload0 = await readProtectionMetrics();
+    assert.strictEqual(postReload0.hasReadableClass, false, 'Reloaded 0% readability must remain disabled');
+    assert.strictEqual(postReload0.backdropBrightness, 1, 'Reloaded 0% readability must keep backdrop brightness 1');
+
+    // Verify high-key snow wallpaper at 0% vs 100% (glass opacity & white halo scale smoothly while dark ink stays intact)
+    await openSettings(sandstonePage);
+    await sandstonePage.click('#settings-tab-wallpaper');
+    await sandstonePage.click('#wallpaper-preferences-tab');
+    assert.strictEqual(await sandstonePage.evaluate(() => document.getElementById('readability-slider').value), '0');
+    assert.strictEqual(await sandstonePage.evaluate(() => document.getElementById('readability-value').textContent.trim()), '0%');
+    await sandstonePage.click('#wallpaper-library-tab');
+    await sandstonePage.locator('.wallpaper-thumb[data-id]', { hasText: 'snow' }).locator('.wallpaper-thumb-main').click();
+    await sandstonePage.click('#settings-close');
+    await sandstonePage.waitForFunction(() => document.body.dataset.wallpaperTimeTone === 'dark');
+    await sandstonePage.waitForTimeout(220);
+    const snow0 = await readProtectionMetrics();
+    assert.strictEqual(snow0.hasReadableClass, false, 'Snow at 0% must remove .wallpaper-readable');
+    assert.strictEqual(snow0.timeTone, 'dark', 'Snow at 0% must preserve automatic dark ink polarity');
+    assert.strictEqual(snow0.backdropBrightness, 1, `Snow at 0% must reset backdrop brightness to 1, got ${snow0.backdropBrightness}`);
+    assert(
+      Math.abs((parseRgb(snow0.inputBg)?.a ?? 0) - 0.22) <= 0.01,
+      `Snow at 0% must restore neutral translucent glass alpha 0.22, got ${snow0.inputBg}`,
+    );
+    assert.strictEqual(parseRgb(snow0.protectionBg)?.a, 0, `Snow at 0% must zero white radial mist, got ${snow0.protectionBg}`);
+    await maybeScreenshot(sandstonePage, 'readability-snow-0.png');
+
+    await openSettings(sandstonePage);
+    await sandstonePage.click('#settings-tab-wallpaper');
+    await sandstonePage.click('#wallpaper-preferences-tab');
+    await sandstonePage.locator('#readability-slider').fill('100');
+    await sandstonePage.locator('#readability-slider').dispatchEvent('input');
+    await sandstonePage.click('#settings-close');
+    await sandstonePage.waitForTimeout(240);
+    const snow100 = await readProtectionMetrics();
+    assert.strictEqual(snow100.hasReadableClass, true, 'Snow restored to 100% must re-enable .wallpaper-readable');
+    assert(Math.abs(snow100.backdropBrightness - 1.04) <= 0.005, `Snow at 100% must restore 1.04 backdrop brightness, got ${snow100.backdropBrightness}`);
+    assert((parseRgb(snow100.inputBg)?.a ?? 0) >= 0.48, `Snow at 100% must restore frosted glass alpha >= 0.48, got ${snow100.inputBg}`);
+
     await sandstoneContext.close();
 
     // 12. Pre-module first-paint clock hydration regression (no default 00:00 mono flash before js/main.js loads)

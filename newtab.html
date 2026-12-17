@@ -282,9 +282,14 @@
               <h3 class="setting-group-title" data-i18n="settings.wallpaperDisplay">画面调节</h3>
 
               <div class="setting-row">
-                <label class="setting-label setting-label-row" for="overlay-slider"><span data-i18n="settings.overlayStrength">遮罩强度</span><span id="overlay-value" class="setting-value-badge">5%</span></label>
-                <input type="range" id="overlay-slider" class="range-slider" data-i18n-aria="settings.overlayStrength" aria-label="遮罩强度" aria-valuetext="5%" min="0" max="50" value="5" step="5">
-                <p class="setting-hint-copy" data-i18n="settings.wallpaperReadabilityAlwaysOn">已自动开启时钟与搜索框可读性保护，保持画面风格统一。</p>
+                <label class="setting-label setting-label-row" for="overlay-slider"><span data-i18n="settings.overlayStrength">全局遮罩强度</span><span id="overlay-value" class="setting-value-badge">5%</span></label>
+                <input type="range" id="overlay-slider" class="range-slider" data-i18n-aria="settings.overlayStrength" aria-label="全局遮罩强度" aria-valuetext="5%" min="0" max="50" value="5" step="5">
+              </div>
+
+              <div class="setting-row">
+                <label class="setting-label setting-label-row" for="readability-slider"><span data-i18n="settings.readabilityStrength">可读性保护</span><span id="readability-value" class="setting-value-badge">100%</span></label>
+                <input type="range" id="readability-slider" class="range-slider" data-i18n-aria="settings.readabilityStrength" aria-label="可读性保护" aria-valuetext="100%" aria-describedby="readability-hint" min="0" max="100" value="100" step="5">
+                <p id="readability-hint" class="setting-hint-copy" data-i18n="settings.readabilityStrengthDesc">在亮色或复杂壁纸下自动增强时钟与搜索框对比度；调至 0% 可关闭局部保护，保留原图通透感。</p>
               </div>
             </section>
 

@@ -35,6 +35,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     activeWallpaperId: '',
     font: 'system',
     overlayStrength: themeApi?.defaultOverlayStrength ?? 5,
+    readabilityStrength: themeApi?.defaultReadabilityStrength ?? 100,
     shadowStrength: themeApi?.defaultShadowStrength ?? 20,
     tabTitle: '',
     clockStyle: themeApi?.defaultClockStyle || 'sans',
@@ -65,6 +66,8 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   const modeToggle = document.getElementById('mode-toggle');
   const overlaySlider = document.getElementById('overlay-slider');
   const overlayValue = document.getElementById('overlay-value');
+  const readabilitySlider = document.getElementById('readability-slider');
+  const readabilityValue = document.getElementById('readability-value');
   const shadowSlider = document.getElementById('shadow-slider');
   const shadowValue = document.getElementById('shadow-value');
   const fontOptions = document.getElementById('font-options');
@@ -147,6 +150,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     if (!['default', 'custom', 'none'].includes(settings.searchMottoMode)) {
       settings.searchMottoMode = 'default';
     }
+    settings.readabilityStrength = themeApi?.normalizeReadabilityStrength
+      ? themeApi.normalizeReadabilityStrength(settings.readabilityStrength)
+      : (Number.isFinite(Number(settings.readabilityStrength))
+        ? Math.min(100, Math.max(0, Math.round(Number(settings.readabilityStrength))))
+        : DEFAULTS.readabilityStrength);
     settings.searchMottoText = String(settings.searchMottoText ?? '').trim().slice(0, 60);
     paletteMigrationNotice = migrateLegacyPalette(settings, writeImmediatePreference);
     themeApi?.syncPalette(settings);
@@ -342,6 +350,13 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     overlayValue.textContent = `${settings.overlayStrength}%`;
     syncSliderProgress(overlaySlider);
 
+    if (readabilitySlider && readabilityValue) {
+      readabilitySlider.value = settings.readabilityStrength;
+      readabilitySlider.setAttribute('aria-valuetext', `${settings.readabilityStrength}%`);
+      readabilityValue.textContent = `${settings.readabilityStrength}%`;
+      syncSliderProgress(readabilitySlider);
+    }
+
     syncRadioOptions(fontOptions, '.font-option', 'font', settings.font);
 
     if (document.activeElement !== tabTitleInput) tabTitleInput.value = settings.tabTitle || '';
@@ -366,6 +381,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     },
     font: applyFont,
     overlayStrength: () => wallpaperView.updateWallpaperPresentation(),
+    readabilityStrength: () => wallpaperView.updateWallpaperPresentation(),
     shadowStrength: () => wallpaperView.applyShadowStrength(),
     tabTitle: applyTabTitle,
     clockStyle() {
@@ -389,7 +405,10 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     let changed = false;
     for (const field of fields) {
       if (!Object.hasOwn(preferenceEffects, field) || pendingSettings.has(field)) continue;
-      const value = Object.hasOwn(saved, field) ? saved[field] : DEFAULTS[field];
+      let value = Object.hasOwn(saved, field) ? saved[field] : DEFAULTS[field];
+      if (field === 'readabilityStrength' && themeApi?.normalizeReadabilityStrength) {
+        value = themeApi.normalizeReadabilityStrength(value);
+      }
       if (settings[field] === value) continue;
       settings[field] = value;
       preferenceEffects[field]();
@@ -606,6 +625,20 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     wallpaperView.updateWallpaperPresentation();
     saveSetting('overlayStrength');
   });
+
+  if (readabilitySlider && readabilityValue) {
+    readabilitySlider.addEventListener('input', () => {
+      const parsed = parseInt(readabilitySlider.value, 10);
+      settings.readabilityStrength = themeApi?.normalizeReadabilityStrength
+        ? themeApi.normalizeReadabilityStrength(parsed)
+        : parsed;
+      readabilitySlider.setAttribute('aria-valuetext', `${settings.readabilityStrength}%`);
+      readabilityValue.textContent = `${settings.readabilityStrength}%`;
+      syncSliderProgress(readabilitySlider);
+      wallpaperView.updateWallpaperPresentation();
+      saveSetting('readabilityStrength');
+    });
+  }
 
   tabTitleInput.addEventListener('input', () => {
     settings.tabTitle = tabTitleInput.value.trim();

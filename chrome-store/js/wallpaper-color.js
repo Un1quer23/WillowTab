@@ -127,6 +127,9 @@
     const overlay = clamp(context.overlayAlpha || 0);
     const protection = normalizeColor(context.protectionColor);
     const protectionAlpha = context.readability ? clamp(context.protectionAlpha || protection.a || 0) : 0;
+    const vignetteAlpha = context.readability
+      ? clamp(context.bottomVignetteAlpha == null ? 0.08 : Number(context.bottomVignetteAlpha))
+      : 0;
     const viewportWidth = context.viewport.width;
     const viewportHeight = context.viewport.height;
     const originX = viewportWidth * 0.5;
@@ -145,14 +148,18 @@
           a: pixels[index + 3] / 255,
         });
         color = composite(color, { r: 0, g: 0, b: 0, a: overlay });
-        if (context.readability) {
+        if (context.readability && (vignetteAlpha > 0 || protectionAlpha > 0)) {
           const cssX = region.left + (x + 0.5) / dpr;
           const cssY = region.top + (y + 0.5) / dpr;
-          const bottomAlpha = 0.08 * clamp(cssY / viewportHeight);
-          color = composite(color, { r: 0, g: 0, b: 0, a: bottomAlpha });
-          const distance = Math.hypot(cssX - originX, cssY - originY);
-          const localAlpha = protectionAlpha * clamp(1 - distance / radialStop);
-          color = composite(color, { ...protection, a: localAlpha });
+          if (vignetteAlpha > 0) {
+            const bottomAlpha = vignetteAlpha * clamp(cssY / viewportHeight);
+            color = composite(color, { r: 0, g: 0, b: 0, a: bottomAlpha });
+          }
+          if (protectionAlpha > 0) {
+            const distance = Math.hypot(cssX - originX, cssY - originY);
+            const localAlpha = protectionAlpha * clamp(1 - distance / radialStop);
+            color = composite(color, { ...protection, a: localAlpha });
+          }
         }
         pixels[index] = Math.round(color.r);
         pixels[index + 1] = Math.round(color.g);
@@ -305,6 +312,7 @@
       context.readability,
       context.protectionColor,
       context.protectionAlpha,
+      context.bottomVignetteAlpha ?? (context.readability ? 0.08 : 0),
       context.inputColor,
       context.hoverColor,
       context.blurRadius,
@@ -439,6 +447,7 @@
       context.readability,
       context.protectionColor,
       context.protectionAlpha,
+      context.bottomVignetteAlpha ?? (context.readability ? 0.08 : 0),
       context.solverVersion || SOLVER_VERSION,
       [rect.left, rect.top, rect.width, rect.height],
     ]);
