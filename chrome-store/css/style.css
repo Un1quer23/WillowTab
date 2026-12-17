@@ -36,14 +36,14 @@
     --font-clock-mono: 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', 'Fira Code', 'Menlo', 'Consolas', monospace;
     --font-body: var(--font-ui);
     --clock-scale: 1;
-    --clock-text-base: clamp(3.35rem, calc(2.75rem + 1.05vw + 1.65dvh), 5.75rem);
+    --clock-text-base: min(clamp(3.35rem, 2.75rem + 1.05vw + 1.65dvh, 5.75rem), max(2.2rem, 11vw), max(2.15rem, 9.8dvh));
     --clock-text-size: calc(var(--clock-text-base) * var(--clock-scale));
-    --clock-stacked-base: clamp(2.25rem, calc(1.85rem + 0.72vw + 1.12dvh), 3.9rem);
-    --clock-analog-base: clamp(114px, calc(76px + 2.5vw + 3.2dvh), 166px);
+    --clock-stacked-base: min(clamp(2.25rem, 1.85rem + 0.72vw + 1.12dvh, 3.9rem), max(1.95rem, 9.5vw), max(1.75rem, 8dvh));
+    --clock-analog-base: min(clamp(114px, 76px + 2.5vw + 3.2dvh, 166px), max(104px, 30vw), max(90px, 22dvh));
     --clock-analog-size: calc(var(--clock-analog-base) * var(--clock-scale));
-    --clock-flip-h-base: clamp(56px, calc(42px + 1.15vw + 1.85dvh), 88px);
+    --clock-flip-h-base: min(clamp(56px, 42px + 1.15vw + 1.85dvh, 88px), max(48px, 15vw), max(44px, 11dvh));
     --clock-flip-h: calc(var(--clock-flip-h-base) * var(--clock-scale));
-    --clock-dotmatrix-h-base: clamp(44px, calc(32px + 1.0vw + 1.5dvh), 74px);
+    --clock-dotmatrix-h-base: min(clamp(44px, 32px + 1vw + 1.5dvh, 74px), max(34px, 9.8vw), max(32px, 9dvh));
     --clock-dotmatrix-h: calc(var(--clock-dotmatrix-h-base) * var(--clock-scale));
     --text-shadow-time: 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 14px rgba(10, 32, 60, 0.12);
     --text-shadow-clock-subtle: 0 1px 0 rgba(255, 255, 255, 0.38), 0 2px 8px rgba(10, 32, 60, 0.09);
@@ -758,9 +758,21 @@
 
   :root {
     --clock-stage-base-h: max(calc(var(--clock-text-size) * 1.06), var(--clock-flip-h));
-    --stage-gap-base: clamp(32px, calc(22px + 0.8vw + 0.8dvh), 46px);
-    --stage-pad-top: clamp(28px, 4.2dvh, 42px);
-    --stage-pad-bottom-base: calc(var(--stage-pad-top) + clamp(26px, 4.4dvh, 48px));
+    /* Blend the narrow and short layouts into the desktop layout over 160px. */
+    --stage-room: 1;
+    --stage-gap-base: min(clamp(32px, 22px + 0.8vw + 0.8dvh, 46px), max(26px, 10vw - 22px), max(16px, 15dvh - 59px));
+    --stage-pad-top: min(clamp(28px, 4.2dvh, 42px), max(24px, 10vw - 24px), max(16px, 10dvh - 34px));
+    --stage-pad-bottom-base: calc(var(--stage-pad-top) + clamp(26px, 4.4dvh, 48px) * var(--stage-room) + clamp(0px, 116px - 20dvh, 16px));
+  }
+
+  @media (max-width: 480px), (max-height: 500px) {
+    :root { --stage-room: 0; }
+  }
+
+  @supports (width: calc(1px * (1px / 1px))) {
+    :root {
+      --stage-room: clamp(0, min(100vw - 480px, 100dvh - 500px) / 160px, 1);
+    }
   }
 
   html[data-clock-size="compact"] {
@@ -772,7 +784,7 @@
   }
 
   html[data-clock-size="large"] {
-    --clock-scale: 1.18;
+    --clock-scale: calc(1.06 + 0.12 * var(--stage-room));
   }
 
   .container {
@@ -784,17 +796,17 @@
     gap: var(--stage-gap, var(--stage-gap-base));
     width: 100%;
     max-width: 640px;
-    padding: var(--stage-pad-top) 24px var(--stage-pad-bottom, var(--stage-pad-bottom-base));
+    padding: var(--stage-pad-top) clamp(16px, 5vw - 8px, 24px) var(--stage-pad-bottom, var(--stage-pad-bottom-base));
   }
 
   html[data-clock-style="stacked"] {
-    --stage-gap: calc(var(--stage-gap-base) - 6px);
-    --stage-pad-bottom: calc(var(--stage-pad-bottom-base) + calc(var(--clock-stacked-base) * var(--clock-scale) * 1.8 + 3px) - var(--clock-stage-base-h) - 6px);
+    --stage-gap: calc(var(--stage-gap-base) - 6px * var(--stage-room));
+    --stage-pad-bottom: calc(var(--stage-pad-bottom-base) + var(--stage-room) * (calc(var(--clock-stacked-base) * var(--clock-scale) * 1.8 + 3px) - var(--clock-stage-base-h) - 6px));
   }
 
   html:is([data-clock-style="analog"], [data-clock-style="swiss"]) {
-    --stage-gap: calc(var(--stage-gap-base) - 6px);
-    --stage-pad-bottom: calc(var(--stage-pad-bottom-base) + var(--clock-analog-size) - var(--clock-stage-base-h) - 6px);
+    --stage-gap: calc(var(--stage-gap-base) - 6px * var(--stage-room));
+    --stage-pad-bottom: calc(var(--stage-pad-bottom-base) + var(--stage-room) * (var(--clock-analog-size) - var(--clock-stage-base-h) - 6px));
   }
 
   @media (min-width: 1920px) {
@@ -803,50 +815,15 @@
     }
   }
 
-  @media (max-width: 480px) {
-    :root {
-      --clock-text-base: clamp(2.2rem, 11vw, 3.3rem);
-      --clock-stacked-base: clamp(1.95rem, 9.5vw, 2.75rem);
-      --clock-analog-base: clamp(104px, 30vw, 130px);
-      --clock-flip-h-base: clamp(48px, 15vw, 62px);
-      --clock-dotmatrix-h-base: clamp(34px, 9.8vw, 46px);
-      --stage-gap-base: 26px;
-      --stage-pad-top: 24px;
-      --stage-pad-bottom-base: 24px;
-    }
-
-    html[data-clock-size="large"] {
-      --clock-scale: 1.06;
-    }
-
-    .container {
-      gap: 26px;
-      padding: 24px 16px;
-    }
-  }
-
+  /* Auto margins center when there is room and collapse on overflow. */
   @media (max-height: 500px) {
-    :root {
-      --clock-text-base: clamp(2.15rem, 9.8vh, 3.2rem);
-      --clock-stacked-base: clamp(1.75rem, 8vh, 2.4rem);
-      --clock-analog-base: clamp(90px, 22vh, 118px);
-      --clock-flip-h-base: clamp(44px, 11vh, 58px);
-      --clock-dotmatrix-h-base: clamp(32px, 9vh, 44px);
-      --stage-gap-base: 16px;
-    }
-
-    html[data-clock-size="large"] {
-      --clock-scale: 1.06;
-    }
-
     .newtab-stage {
       align-items: flex-start;
       overflow-y: auto;
     }
 
     .container {
-      gap: 16px;
-      padding: 16px 16px 32px;
+      margin-block: auto;
     }
   }
 }
@@ -997,6 +974,11 @@
     transform: translateY(-0.08em);
   }
 
+  .time-display--serif .clock-seconds {
+    width: 2.1ch;
+    text-align: center;
+  }
+
   .time-display--serif .clock-sep {
     transform: translateY(-0.05em);
     opacity: 0.58;
@@ -1066,6 +1048,7 @@
   }
 
   .clock-period--analog {
+    font-family: var(--font-ui);
     margin-left: 0;
     margin-top: 6px;
     font-size: 0.78rem;
@@ -1745,7 +1728,7 @@
     border-radius: var(--radius-full);
     background: transparent;
     color: var(--search-input-text);
-    opacity: 0.34;
+    opacity: 0.78;
     cursor: pointer;
     transition:
       opacity var(--duration-fast) var(--ease-out-expo),
@@ -1983,7 +1966,8 @@
     width: 100%;
     --input-inset: calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap));
     /* Reserve the clear button before the browser scrolls a pasted value into view. */
-    padding: 17px calc(var(--input-inset) + 34px) 15px var(--input-inset);
+    --input-pad: clamp(15px, 1.25vw + 9px, 17px);
+    padding: var(--input-pad) calc(var(--input-inset) + 34px) calc(var(--input-pad) - 2px) var(--input-inset);
     border: 1px solid color-mix(in srgb, var(--search-glass-border) 66%, var(--border));
     border-radius: var(--radius-ui);
     background: color-mix(in srgb, var(--search-surface) 84%, transparent);
@@ -2098,6 +2082,10 @@
       transparent 100%
     );
     pointer-events: none;
+  }
+
+  .suggestions-dropdown[aria-busy="true"] {
+    height: var(--suggestions-height);
   }
 
   .suggestions-dropdown[hidden] {
@@ -2783,9 +2771,10 @@
       transform: translate3d(-18px, 0, 0);
     }
 
-    body.settings-preview-open .toast {
-      left: calc(50% + var(--stage-preview-tx, 231px));
-      max-width: min(540px, calc(100vw - var(--stage-preview-tx, 231px) * 2 - 48px));
+    .toast[data-tone] {
+      --toast-offset: min(var(--toast-anchor, 0px), 25vw);
+      left: calc(50% + var(--toast-offset));
+      max-width: min(540px, calc(100vw - var(--toast-offset) * 2 - 48px));
     }
   }
 
@@ -2915,7 +2904,8 @@
     display: none;
   }
 
-  .setting-row:last-child {
+  .setting-row:last-child,
+  .setting-row:has(+ #color-section[hidden]) {
     margin-bottom: 0;
   }
 
@@ -4414,6 +4404,8 @@
   }
 
   .about-link {
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--panel-accent-text);
     text-decoration: none;
     transition: color var(--transition);
@@ -4795,6 +4787,7 @@
     gap: 9px;
     transform: translate3d(-50%, -10px, 0) scale(0.95);
     max-width: calc(100vw - 32px);
+    overflow-wrap: anywhere;
     padding: 10px 20px;
     background: color-mix(in srgb, var(--toast-bg) 88%, transparent);
     backdrop-filter: blur(20px) saturate(165%);
@@ -5004,10 +4997,6 @@
 
     .search-input-wrapper {
       --search-control-inset: 2px;
-    }
-
-    .search-input {
-      padding-block: 15px 13px;
     }
 
     .suggest-item {
@@ -5402,7 +5391,12 @@
 
   body.has-wallpaper .search-clear-btn {
     color: var(--wallpaper-text-color);
-    opacity: 0.36;
+    opacity: 1;
+    background: radial-gradient(circle, rgba(10, 20, 34, 0.58) 40%, transparent 69%);
+  }
+
+  body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-clear-btn {
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.64) 40%, transparent 69%);
   }
 
   body.has-wallpaper .search-clear-btn:hover {
@@ -5555,13 +5549,17 @@
   }
 
   body.has-wallpaper .engine-dropdown {
-    background-color: var(--wallpaper-input-bg);
-    background-image: var(--search-glass-sheen);
+    background-color: rgb(10 20 34 / calc(0.24 + 0.39 * var(--overlay-brightest, 1)));
+    background-image: linear-gradient(rgba(255, 255, 255, 0.055), transparent);
     border-color: color-mix(in srgb, var(--search-glass-wallpaper-border) 72%, var(--wallpaper-surface-border));
     color: var(--wallpaper-text-color);
     backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));
     -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));
     box-shadow: var(--search-glass-inner-shadow), var(--shadow-lg);
+  }
+
+  body.has-wallpaper[data-wallpaper-search-tone="dark"] .engine-dropdown {
+    background-color: rgb(248 252 255 / calc(0.68 - 0.24 * var(--overlay-darkest, 0)));
   }
 
   body.has-wallpaper .engine-dropdown-separator {
@@ -5752,10 +5750,11 @@
   }
 
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel {
-    background: rgba(255, 255, 255, 0.14);
+    --panel-brightness: calc(0.84 - 0.6 * var(--overlay-brightest, 1));
+    background: rgba(255, 255, 255, 0.09);
     border-color: rgba(255, 255, 255, 0.34);
-    backdrop-filter: blur(24px) saturate(165%) brightness(0.84);
-    -webkit-backdrop-filter: blur(24px) saturate(165%) brightness(0.84);
+    backdrop-filter: blur(24px) saturate(165%) brightness(var(--panel-brightness));
+    -webkit-backdrop-filter: blur(24px) saturate(165%) brightness(var(--panel-brightness));
     box-shadow:
       0 22px 60px rgba(6, 14, 26, 0.28),
       inset 0 1px 0 rgba(255, 255, 255, 0.28);
@@ -5807,7 +5806,7 @@
   }
 
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
-    background: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.12);
     background-image: none;
     border-color: rgba(255, 255, 255, 0.46);
     color: #ffffff;
@@ -5915,7 +5914,7 @@
   }
 
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel {
-    background: rgba(255, 255, 255, 0.46);
+    background: rgb(255 255 255 / calc(0.76 - 0.30 * var(--overlay-darkest, 0)));
     border-color: rgba(255, 255, 255, 0.68);
     backdrop-filter: blur(24px) saturate(165%) brightness(1.04);
     -webkit-backdrop-filter: blur(24px) saturate(165%) brightness(1.04);
@@ -6005,8 +6004,9 @@
   :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel {
     background: rgba(14, 18, 26, 0.44);
     border-color: rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(24px) saturate(160%) brightness(0.78);
-    -webkit-backdrop-filter: blur(24px) saturate(160%) brightness(0.78);
+    --panel-brightness: calc(0.78 - 0.34 * var(--overlay-brightest, 1));
+    backdrop-filter: blur(24px) saturate(160%) brightness(var(--panel-brightness));
+    -webkit-backdrop-filter: blur(24px) saturate(160%) brightness(var(--panel-brightness));
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
 
@@ -6488,6 +6488,10 @@
     .setting-switch::before,
     .toast {
       transition-duration: 120ms;
+    }
+
+    .newtab-stage {
+      transition-property: background-color, border-radius, box-shadow, border-color;
     }
 
     .engine-dropdown,
