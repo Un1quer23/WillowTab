@@ -635,20 +635,138 @@ async function checkOverlayReadability(page) {
   }
 }
 
+// #17: the backdrop includes wallpaper, glass and the moving segment indicator.
+// Sample the actual rendered center with the foreground hidden, not just the CSS fill.
+async function controlContrast(page, selector) {
+  const control = page.locator(selector);
+  await control.waitFor();
+  const { x, y, color, opacity } = await control.evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+    const rect = (el.querySelector('.engine-dropdown-name') || el).getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return {
+      x: Math.floor(rect.left + rect.width / 2),
+      y: Math.floor(rect.top + rect.height / 2),
+      color: style.color,
+      opacity: Number(style.opacity),
+    };
+  });
+  const pixel = await page.screenshot({
+    clip: { x, y, width: 1, height: 1 },
+    style: `${selector} { -webkit-text-fill-color: transparent; text-shadow: none; } ${selector} svg { visibility: hidden; }`,
+  });
+  const bg = await page.evaluate(async (png) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return { r, g, b };
+  }, pixel.toString('base64'));
+  const fg = parseRgb(color);
+  fg.a *= opacity;
+  return { ratio: contrastRatio(compositeOver(fg, bg), bg), opacity };
+}
+
+async function checkWallpaperInteractionContrast(page, errors) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => window.__willowPreferences.write('overlayStrength', 0));
+  async function wallpaper(id, width, height) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(async (scene) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+      const ctx = canvas.getContext('2d');
+      const search = document.getElementById('search-input').getBoundingClientRect();
+      ctx.fillRect(0, 0, innerWidth, innerHeight);
+      ctx.fillStyle = 'white';
+      if (scene === 'menu') {
+        ctx.fillRect(0, search.bottom + 20, innerWidth, innerHeight);
+      } else if (scene === 'clear' || scene === 'clear-dark-ink') {
+        if (scene === 'clear-dark-ink') {
+          ctx.fillRect(0, 0, innerWidth, innerHeight);
+          ctx.fillStyle = 'black';
+        }
+        const box = document.getElementById('search-clear-btn').getBoundingClientRect();
+        ctx.fillRect(box.left - 50, box.top - 60, box.width + 100, box.height + 120);
+      } else {
+        ctx.fillRect(0, 0, innerWidth, innerHeight);
+        ctx.fillStyle = 'black';
+        ctx.fillRect(0, search.top - 20, innerWidth, search.height + 40);
+      }
+      await window.__wallpaperAssets.addWallpaper({ id: scene, data: canvas.toDataURL() }, null, true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, id);
+    await page.waitForFunction(async (scene) => {
+      const record = await window.__wallpaperAssets.get(scene);
+      return document.querySelector('.wallpaper-image.is-ready')?.src === record.data;
+    }, id);
+  }
+  async function check(label, selector, min, opaque = false) {
+    const { ratio, opacity } = await controlContrast(page, selector);
+    if (ratio < min || (opaque && opacity !== 1)) {
+      errors.push(`${page.url()} ${label}: contrast ${ratio.toFixed(2)} (target ${min}), opacity ${opacity}`);
+    }
+  }
+
+  await wallpaper('menu', 1366, 850);
+  await page.click('#engine-toggle');
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('engine-dropdown')).opacity === '1');
+  await page.keyboard.press('ArrowDown');
+  await check('21 keyboard', '.engine-dropdown-item:focus-visible:not(.active)', 4.5);
+  await page.hover('.engine-dropdown-settings');
+  await check('21 hover', '.engine-dropdown-settings:hover', 4.5);
+  await page.keyboard.press('Escape');
+
+  await page.fill('#search-input', 'x');
+  for (const [scene, tone] of [['clear', 'light'], ['clear-dark-ink', 'dark']]) {
+    await wallpaper(scene, 1280, 800);
+    await page.waitForSelector(`body[data-wallpaper-search-tone="${tone}"]`);
+    await page.mouse.move(0, 0);
+    await page.focus('#search-input');
+    const idle = await controlContrast(page, '#search-clear-btn');
+    const target = Math.max(3, idle.ratio - 0.1); // Allow for screenshot rounding.
+    await page.keyboard.press('Tab');
+    await check(`03 ${tone} keyboard`, '#search-clear-btn:focus-visible', target, true);
+    await page.focus('#search-input');
+    await page.hover('#search-clear-btn');
+    await check(`03 ${tone} hover`, '#search-clear-btn:hover', target, true);
+  }
+  await page.fill('#search-input', '');
+
+  await wallpaper('panel', 390, 844);
+  await openSettings(page);
+  await page.mouse.move(0, 0);
+  await page.waitForSelector('body[data-wallpaper-panel-tone="crystal"] #search-glass-options .segment-indicator.is-visible');
+  await check('19 navigation', '#settings-tab-appearance.active', 5);
+  await check('19 sliding pill', '#search-glass-options .theme-option.active', 5);
+  await page.hover('#search-glass-options .theme-option.active');
+  await check('19 hover', '#search-glass-options .theme-option.active:hover', 5);
+}
+
 async function checkFollowup(browser, baseUrl, errors) {
   for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
-    const context = await setupContext(browser);
-    try {
-      const page = await context.newPage();
-      page.setDefaultTimeout(6000);
-      page.on('pageerror', (err) => errors.push(`#17 ${variant}: ${err.message}`));
-      await page.goto(`${baseUrl}/${variant}`, { waitUntil: 'networkidle' });
+    async function runIsolated(check) {
+      const context = await setupContext(browser);
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(6000);
+        page.on('pageerror', (err) => errors.push(`#17 ${variant}: ${err.message}`));
+        await page.goto(`${baseUrl}/${variant}`, { waitUntil: 'networkidle' });
+        await check(page, errors);
+      } finally {
+        await context.close();
+      }
+    }
+    await runIsolated(async (page) => {
       if (variant === 'newtab.html') await checkSuggestionRefresh(page);
       await checkFollowupLayout(page);
       await checkOverlayReadability(page);
-    } finally {
-      await context.close();
-    }
+    });
+    await runIsolated(checkWallpaperInteractionContrast);
   }
 }
 

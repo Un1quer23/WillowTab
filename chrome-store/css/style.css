@@ -5399,13 +5399,13 @@
     background: radial-gradient(circle, rgba(255, 255, 255, 0.64) 40%, transparent 69%);
   }
 
-  body.has-wallpaper .search-clear-btn:hover {
-    opacity: 0.82;
-    background-color: var(--wallpaper-button-hover-bg);
+  /* Keep the glyph opaque and reinforce its backing, even with suggestions open. */
+  body.has-wallpaper .search-clear-btn:is(:hover, :focus-visible) {
+    background-color: rgba(10, 20, 34, 0.14);
   }
 
-  body.has-wallpaper .search-clear-btn:focus-visible {
-    opacity: 0.88;
+  body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-clear-btn:is(:hover, :focus-visible) {
+    background-color: rgba(255, 255, 255, 0.18);
   }
 
   body.has-wallpaper .wallpaper-attribution-link {
@@ -5493,10 +5493,6 @@
     color: var(--wallpaper-suggest-text, #f4f8fc);
   }
 
-  body.has-wallpaper:not([data-wallpaper-search-tone="dark"]) .search-input-wrapper.has-suggestions .search-clear-btn:hover {
-    background-color: var(--wallpaper-suggest-control-hover-bg, rgba(255, 255, 255, 0.14));
-  }
-
   body.has-wallpaper:not([data-wallpaper-search-tone="dark"]) .search-input-wrapper.has-suggestions .suggest-icon {
     color: var(--wallpaper-suggest-icon, rgba(232, 242, 252, 0.85));
   }
@@ -5530,10 +5526,6 @@
     color: var(--wallpaper-suggest-text, #132336);
   }
 
-  body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-input-wrapper.has-suggestions .search-clear-btn:hover {
-    background-color: var(--wallpaper-suggest-control-hover-bg, rgba(19, 35, 54, 0.08));
-  }
-
   body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-input-wrapper.has-suggestions .suggest-icon {
     color: var(--wallpaper-suggest-icon, #34506d);
   }
@@ -5549,6 +5541,7 @@
   }
 
   body.has-wallpaper .engine-dropdown {
+    --engine-menu-hover-surface: rgba(0, 10, 22, 0.19);
     background-color: rgb(10 20 34 / calc(0.24 + 0.39 * var(--overlay-brightest, 1)));
     background-image: linear-gradient(rgba(255, 255, 255, 0.055), transparent);
     border-color: color-mix(in srgb, var(--search-glass-wallpaper-border) 72%, var(--wallpaper-surface-border));
@@ -5559,6 +5552,7 @@
   }
 
   body.has-wallpaper[data-wallpaper-search-tone="dark"] .engine-dropdown {
+    --engine-menu-hover-surface: var(--wallpaper-button-hover-bg);
     background-color: rgb(248 252 255 / calc(0.68 - 0.24 * var(--overlay-darkest, 0)));
   }
 
@@ -5577,10 +5571,10 @@
     color: var(--wallpaper-text-color);
   }
 
-  body.has-wallpaper .engine-dropdown-item:hover,
-  body.has-wallpaper .engine-dropdown-item:focus-visible {
-    background: var(--wallpaper-button-hover-bg);
+  body.has-wallpaper .engine-dropdown-item:is(:hover, :focus-visible) {
+    background: var(--engine-menu-hover-surface);
     color: var(--wallpaper-text-color);
+    box-shadow: inset 0 0 0 1px var(--wallpaper-surface-border);
   }
 
   body.has-wallpaper .engine-dropdown-item.active {
@@ -5734,8 +5728,8 @@
     --danger-bg-hover: rgba(217, 56, 41, 0.28);
     --segment-border: rgba(255, 255, 255, 0.22);
     --segment-hover-bg: rgba(255, 255, 255, 0.16);
-    --segment-selected-bg: rgba(255, 255, 255, 0.28);
-    --segment-selected-bg-hover: rgba(255, 255, 255, 0.34);
+    --segment-selected-bg: rgba(255, 255, 255, 0.16);
+    --segment-selected-bg-hover: var(--segment-selected-bg);
     --segment-selected-text: #ffffff;
     --range-track: rgba(255, 255, 255, 0.24);
     --placeholder-text: rgba(235, 244, 255, 0.62);
@@ -5814,7 +5808,7 @@
   }
 
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.mode-option.active, .theme-option.active):hover {
-    background: rgba(255, 255, 255, 0.34);
+    background: var(--segment-selected-bg-hover);
   }
 
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .action-btn:not(.primary):not(.danger):not(.settings-close-btn) {
@@ -5858,7 +5852,7 @@
   }
 
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .segment-indicator {
-    background: rgba(255, 255, 255, 0.28);
+    background: var(--segment-selected-bg);
     border-color: rgba(255, 255, 255, 0.46);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.34);
   }
