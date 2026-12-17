@@ -1146,7 +1146,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   const engineIconObserver = new MutationObserver(() => {
     const active = getActiveWallpaper();
     if (settings.bgMode === 'wallpaper' && active && activeWallpaperData) {
-      syncWallpaperSurfaceAnalysis(active.brightness ?? 0, active.complexity ?? 0);
+      syncWallpaperSurfaceAnalysis(active.brightness ?? -1, active.complexity ?? 0);
     }
   });
   const engineToggle = document.getElementById('engine-toggle');

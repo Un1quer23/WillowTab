@@ -402,7 +402,63 @@ async function checkWallpaperTransitions(page) {
   assert.strictEqual(await page.locator('.wallpaper-image').count(), 0);
 }
 
+// Issue #15 (17/20). An engine icon change resamples the same wallpaper.
+async function checkMissingBrightnessOnEngineChange(browser, url, errors) {
+  const context = await setupContext(browser);
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    page.on('pageerror', (err) => errors.push(`${url}: ${err.message}`));
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Fail only the full-image sample. Local pixels are still readable.
+      const read = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = function (x, y, width, height, ...args) {
+        if (width === 64 && height === 64) {
+          window.fullSampleFailed = true;
+          throw new DOMException('Full sample unavailable', 'SecurityError');
+        }
+        return read.call(this, x, y, width, height, ...args);
+      };
+      await window.__wallpaperAssets.addWallpaper({ id: 'unmeasured', data: canvas.toDataURL() }, null, true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const firstSolve = await page.waitForFunction(() => window.fullSampleFailed && window.__willowWallpaperColor.lastTextResult);
+    const appearance = () => page.evaluate(async () => {
+      const { wallpaperTimeTone, wallpaperSearchTone } = document.body.dataset;
+      const record = await window.__wallpaperAssets.get('unmeasured');
+      return {
+        unmeasured: record.brightness == null,
+        clock: wallpaperTimeTone,
+        search: wallpaperSearchTone,
+        scrim: document.documentElement.style.getPropertyValue('--wallpaper-time-scrim'),
+      };
+    });
+    const before = await appearance();
+    assert(before.unmeasured && before.clock === 'dark' && before.search === 'dark' && parseRgb(before.scrim).a === 0,
+      `17/20: expected dark text on unmeasured white wallpaper at ${url}`);
+    const engine = await page.getAttribute('#engine-toggle', 'aria-label');
+    await page.click('#engine-toggle');
+    await page.locator('#engine-dropdown [data-index]:not(.active)').first().click();
+    assert.notStrictEqual(await page.getAttribute('#engine-toggle', 'aria-label'), engine);
+    await page.waitForFunction((previous) => {
+      const current = window.__willowWallpaperColor.lastTextResult;
+      return current && current !== previous;
+    }, firstSolve);
+    assert.deepStrictEqual(await appearance(), before, `17/20: changing engine recolored unmeasured wallpaper at ${url}`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkClockReview(browser, baseUrl, errors) {
+  for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
+    await checkMissingBrightnessOnEngineChange(browser, `${baseUrl}/${variant}`, errors);
+  }
   const context = await setupContext(browser, { locale: 'en-US' });
   try {
     const page = await context.newPage();
