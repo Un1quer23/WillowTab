@@ -36,14 +36,14 @@
     --font-clock-mono: 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', 'Fira Code', 'Menlo', 'Consolas', monospace;
     --font-body: var(--font-ui);
     --clock-scale: 1;
-    --clock-text-base: clamp(3.35rem, calc(2.75rem + 1.05vw + 1.65dvh), 5.75rem);
+    --clock-text-base: min(clamp(3.35rem, 2.75rem + 1.05vw + 1.65dvh, 5.75rem), max(2.2rem, 11vw), max(2.15rem, 9.8dvh));
     --clock-text-size: calc(var(--clock-text-base) * var(--clock-scale));
-    --clock-stacked-base: clamp(2.25rem, calc(1.85rem + 0.72vw + 1.12dvh), 3.9rem);
-    --clock-analog-base: clamp(114px, calc(76px + 2.5vw + 3.2dvh), 166px);
+    --clock-stacked-base: min(clamp(2.25rem, 1.85rem + 0.72vw + 1.12dvh, 3.9rem), max(1.95rem, 9.5vw), max(1.75rem, 8dvh));
+    --clock-analog-base: min(clamp(114px, 76px + 2.5vw + 3.2dvh, 166px), max(104px, 30vw), max(90px, 22dvh));
     --clock-analog-size: calc(var(--clock-analog-base) * var(--clock-scale));
-    --clock-flip-h-base: clamp(56px, calc(42px + 1.15vw + 1.85dvh), 88px);
+    --clock-flip-h-base: min(clamp(56px, 42px + 1.15vw + 1.85dvh, 88px), max(48px, 15vw), max(44px, 11dvh));
     --clock-flip-h: calc(var(--clock-flip-h-base) * var(--clock-scale));
-    --clock-dotmatrix-h-base: clamp(44px, calc(32px + 1.0vw + 1.5dvh), 74px);
+    --clock-dotmatrix-h-base: min(clamp(44px, 32px + 1vw + 1.5dvh, 74px), max(34px, 9.8vw), max(32px, 9dvh));
     --clock-dotmatrix-h: calc(var(--clock-dotmatrix-h-base) * var(--clock-scale));
     --text-shadow-time: 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 14px rgba(10, 32, 60, 0.12);
     --text-shadow-clock-subtle: 0 1px 0 rgba(255, 255, 255, 0.38), 0 2px 8px rgba(10, 32, 60, 0.09);
@@ -758,9 +758,21 @@
 
   :root {
     --clock-stage-base-h: max(calc(var(--clock-text-size) * 1.06), var(--clock-flip-h));
-    --stage-gap-base: clamp(32px, calc(22px + 0.8vw + 0.8dvh), 46px);
-    --stage-pad-top: clamp(28px, 4.2dvh, 42px);
-    --stage-pad-bottom-base: calc(var(--stage-pad-top) + clamp(26px, 4.4dvh, 48px));
+    /* Blend the narrow and short layouts into the desktop layout over 160px. */
+    --stage-room: 1;
+    --stage-gap-base: min(clamp(32px, 22px + 0.8vw + 0.8dvh, 46px), max(26px, 10vw - 22px), max(16px, 15dvh - 59px));
+    --stage-pad-top: min(clamp(28px, 4.2dvh, 42px), max(24px, 10vw - 24px), max(16px, 10dvh - 34px));
+    --stage-pad-bottom-base: calc(var(--stage-pad-top) + clamp(26px, 4.4dvh, 48px) * var(--stage-room) + clamp(0px, 116px - 20dvh, 16px));
+  }
+
+  @media (max-width: 480px), (max-height: 500px) {
+    :root { --stage-room: 0; }
+  }
+
+  @supports (width: calc(1px * (1px / 1px))) {
+    :root {
+      --stage-room: clamp(0, min(100vw - 480px, 100dvh - 500px) / 160px, 1);
+    }
   }
 
   html[data-clock-size="compact"] {
@@ -772,7 +784,7 @@
   }
 
   html[data-clock-size="large"] {
-    --clock-scale: 1.18;
+    --clock-scale: calc(1.06 + 0.12 * var(--stage-room));
   }
 
   .container {
@@ -784,17 +796,17 @@
     gap: var(--stage-gap, var(--stage-gap-base));
     width: 100%;
     max-width: 640px;
-    padding: var(--stage-pad-top) 24px var(--stage-pad-bottom, var(--stage-pad-bottom-base));
+    padding: var(--stage-pad-top) clamp(16px, 5vw - 8px, 24px) var(--stage-pad-bottom, var(--stage-pad-bottom-base));
   }
 
   html[data-clock-style="stacked"] {
-    --stage-gap: calc(var(--stage-gap-base) - 6px);
-    --stage-pad-bottom: calc(var(--stage-pad-bottom-base) + calc(var(--clock-stacked-base) * var(--clock-scale) * 1.8 + 3px) - var(--clock-stage-base-h) - 6px);
+    --stage-gap: calc(var(--stage-gap-base) - 6px * var(--stage-room));
+    --stage-pad-bottom: calc(var(--stage-pad-bottom-base) + var(--stage-room) * (calc(var(--clock-stacked-base) * var(--clock-scale) * 1.8 + 3px) - var(--clock-stage-base-h) - 6px));
   }
 
   html:is([data-clock-style="analog"], [data-clock-style="swiss"]) {
-    --stage-gap: calc(var(--stage-gap-base) - 6px);
-    --stage-pad-bottom: calc(var(--stage-pad-bottom-base) + var(--clock-analog-size) - var(--clock-stage-base-h) - 6px);
+    --stage-gap: calc(var(--stage-gap-base) - 6px * var(--stage-room));
+    --stage-pad-bottom: calc(var(--stage-pad-bottom-base) + var(--stage-room) * (var(--clock-analog-size) - var(--clock-stage-base-h) - 6px));
   }
 
   @media (min-width: 1920px) {
@@ -803,50 +815,15 @@
     }
   }
 
-  @media (max-width: 480px) {
-    :root {
-      --clock-text-base: clamp(2.2rem, 11vw, 3.3rem);
-      --clock-stacked-base: clamp(1.95rem, 9.5vw, 2.75rem);
-      --clock-analog-base: clamp(104px, 30vw, 130px);
-      --clock-flip-h-base: clamp(48px, 15vw, 62px);
-      --clock-dotmatrix-h-base: clamp(34px, 9.8vw, 46px);
-      --stage-gap-base: 26px;
-      --stage-pad-top: 24px;
-      --stage-pad-bottom-base: 24px;
-    }
-
-    html[data-clock-size="large"] {
-      --clock-scale: 1.06;
-    }
-
-    .container {
-      gap: 26px;
-      padding: 24px 16px;
-    }
-  }
-
+  /* Auto margins center when there is room and collapse on overflow. */
   @media (max-height: 500px) {
-    :root {
-      --clock-text-base: clamp(2.15rem, 9.8vh, 3.2rem);
-      --clock-stacked-base: clamp(1.75rem, 8vh, 2.4rem);
-      --clock-analog-base: clamp(90px, 22vh, 118px);
-      --clock-flip-h-base: clamp(44px, 11vh, 58px);
-      --clock-dotmatrix-h-base: clamp(32px, 9vh, 44px);
-      --stage-gap-base: 16px;
-    }
-
-    html[data-clock-size="large"] {
-      --clock-scale: 1.06;
-    }
-
     .newtab-stage {
       align-items: flex-start;
       overflow-y: auto;
     }
 
     .container {
-      gap: 16px;
-      padding: 16px 16px 32px;
+      margin-block: auto;
     }
   }
 }
@@ -995,6 +972,11 @@
     line-height: 0.86;
     letter-spacing: -0.015em;
     transform: translateY(-0.08em);
+  }
+
+  .time-display--serif .clock-seconds {
+    width: 2.1ch;
+    text-align: center;
   }
 
   .time-display--serif .clock-sep {
@@ -1983,7 +1965,8 @@
     width: 100%;
     --input-inset: calc(var(--search-control-inset) + var(--search-control-size) + var(--search-control-gap));
     /* Reserve the clear button before the browser scrolls a pasted value into view. */
-    padding: 17px calc(var(--input-inset) + 34px) 15px var(--input-inset);
+    --input-pad: clamp(15px, 1.25vw + 9px, 17px);
+    padding: var(--input-pad) calc(var(--input-inset) + 34px) calc(var(--input-pad) - 2px) var(--input-inset);
     border: 1px solid color-mix(in srgb, var(--search-glass-border) 66%, var(--border));
     border-radius: var(--radius-ui);
     background: color-mix(in srgb, var(--search-surface) 84%, transparent);
@@ -4418,6 +4401,8 @@
   }
 
   .about-link {
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--panel-accent-text);
     text-decoration: none;
     transition: color var(--transition);
@@ -5008,10 +4993,6 @@
 
     .search-input-wrapper {
       --search-control-inset: 2px;
-    }
-
-    .search-input {
-      padding-block: 15px 13px;
     }
 
     .suggest-item {
