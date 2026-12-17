@@ -5278,7 +5278,7 @@
       position: fixed;
       inset: -40px;
       z-index: 0;
-      background-color: var(--wallpaper-background-color);
+      background-color: var(--wallpaper-ambient-color, var(--wallpaper-background-color));
       background-image: var(--wallpaper, var(--startup-wallpaper, none));
       background-size: cover;
       background-position: center;

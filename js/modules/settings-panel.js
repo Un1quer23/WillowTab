@@ -699,10 +699,10 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     if (!document.hidden) refreshFromStorage();
   });
 
-  window.addEventListener('pagehide', () => {
+  window.addEventListener('pagehide', (event) => {
     if (saveTimer) flushSettings();
     clearToast();
-    wallpaperView.clearTimersAndObservers();
+    wallpaperView.clearTimersAndObservers(event.persisted);
   });
 
   window.addEventListener('pageshow', (event) => {

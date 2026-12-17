@@ -1,5 +1,7 @@
 const WALLPAPER_CONTROL_TARGET = 4.5;
 const WALLPAPER_TIME_TARGET = 4.5;
+// Stay safely below Chromium's 2 MiB (2,097,152 B) CSS custom property limit (CSSVariableData::kMaxVariableBytes).
+const MAX_CSS_WALLPAPER_VAR_CHARS = 1_500_000;
 
 export async function compressImage(dataUrl, maxEdge = 1920) {
   const wallpaperAssets = window.__wallpaperAssets;
@@ -125,9 +127,108 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let activeWallpaperData = '';
   let activeWallpaperImage = null;
   let activeWallpaperDominantColor = null;
+  let activeWallpaperObjectUrl = '';
   let wallpaperSurfaceAnalysisToken = 0;
   let resizeSyncTimer = null;
   let finishWallpaperFade = null;
+
+  function revokeWallpaperObjectUrl() {
+    if (!activeWallpaperObjectUrl) return;
+    try {
+      URL.revokeObjectURL(activeWallpaperObjectUrl);
+    } catch (_) {}
+    activeWallpaperObjectUrl = '';
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const commaIndex = dataUrl.indexOf(',');
+    if (commaIndex < 0) return null;
+    const header = dataUrl.slice(0, commaIndex);
+    const base64 = dataUrl.slice(commaIndex + 1);
+    const mimeMatch = /^data:([^;]+);base64$/i.exec(header);
+    if (!mimeMatch) return null;
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mimeMatch[1] });
+  }
+
+  function clearCssWallpaper() {
+    revokeWallpaperObjectUrl();
+    document.body.style.removeProperty('--wallpaper');
+    document.documentElement.style.removeProperty('--wallpaper-ambient-color');
+  }
+
+  function setCssWallpaperUrl(cssUrl, { isObjectUrl = false, predecode = false } = {}) {
+    if (!cssUrl) return false;
+    const cssValue = `url("${cssUrl}")`;
+    if (document.body.style.getPropertyValue('--wallpaper').trim() === cssValue) {
+      return true;
+    }
+    const previousObjectUrl = activeWallpaperObjectUrl;
+    document.body.style.setProperty('--wallpaper', cssValue);
+    const applied = Boolean(document.body.style.getPropertyValue('--wallpaper').trim());
+    if (!applied) {
+      if (isObjectUrl) {
+        try { URL.revokeObjectURL(cssUrl); } catch (_) {}
+      }
+      return false;
+    }
+    activeWallpaperObjectUrl = isObjectUrl ? cssUrl : '';
+    if (previousObjectUrl && previousObjectUrl !== activeWallpaperObjectUrl) {
+      try { URL.revokeObjectURL(previousObjectUrl); } catch (_) {}
+    }
+    if (predecode && typeof Image === 'function') {
+      const predecodeImg = new Image();
+      predecodeImg.decoding = 'async';
+      predecodeImg.src = cssUrl;
+    }
+    return true;
+  }
+
+  function applyCssWallpaper(rawData, decodedImage, previewCandidate = '') {
+    const normalizedRaw = typeof rawData === 'string' ? rawData.replace(/\s+/g, '') : '';
+    const safeCandidate = typeof previewCandidate === 'string'
+      ? previewCandidate.replace(/\s+/g, '')
+      : '';
+    if (safeCandidate
+      && safeCandidate.length <= MAX_CSS_WALLPAPER_VAR_CHARS
+      && wallpaperAssets?.isSafeImageDataUrl?.(safeCandidate)
+      && setCssWallpaperUrl(safeCandidate, { predecode: safeCandidate !== normalizedRaw })) {
+      return true;
+    }
+
+    if (decodedImage) {
+      const generated = wallpaperAssets?.makePreviewDataUrl?.(decodedImage, normalizedRaw) || '';
+      if (generated
+        && generated.length <= MAX_CSS_WALLPAPER_VAR_CHARS
+        && setCssWallpaperUrl(generated, { predecode: generated !== normalizedRaw })) {
+        return true;
+      }
+    }
+
+    if (normalizedRaw
+      && normalizedRaw.length <= MAX_CSS_WALLPAPER_VAR_CHARS
+      && wallpaperAssets?.isSafeImageDataUrl?.(normalizedRaw)
+      && setCssWallpaperUrl(normalizedRaw)) {
+      return true;
+    }
+
+    if (normalizedRaw && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob === 'function') {
+      try {
+        const blob = dataUrlToBlob(normalizedRaw);
+        if (blob) {
+          const objectUrl = URL.createObjectURL(blob);
+          if (setCssWallpaperUrl(objectUrl, { isObjectUrl: true })) {
+            return true;
+          }
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
 
   function pickReadableColor(surfaces, desired, endpoint, targetContrast = 4.5) {
     return window.__willowColor.readableColor(surfaces, desired, endpoint, targetContrast).hex;
@@ -1015,6 +1116,14 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       }
       body.classList.add('has-wallpaper', 'wallpaper-readable');
       root.style.setProperty('--overlay-strength', settings.overlayStrength / 100);
+      if (!body.style.getPropertyValue('--wallpaper').trim() && active.id) {
+        const seedPreview = wallpaperAssets?.getStartupPreview?.(active.id)
+          || wallpaperAssets?.getCachedThumbnail?.(active.id)
+          || '';
+        if (seedPreview) {
+          applyCssWallpaper(seedPreview, null, seedPreview);
+        }
+      }
 
       const renderWallpaper = async (record) => {
         if (token !== wallpaperApplyToken) return;
@@ -1028,7 +1137,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           delete body.dataset.wallpaperSearchTone;
           finishWallpaperFade?.();
           clearWallpaperImages();
-          body.style.removeProperty('--wallpaper');
+          clearCssWallpaper();
           activeWallpaperId = '';
           activeWallpaperData = '';
           activeWallpaperImage = null;
@@ -1088,10 +1197,18 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
           && previousTone === body.dataset.wallpaperTimeTone;
 
-        body.style.setProperty('--wallpaper', `url("${rawData}")`);
+        const savedPreview = decodedImage && needsPreview
+          ? (wallpaperAssets?.saveStartupPreview?.(active.id, decodedImage, rawData) || '')
+          : (active.id ? (wallpaperAssets?.getStartupPreview?.(active.id) || '') : '');
+        applyCssWallpaper(rawData, decodedImage, savedPreview);
+        const ambientColor = decodedImage ? computeAmbientColor(decodedImage, 0) : '';
+        if (ambientColor) {
+          root.style.setProperty('--wallpaper-ambient-color', ambientColor);
+        } else {
+          root.style.removeProperty('--wallpaper-ambient-color');
+        }
         showWallpaperImage(stage, decodedImage, canCrossfade);
         syncWallpaperSurfaceAnalysis(brightness, complexity, token, surfaceAnalysis);
-        if (decodedImage && needsPreview) wallpaperAssets.saveStartupPreview(active.id, decodedImage, rawData);
         if (record && needsAnalysis && brightness >= 0) {
           wallpaperAssets.updateAnalysis(active.id, brightness, complexity)
             .then(({ state }) => onLibraryApplied(state)).catch(() => {});
@@ -1113,7 +1230,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       delete body.dataset.wallpaperSearchTone;
       finishWallpaperFade?.();
       clearWallpaperImages();
-      body.style.removeProperty('--wallpaper');
+      clearCssWallpaper();
       activeWallpaperId = '';
       activeWallpaperData = '';
       activeWallpaperImage = null;
@@ -1180,7 +1297,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }, 150);
   });
 
-  function clearTimersAndObservers() {
+  function clearTimersAndObservers(persisted = false) {
     clearTimeout(wallpaperRotationTimer);
     wallpaperRotationTimer = null;
     clearTimeout(resizeSyncTimer);
@@ -1188,6 +1305,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     finishWallpaperFade?.();
     engineIconObserver.disconnect();
     overlayObserver.disconnect();
+    if (!persisted) revokeWallpaperObjectUrl();
   }
 
   return {

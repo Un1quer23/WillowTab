@@ -38,6 +38,10 @@
   const pendingThumbnails = new Map();
   const thumbnailCache = new Map();
 
+  function normalizeDataUrl(value) {
+    return typeof value === 'string' ? value.replace(/\s+/g, '') : '';
+  }
+
   function isSafeImageDataUrl(value) {
     return typeof value === 'string'
       && /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml);base64,[a-z0-9+/=\s]+$/i.test(value.trim());
@@ -143,13 +147,14 @@
     const meta = readCache(STARTUP_PREVIEW_META_KEY);
     if (meta?.id === id) {
       try {
-        const raw = localStorage.getItem(STARTUP_PREVIEW_DATA_KEY) || '';
+        const raw = normalizeDataUrl(localStorage.getItem(STARTUP_PREVIEW_DATA_KEY) || '');
         if (isSafeImageDataUrl(raw)) return raw;
       } catch (_) {}
     }
     const legacy = readCache(STARTUP_PREVIEW_KEY);
-    return legacy?.id === id && isSafeImageDataUrl(legacy.data)
-      ? legacy.data
+    const legacyData = normalizeDataUrl(legacy?.data || '');
+    return legacy?.id === id && isSafeImageDataUrl(legacyData)
+      ? legacyData
       : '';
   }
 
@@ -188,40 +193,69 @@
     }
   }
 
+  function makePreviewDataUrl(image, rawData = '') {
+    try {
+      const safeRaw = normalizeDataUrl(rawData);
+      const rawMaxEdge = image ? Math.max(image.naturalWidth || 0, image.naturalHeight || 0) : 0;
+      if (safeRaw.length > 0 && safeRaw.length <= STARTUP_PREVIEW_MAX_CHARS
+        && (!image || rawMaxEdge <= STARTUP_PREVIEW_MAX_RAW_EDGE)
+        && isSafeImageDataUrl(safeRaw)) {
+        return safeRaw;
+      }
+      if (image && image.naturalWidth > 0 && image.naturalHeight > 0) {
+        for (let i = 0; i < STARTUP_PREVIEW_TIERS.length; i += 1) {
+          const { maxEdge, quality } = STARTUP_PREVIEW_TIERS[i];
+          const encoded = normalizeDataUrl(makeScaledImageDataUrl(image, maxEdge, quality));
+          const isLast = i === STARTUP_PREVIEW_TIERS.length - 1;
+          if (isSafeImageDataUrl(encoded) && (encoded.length <= STARTUP_PREVIEW_MAX_CHARS || isLast)) {
+            return encoded;
+          }
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+
   function saveStartupPreview(id, image, rawData = '') {
+    let bestPreview = '';
     try {
       const cached = readCache(STARTUP_LIBRARY_KEY);
       const matchesActive = cached?.activeStartupId === id || cached?.activeWallpaperId === id;
-      if (cached?.bgMode !== 'wallpaper' || !matchesActive) return;
+      if (cached?.bgMode !== 'wallpaper' || !matchesActive) return '';
 
       // Remove legacy combined JSON entry before writing tiered v3 entries so quota checks reflect real headroom.
       localStorage.removeItem(STARTUP_PREVIEW_KEY);
 
-      const safeRaw = typeof rawData === 'string' ? rawData.trim() : '';
+      const safeRaw = normalizeDataUrl(rawData);
       const rawMaxEdge = image ? Math.max(image.naturalWidth || 0, image.naturalHeight || 0) : 0;
       if (safeRaw.length > 0 && safeRaw.length <= STARTUP_PREVIEW_MAX_CHARS
-        && (!image || rawMaxEdge <= STARTUP_PREVIEW_MAX_RAW_EDGE)
-        && tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: true, maxEdge: 0 }, safeRaw)) {
-        return;
+        && (!image || rawMaxEdge <= STARTUP_PREVIEW_MAX_RAW_EDGE)) {
+        if (isSafeImageDataUrl(safeRaw)) bestPreview = safeRaw;
+        if (tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: true, maxEdge: 0 }, safeRaw)) {
+          return safeRaw;
+        }
       }
 
       if (image) {
         for (let i = 0; i < STARTUP_PREVIEW_TIERS.length; i += 1) {
           const { maxEdge, quality } = STARTUP_PREVIEW_TIERS[i];
-          const encoded = makeScaledImageDataUrl(image, maxEdge, quality);
+          const encoded = normalizeDataUrl(makeScaledImageDataUrl(image, maxEdge, quality));
           const isLast = i === STARTUP_PREVIEW_TIERS.length - 1;
           if (encoded.length <= STARTUP_PREVIEW_MAX_CHARS || isLast) {
+            if (!bestPreview && isSafeImageDataUrl(encoded)) bestPreview = encoded;
             if (tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: false, maxEdge }, encoded)) {
-              return;
+              return encoded;
             }
           }
         }
       }
 
       clearStartupPreview();
+      return bestPreview;
     } catch (_) {
       // The full image stays in IndexedDB if a preview cannot be stored.
       clearStartupPreview();
+      return bestPreview;
     }
   }
 
@@ -986,6 +1020,7 @@
     readStartupLibrary,
     getStartupPreview,
     hasCurrentStartupPreview,
+    makePreviewDataUrl,
     saveStartupPreview,
     getStartupAppearanceKey,
     getStartupAppearance,
