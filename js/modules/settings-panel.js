@@ -427,7 +427,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       pane.hidden = !isCurrent;
       if (isCurrent) {
         currentPane = pane;
-        if (categoryChanged) pane.closest('.settings-panes').scrollTop = 0;
+        if (categoryChanged) pane.closest('.settings-panes')?.scrollTo(0, 0);
         if (categoryChanged && !panel.hidden && !prefersReducedMotion()) {
           pane.classList.remove('is-pane-entering');
           void pane.offsetWidth;

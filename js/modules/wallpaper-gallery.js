@@ -509,7 +509,7 @@ export function initWallpaperGallery({
     const nextView = view === 'preferences' || view === 'library' ? view : 'bing';
     if (wallpaperSubView !== nextView) {
       setWallpaperSelectionMode(false);
-      if (wallpaperPane) wallpaperPane.closest('.settings-panes').scrollTop = 0;
+      wallpaperPane?.closest('.settings-panes')?.scrollTo(0, 0);
     }
     wallpaperSubView = nextView;
     clearFileDropState();

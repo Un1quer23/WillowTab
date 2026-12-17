@@ -380,11 +380,16 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const canvas = document.createElement('canvas');
     canvas.width = sampleWidth;
     canvas.height = sampleHeight;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-background-color').trim() || '#1a1a1a';
-    ctx.fillRect(0, 0, sampleWidth, sampleHeight);
-    ctx.drawImage(img, regionSx, regionSy, regionSw, regionSh, 0, 0, sampleWidth, sampleHeight);
-    return summarizeImageData(ctx.getImageData(0, 0, sampleWidth, sampleHeight), sampleWidth, sampleHeight);
+    try {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-background-color').trim() || '#1a1a1a';
+      ctx.fillRect(0, 0, sampleWidth, sampleHeight);
+      ctx.drawImage(img, regionSx, regionSy, regionSw, regionSh, 0, 0, sampleWidth, sampleHeight);
+      return summarizeImageData(ctx.getImageData(0, 0, sampleWidth, sampleHeight), sampleWidth, sampleHeight);
+    } catch (_) {
+      // A decoded image may still be unavailable for canvas readback.
+      return null;
+    }
   }
 
   function computeDominantColor(img) {
@@ -529,6 +534,13 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
   function applyWallpaperTextColor(brightness, complexity = 0, surfaceAnalysis = null, { preserveSolved = false } = {}) {
     const root = document.documentElement;
+    // A negative value means full-image analysis failed. Never inherit the last
+    // wallpaper's tone or protection just because this image lacks metadata.
+    if (!Number.isFinite(brightness) || brightness < 0) {
+      brightness = surfaceAnalysis?.brightness ?? 0.5;
+      complexity = surfaceAnalysis?.complexity ?? 0;
+      preserveSolved = false;
+    }
     const preserved = preserveSolved ? {
       time: root.style.getPropertyValue('--wallpaper-time-color').trim(),
       timeScrim: root.style.getPropertyValue('--wallpaper-time-scrim').trim(),
@@ -636,12 +648,20 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   async function syncWallpaperTimeStyle(token, applyToken, lockedPolarity = 'light') {
     const analyzer = window.__willowWallpaperColor;
     const time = document.getElementById('clock-stage') || document.querySelector('.time-display');
-    if (!analyzer || !time) return;
-
     const root = document.documentElement;
-    const styles = getComputedStyle(root);
-    const protection = analyzer.normalizeColor(styles.getPropertyValue('--wallpaper-protection-bg'));
+    const isCurrent = () => token === wallpaperSurfaceAnalysisToken && applyToken === wallpaperApplyToken;
+    const clearTimeProtection = () => {
+      if (!isCurrent()) return;
+      root.style.removeProperty('--wallpaper-time-scrim');
+      root.style.removeProperty('--wallpaper-time-analysis-min');
+      root.style.removeProperty('--wallpaper-time-analysis-target');
+      if (analyzer) analyzer.lastTextResult = null;
+    };
+    if (!analyzer || !time) return clearTimeProtection();
+
     try {
+      const styles = getComputedStyle(root);
+      const protection = analyzer.normalizeColor(styles.getPropertyValue('--wallpaper-protection-bg'));
       const analysis = await analyzer.analyzeTextSurface({
         wallpaperUrl: activeWallpaperData,
         image: activeWallpaperImage,
@@ -656,10 +676,11 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         targetContrast: WALLPAPER_TIME_TARGET,
         solverVersion: analyzer.solverVersion,
       });
-      if (token !== wallpaperSurfaceAnalysisToken || applyToken !== wallpaperApplyToken || !analysis) return;
+      if (!isCurrent()) return;
+      if (!analysis) return clearTimeProtection();
       const desired = styles.getPropertyValue('--wallpaper-time-color').trim() || (lockedPolarity === 'dark' ? '#132336' : '#f4f8fc');
       const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity);
-      if (!result) return;
+      if (!result) return clearTimeProtection();
       root.style.setProperty('--wallpaper-time-color', result.color);
       root.style.setProperty('--wallpaper-time-scrim', result.scrim);
       document.body.dataset.wallpaperTimeTone = lockedPolarity;
@@ -667,7 +688,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       root.style.setProperty('--wallpaper-time-analysis-target', WALLPAPER_TIME_TARGET.toFixed(1));
       analyzer.lastTextResult = { analysis, result };
     } catch (_) {
-      // Keep the best-effort light or dark time color when wallpaper analysis fails.
+      // Retain the base text color, but discard any unverified protection.
+      clearTimeProtection();
     }
   }
 
@@ -1047,21 +1069,17 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         activeWallpaperImage = decodedImage;
         activeWallpaperDominantColor = computeDominantColor(decodedImage);
         const surfaceAnalysis = sampleSurfaceImage(decodedImage);
-        if (brightness >= 0) {
-          applyWallpaperTextColor(brightness, complexity, surfaceAnalysis, { preserveSolved: sameWallpaper });
-        }
+        applyWallpaperTextColor(brightness, complexity, surfaceAnalysis, { preserveSolved: sameWallpaper });
         const canCrossfade = hadImage && !sameWallpaper
           && !root.hasAttribute('data-startup-background')
-          && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
           && previousTone === body.dataset.wallpaperTimeTone;
 
         body.style.setProperty('--wallpaper', `url("${rawData}")`);
         showWallpaperImage(stage, decodedImage, canCrossfade);
-        if (brightness >= 0) {
-          syncWallpaperSurfaceAnalysis(brightness, complexity, token, surfaceAnalysis);
-        }
+        syncWallpaperSurfaceAnalysis(brightness, complexity, token, surfaceAnalysis);
         if (decodedImage && needsPreview) wallpaperAssets.saveStartupPreview(active.id, decodedImage, rawData);
-        if (record && needsAnalysis) {
+        if (record && needsAnalysis && brightness >= 0) {
           wallpaperAssets.updateAnalysis(active.id, brightness, complexity)
             .then(({ state }) => onLibraryApplied(state)).catch(() => {});
         }
