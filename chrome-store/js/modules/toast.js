@@ -11,6 +11,7 @@ export function clearToast() {
   const region = document.getElementById('toast-region');
   if (region) {
     region.classList.remove('visible');
+    delete region.dataset.tone;
     region.textContent = '';
   }
 }
@@ -39,6 +40,7 @@ export function showToast(message, options = {}) {
   region.classList.remove('visible');
   region.textContent = '';
   region.dataset.duration = String(duration);
+  region.dataset.tone = options?.isError ? 'error' : 'info';
   toastShowFrame = requestAnimationFrame(() => {
     toastShowFrame = null;
     region.textContent = message;

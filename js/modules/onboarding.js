@@ -269,6 +269,34 @@ export function initOnboarding({ t }) {
     card.style.top = `${Math.round(top)}px`;
   }
 
+  function getSteadyElementRect(element) {
+    if (!element) return null;
+    const parent = element.offsetParent;
+    if (parent && element.offsetWidth > 0 && element.offsetHeight > 0) {
+      const parentRect = parent.getBoundingClientRect();
+      const scaleX = parent.offsetWidth > 0 ? parentRect.width / parent.offsetWidth : 1;
+      const scaleY = parent.offsetHeight > 0 ? parentRect.height / parent.offsetHeight : 1;
+      const left = parentRect.left + (parent.clientLeft + element.offsetLeft - parent.scrollLeft) * scaleX;
+      const top = parentRect.top + (parent.clientTop + element.offsetTop - parent.scrollTop) * scaleY;
+      const width = element.offsetWidth * scaleX;
+      const height = element.offsetHeight * scaleY;
+      return {
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+      };
+    }
+    return element.getBoundingClientRect();
+  }
+
+  function onDropdownTransitionEnd(event) {
+    if (!active || !dropdownOpen || event.target !== engineDropdown || event.propertyName !== 'transform') return;
+    positionCard(steps[currentStepIndex]);
+  }
+
   function positionCard(step) {
     if (!active) return;
     const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
@@ -295,7 +323,7 @@ export function initOnboarding({ t }) {
     }
 
     if (menuOpen) {
-      const ddRect = engineDropdown.getBoundingClientRect();
+      const ddRect = getSteadyElementRect(engineDropdown);
       const sideGap = tightViewport ? 10 : 16;
       const obsTop = Math.min(engineRect.top, ddRect.top);
       const obsBottom = Math.max(engineRect.bottom, ddRect.bottom);
@@ -508,11 +536,13 @@ export function initOnboarding({ t }) {
       engineToggle.classList.remove('onboarding-spotlight', 'onboarding-spotlight-locked');
       engineToggle.removeAttribute('aria-disabled');
     }
+    engineDropdown?.removeEventListener('transitionend', onDropdownTransitionEnd);
     engineDropdown?.querySelectorAll('.onboarding-menu-spotlight').forEach((item) => {
       item.classList.remove('onboarding-menu-spotlight');
     });
     syncBackgroundInert(null, false);
     if (backdrop) backdrop.hidden = true;
+    card.classList.remove('is-entering', 'is-step-fade');
     card.hidden = true;
     clearCardLayoutOverrides();
     if (restoreFocus) {
@@ -546,8 +576,13 @@ export function initOnboarding({ t }) {
     lockUntil = 0;
     active = true;
     dropdownOpen = false;
+    engineDropdown?.removeEventListener('transitionend', onDropdownTransitionEnd);
+    engineDropdown?.addEventListener('transitionend', onDropdownTransitionEnd);
     if (backdrop) backdrop.hidden = false;
     card.hidden = false;
+    card.classList.remove('is-entering');
+    void card.offsetWidth;
+    card.classList.add('is-entering');
     renderStep();
     const step = steps[currentStepIndex];
     const allowed = getAllowedFocusables(step);
@@ -576,6 +611,9 @@ export function initOnboarding({ t }) {
       if (currentStepIndex > 0) {
         clearLockTimer();
         currentStepIndex -= 1;
+        card.classList.remove('is-step-fade');
+        void card.offsetWidth;
+        card.classList.add('is-step-fade');
         renderStep();
       }
     });
@@ -586,6 +624,9 @@ export function initOnboarding({ t }) {
     if (currentStepIndex < steps.length - 1) {
       clearLockTimer();
       currentStepIndex += 1;
+      card.classList.remove('is-step-fade');
+      void card.offsetWidth;
+      card.classList.add('is-step-fade');
       renderStep();
     }
   });

@@ -236,12 +236,266 @@ async function launchBrowser() {
   throw new Error('No Chromium / Chrome / Edge browser available for E2E validation');
 }
 
+// Issue #15. Use actual popup geometry and computed styles, including the exit frame.
+async function checkClockAndSettings(page) {
+  await page.setViewportSize({ width: 1000, height: 650 });
+  await page.click('#engine-toggle');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#engine-dropdown')).opacity === '1');
+  const movement = await page.$eval('#engine-dropdown', (menu) => {
+    const top = menu.getBoundingClientRect().top;
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return Math.abs(menu.getBoundingClientRect().top - top);
+  });
+  assert(movement < 10, `22: menu moved ${movement}px on exit`);
+  await page.waitForSelector('#engine-dropdown:not(.visible):not([data-placement])', { state: 'attached' });
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openSettings(page);
+  await page.click('#settings-tab-general');
+  const scroll = await page.$eval('.settings-panes', (el) => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollTop;
+  });
+  assert(scroll > 0, '13: fixture must scroll before changing categories');
+  await page.click('#settings-tab-clock');
+  assert.strictEqual(await page.$eval('.settings-panes', (el) => el.scrollTop), 0, '13: clock pane must start at the top');
+
+  const [knob, track] = await page.$eval('#clock-seconds-toggle:not(:checked)', (el) => [
+    getComputedStyle(el, '::before').backgroundColor, getComputedStyle(el).backgroundColor,
+  ]);
+  assert(contrastRatio(parseRgb(knob), parseRgb(track)) >= 3, '15: insufficient contrast on the light off switch');
+  await page.click('button[data-clock-format="12h"]');
+  await page.click('#clock-seconds-toggle');
+  await page.click('button[data-clock-size="compact"]');
+  for (const style of ['sans', 'stacked', 'editorial']) {
+    await page.click(`button[data-clock-style="${style}"]`);
+    const size = await page.$eval('#clock-stage .clock-period:not([hidden])', (el) => parseFloat(getComputedStyle(el).fontSize));
+    assert(size >= 11, `05: ${style} period shrank to ${size}px`);
+  }
+  const gap = await page.$eval('.time-display--editorial', (el) =>
+    el.querySelector('.clock-period').getBoundingClientRect().left
+    - el.querySelector('.clock-editorial-seconds').getBoundingClientRect().right);
+  assert(gap > 1, '08: editorial seconds must be separated from AM/PM');
+  await page.keyboard.press('Escape');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('html[data-clock-size="compact"] .time-display--editorial .clock-period:not([hidden])');
+}
+
+async function checkBingRefresh(page) {
+  await openSettings(page);
+  await page.click('#settings-tab-wallpaper');
+  await page.waitForSelector('#bing-refresh-btn');
+  for (const width of [320, 390, 400, 401]) {
+    await page.setViewportSize({ width, height: 760 });
+    const visible = await page.$eval('#bing-refresh-btn', (btn) => {
+      const pane = btn.closest('.settings-panes');
+      const box = btn.getBoundingClientRect();
+      return box.width > 0 && box.right <= pane.getBoundingClientRect().right + 1
+        && pane.scrollWidth <= pane.clientWidth + 1;
+    });
+    assert(visible, `12: Bing refresh clipped at ${width}px`);
+  }
+}
+
+async function checkWallpaperTransitions(page) {
+  // A bright stripe across the digits requires protection. The white image
+  // deliberately has failed whole-image analysis, but local pixels are readable.
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    for (const [id, color, brightness] of [['stripe', '#101010', 0.13], ['snow', '#fff', -1], ['dark', '#123', 0.12]]) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 320, 180);
+      if (id === 'stripe') {
+        ctx.fillStyle = 'white';
+        ctx.fillRect(146, 0, 28, 180);
+      }
+      await window.__wallpaperAssets.addWallpaper({ id, data: canvas.toDataURL(), brightness, complexity: 0.2 });
+    }
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const protectedClock = () => page.waitForFunction(() => window.__willowWallpaperColor.lastTextResult?.result.scrimAlpha > 0
+    && document.documentElement.style.getPropertyValue('--wallpaper-time-analysis-min'));
+  await protectedClock();
+
+  // Inspect the first mounted frame, before a fast transition can finish.
+  async function activate(id) {
+    return page.evaluate(async (next) => {
+      const assets = window.__wallpaperAssets;
+      const { data } = await assets.get(next);
+      await assets.activate(next);
+      const stage = document.getElementById('newtab-stage');
+      return new Promise((resolve, reject) => {
+        const observer = new MutationObserver(() => {
+          const images = [...stage.querySelectorAll('.wallpaper-image')];
+          const target = images.at(-1);
+          if (target?.src !== data) return;
+          clearTimeout(timeout);
+          observer.disconnect();
+          resolve([images.length, target.classList.contains('is-entering'), document.body.dataset.wallpaperTimeTone]);
+        });
+        const timeout = setTimeout(() => {
+          observer.disconnect();
+          reject(new Error(`Wallpaper ${next} did not mount`));
+        }, 5000);
+        observer.observe(stage, { childList: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    }, id);
+  }
+  assert.deepStrictEqual(await activate('snow'), [1, false, 'dark'], '20: negative brightness must not preserve old tone');
+  await page.waitForFunction(() => window.__willowWallpaperColor.lastTextResult?.result.scrimAlpha === 0);
+  const scrim = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--wallpaper-time-scrim'));
+  assert.strictEqual(parseRgb(await scrim()).a, 0, '17: old protection survived the switch to snow');
+  assert.deepStrictEqual(await activate('dark'), [1, false, 'light'], '20: opposite tone must cut directly');
+
+  // Delay a failed solve until after the next image has its own protection.
+  await page.evaluate(() => {
+    const api = window.__willowWallpaperColor;
+    const analyze = api.analyzeTextSurface;
+    api.analyzeTextSurface = () => new Promise((_, reject) => {
+      api.analyzeTextSurface = analyze;
+      window.rejectOldAnalysis = reject;
+    });
+    window.dispatchEvent(new Event('resize'));
+  });
+  await page.waitForFunction(() => window.rejectOldAnalysis);
+  assert.deepStrictEqual(await activate('stripe'), [2, true, 'light'], '20: matching tones should fade');
+  await protectedClock();
+  const currentScrim = await scrim();
+  assert(parseRgb(currentScrim).a > 0, '17: the new stripe must have its own protection');
+  await page.evaluate(() => window.rejectOldAnalysis(new Error('stale analysis')));
+  assert.strictEqual(await scrim(), currentScrim, '17: stale rejection cleared newer protection');
+
+  await page.evaluate(() => {
+    const api = window.__willowWallpaperColor;
+    const solve = api.solveTextStyle;
+    api.solveTextStyle = () => {
+      api.solveTextStyle = solve;
+      window.noSolution = true;
+      return null;
+    };
+    window.dispatchEvent(new Event('resize'));
+  });
+  await page.waitForFunction(() => window.noSolution);
+  assert.strictEqual(await scrim(), '', '17: empty solve must clear the previous scrim');
+  assert.strictEqual(await page.evaluate(() => window.__willowWallpaperColor.lastTextResult), null);
+
+  await activate('dark');
+  await page.waitForSelector('.wallpaper-image.is-entering.is-ready');
+  assert.deepStrictEqual(await activate('stripe'), [2, true, 'light'], '23: rapid switch must retire the old image');
+  await page.waitForFunction(() => document.querySelector('.wallpaper-image.is-entering')?.getAnimations()
+    .some((a) => a.transitionProperty === 'opacity'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(() => !document.querySelector('.wallpaper-image.is-entering'));
+  assert.strictEqual(await page.locator('.wallpaper-image.is-ready').count(), 1, '23: cancelled transition left stale images');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(async () => {
+    await window.__wallpaperAssets.setMode('color');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => !document.body.classList.contains('has-wallpaper'));
+  assert.strictEqual(await page.$eval('.search-section', (el) => getComputedStyle(el).opacity), '1',
+    '25: switching to a solid background must not replay the search entrance');
+  assert.strictEqual(await page.locator('.wallpaper-image').count(), 0);
+}
+
+// Issue #15 (17/20). An engine icon change resamples the same wallpaper.
+async function checkMissingBrightnessOnEngineChange(browser, url, errors) {
+  const context = await setupContext(browser);
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    page.on('pageerror', (err) => errors.push(`${url}: ${err.message}`));
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Fail only the full-image sample. Local pixels are still readable.
+      const read = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = function (x, y, width, height, ...args) {
+        if (width === 64 && height === 64) {
+          window.fullSampleFailed = true;
+          throw new DOMException('Full sample unavailable', 'SecurityError');
+        }
+        return read.call(this, x, y, width, height, ...args);
+      };
+      await window.__wallpaperAssets.addWallpaper({ id: 'unmeasured', data: canvas.toDataURL() }, null, true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const firstSolve = await page.waitForFunction(() => window.fullSampleFailed && window.__willowWallpaperColor.lastTextResult);
+    const appearance = () => page.evaluate(async () => {
+      const { wallpaperTimeTone, wallpaperSearchTone } = document.body.dataset;
+      const record = await window.__wallpaperAssets.get('unmeasured');
+      return {
+        unmeasured: record.brightness == null,
+        clock: wallpaperTimeTone,
+        search: wallpaperSearchTone,
+        scrim: document.documentElement.style.getPropertyValue('--wallpaper-time-scrim'),
+      };
+    });
+    const before = await appearance();
+    assert(before.unmeasured && before.clock === 'dark' && before.search === 'dark' && parseRgb(before.scrim).a === 0,
+      `17/20: expected dark text on unmeasured white wallpaper at ${url}`);
+    const engine = await page.getAttribute('#engine-toggle', 'aria-label');
+    await page.click('#engine-toggle');
+    await page.locator('#engine-dropdown [data-index]:not(.active)').first().click();
+    assert.notStrictEqual(await page.getAttribute('#engine-toggle', 'aria-label'), engine);
+    await page.waitForFunction((previous) => {
+      const current = window.__willowWallpaperColor.lastTextResult;
+      return current && current !== previous;
+    }, firstSolve);
+    assert.deepStrictEqual(await appearance(), before, `17/20: changing engine recolored unmeasured wallpaper at ${url}`);
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkClockReview(browser, baseUrl, errors) {
+  for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
+    await checkMissingBrightnessOnEngineChange(browser, `${baseUrl}/${variant}`, errors);
+  }
+  const context = await setupContext(browser, { locale: 'en-US' });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    page.on('pageerror', (err) => errors.push(`issue15: ${err.message}`));
+    await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await checkClockAndSettings(page);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await checkWallpaperTransitions(page);
+
+  } finally {
+    await context.close();
+  }
+
+  const bingContext = await setupContext(browser, { locale: 'en-US', allowDefaultBing: true });
+  try {
+    const bingPage = await bingContext.newPage();
+    bingPage.on('pageerror', (err) => errors.push(`issue15 Bing: ${err.message}`));
+    await bingPage.route('https://www.bing.com/**', (route) => route.fulfill({
+      json: { images: [] }, headers: { 'access-control-allow-origin': '*' },
+    }));
+    await bingPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await checkBingRefresh(bingPage);
+  } finally {
+    await bingContext.close();
+  }
+}
+
 async function main() {
   const { server, baseUrl } = await startStaticServer();
   const browser = await launchBrowser();
   const errors = [];
 
   try {
+    await checkClockReview(browser, baseUrl, errors);
+
     // 0. Browser-aware Non-skippable Onboarding (Chrome 2 steps vs Edge 1 step) with 5s read lock & Replay
     const chromeOnboardCtx = await setupContext(browser, {
       colorScheme: 'light',
@@ -3307,7 +3561,40 @@ async function main() {
     if (!extremeState.fullyVisible) {
       assert.strictEqual(submittedResizeUrls[0], 'https://www.google.com/search?q=resize', 'Enter must submit typed input when active suggestion is not visibly shown');
     }
+    // Issue #15: in a 44px list the leading divider must scroll out of the first row's way.
+    await resizeSugPage.setViewportSize({ width: 800, height: 260 });
+    await resizeSugPage.goto(`${baseUrl}/newtab.html`);
+    await resizeSugPage.evaluate(() => {
+      window.__willowPreferences.write('clockStyle', 'analog');
+      window.__willowPreferences.write('clockFormat', '12h');
+    });
+    await resizeSugPage.fill('#search-input', 'resize');
+    await resizeSugPage.waitForSelector('#suggestion-0');
+    await resizeSugPage.keyboard.press('ArrowDown');
+    await Promise.all([
+      resizeSugPage.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+      resizeSugPage.keyboard.press('Enter'),
+    ]);
+    assert.strictEqual(new URL(submittedResizeUrls.at(-1)).searchParams.get('q'), 'resize 1');
     await resizeSugCtx.close();
+
+    for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
+      const pasteCtx = await setupContext(browser, { viewport: { width: 320, height: 568 } });
+      const pastePage = await pasteCtx.newPage();
+      await pastePage.goto(`${baseUrl}/${variant}`);
+      await pastePage.focus('#search-input');
+      const url = 'https://example.org/'.padEnd(72, 'a') + '1234567890';
+      await pastePage.keyboard.insertText(url);
+      await pastePage.waitForSelector('.search-input-wrapper.has-value');
+      await pastePage.waitForTimeout(250);
+      const caret = await pastePage.$eval('#search-input', (input) => ({
+        end: input.selectionEnd,
+        remaining: input.scrollWidth - input.clientWidth - input.scrollLeft,
+      }));
+      assert.strictEqual(caret.end, url.length);
+      assert(caret.remaining <= 2, `${variant}: pasted URL clipped by ${caret.remaining}px`);
+      await pasteCtx.close();
+    }
 
     // 17c. Issue #11 #3: Onboarding Tab & Shift+Tab focus trap + inert isolation across all steps in generic & chrome-store
     for (const variant of [

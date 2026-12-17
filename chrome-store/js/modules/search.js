@@ -74,6 +74,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   const suggestionsEl = document.getElementById('suggestions-dropdown');
   const form = document.getElementById('search-form');
   const input = document.getElementById('search-input');
+  const clearBtn = document.getElementById('search-clear-btn');
   const motto = document.getElementById('search-motto');
   const stage = document.getElementById('newtab-stage');
   const wrapper = document.querySelector('.search-input-wrapper');
@@ -85,6 +86,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   let suggestionRequestId = 0;
   let debounceTimer = null;
   let dropdownFocusTimer = null;
+  let dropdownExit = null;
   let composing = false;
   let displayedSuggestions = null;
   let suggestionsEnabled = false;
@@ -123,6 +125,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
         <button type="button" class="engine-dropdown-item engine-dropdown-settings" data-action="settings" role="menuitem" tabindex="-1">
           ${gearIcon}
           <span class="engine-dropdown-name">${settingsLabel}</span>
+          <kbd class="engine-dropdown-kbd" aria-hidden="true">Alt ,</kbd>
         </button>
       </li>
     `;
@@ -145,6 +148,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   }
 
   function clearEngineDropdownBounds() {
+    delete engineDropdown.dataset.placement;
     engineDropdown.style.removeProperty('top');
     engineDropdown.style.removeProperty('bottom');
     engineDropdown.style.removeProperty('margin-top');
@@ -168,6 +172,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     const naturalHeight = engineDropdown.scrollHeight || 220;
 
     if (spaceBelow >= naturalHeight || (spaceBelow >= spaceAbove && spaceBelow >= 120)) {
+      engineDropdown.dataset.placement = 'bottom';
       engineDropdown.style.top = '100%';
       engineDropdown.style.bottom = 'auto';
       engineDropdown.style.marginTop = '6px';
@@ -180,6 +185,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     }
 
     if (spaceAbove > spaceBelow) {
+      engineDropdown.dataset.placement = 'top';
       engineDropdown.style.top = 'auto';
       engineDropdown.style.bottom = '100%';
       engineDropdown.style.marginTop = '0';
@@ -191,6 +197,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
       return;
     }
 
+    engineDropdown.dataset.placement = 'bottom';
     engineDropdown.style.top = '100%';
     engineDropdown.style.bottom = 'auto';
     engineDropdown.style.marginTop = '6px';
@@ -205,6 +212,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     dropdownFocusTimer = null;
     selectedMenuIndex = focusIndex;
     renderEngineDropdown();
+    dropdownExit = null;
     engineDropdown.dataset.openSource = source;
     engineDropdown.classList.add('visible');
     syncEngineDropdownBounds();
@@ -226,13 +234,27 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     dropdownFocusTimer = null;
     const wasVisible = engineDropdown.classList.contains('visible');
     engineDropdown.classList.remove('visible');
-    clearEngineDropdownBounds();
+    if (wasVisible) {
+      // Leave placement and clipping intact until the last visible frame.
+      const exit = engineDropdown.getAnimations().find((anim) => anim.transitionProperty === 'opacity');
+      if (exit) {
+        dropdownExit = exit;
+        const finish = () => {
+          if (dropdownExit !== exit) return;
+          dropdownExit = null;
+          clearEngineDropdownBounds();
+        };
+        exit.finished.then(finish, finish);
+      } else {
+        clearEngineDropdownBounds();
+      }
+    }
     toggle.setAttribute('aria-expanded', 'false');
     getEngineMenuItems().forEach((item) => { item.tabIndex = -1; });
     if (wasVisible) onEngineDropdownToggle?.(false);
   }
 
-  function updateToggleIcon() {
+  function updateToggleIcon(animate = false) {
     const engine = ENGINES[activeIndex];
     if (!engine) return;
     const label = t('search.toggleEngineCurrent', { name: engine.name });
@@ -243,16 +265,23 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     const svg = toggle.querySelector('svg');
     if (svg) {
       svg.classList.add('engine-icon', engine.iconClass);
+      if (animate) {
+        svg.classList.add('is-switching');
+        svg.addEventListener('animationend', () => {
+          svg.classList.remove('is-switching');
+        }, { once: true });
+      }
     }
   }
 
   function selectEngine(index) {
+    const changed = index !== activeIndex;
     cancelSuggestions();
     activeIndex = index;
     try {
       localStorage.setItem(STORAGE_KEY, ENGINES[index].id);
     } catch (_) {}
-    updateToggleIcon();
+    updateToggleIcon(changed);
     closeEngineDropdown();
     input.focus();
     refreshAvailability();
@@ -313,6 +342,25 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     return div.innerHTML;
   }
 
+  function formatSuggestionMarkup(text, query) {
+    const q = String(query || '').trim();
+    if (!q) return escapeHtml(text);
+    const lowerText = text.toLocaleLowerCase();
+    const lowerQuery = q.toLocaleLowerCase();
+    const matchIndex = lowerText.indexOf(lowerQuery);
+    if (matchIndex === -1) {
+      return `<span class="suggest-completion">${escapeHtml(text)}</span>`;
+    }
+    const before = text.slice(0, matchIndex);
+    const matched = text.slice(matchIndex, matchIndex + q.length);
+    const after = text.slice(matchIndex + q.length);
+    let html = '';
+    if (before) html += `<span class="suggest-completion">${escapeHtml(before)}</span>`;
+    if (matched) html += `<span class="suggest-match">${escapeHtml(matched)}</span>`;
+    if (after) html += `<span class="suggest-completion">${escapeHtml(after)}</span>`;
+    return html || escapeHtml(text);
+  }
+
   function renderSuggestions(suggestions, query, engine) {
     selectedSuggestIndex = -1;
     if (!suggestions || suggestions.length === 0) {
@@ -324,7 +372,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
         <svg class="suggest-icon" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
         </svg>
-        <span class="suggest-text">${escapeHtml(text)}</span>
+        <span class="suggest-text">${formatSuggestionMarkup(text, query)}</span>
       </li>
     `).join('');
     suggestionsEl.scrollTop = 0;
@@ -462,7 +510,14 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
 
   const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/;
 
+  function syncClearButton() {
+    const hasValue = input.value.length > 0;
+    if (wrapper) wrapper.classList.toggle('has-value', hasValue);
+    if (clearBtn) clearBtn.hidden = !hasValue;
+  }
+
   function syncMottoVisibility() {
+    syncClearButton();
     if (!motto) return;
     const { mode, text } = readMottoConfig();
     let display = '';
@@ -571,6 +626,18 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     }
   });
 
+  if (clearBtn) {
+    clearBtn.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+    });
+    clearBtn.addEventListener('click', () => {
+      input.value = '';
+      cancelSuggestions();
+      syncMottoVisibility();
+      input.focus();
+    });
+  }
+
   input.addEventListener('input', onInput);
   input.addEventListener('blur', cancelSuggestions);
   input.addEventListener('compositionstart', () => {
@@ -606,18 +673,18 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   function scrollActiveSuggestionIntoView(items) {
     if (selectedSuggestIndex < 0 || !items[selectedSuggestIndex]) return;
     const selected = items[selectedSuggestIndex];
+    // In a short viewport the separator and the first row may not fit together.
+    const top = selected.offsetTop;
+    const bottom = top + selected.offsetHeight;
+    const height = suggestionsEl.clientHeight;
     if (selectedSuggestIndex === 0) {
-      if (suggestionsEl.scrollTop > 0) suggestionsEl.scrollTop = 0;
+      suggestionsEl.scrollTop = Math.max(0, bottom - height);
     } else if (selectedSuggestIndex === items.length - 1) {
-      const maxScroll = Math.max(0, suggestionsEl.scrollHeight - suggestionsEl.clientHeight);
-      if (suggestionsEl.scrollTop < maxScroll) suggestionsEl.scrollTop = maxScroll;
-    } else {
-      const itemTop = selected.offsetTop;
-      const itemBottom = itemTop + selected.offsetHeight;
-      if (itemTop < suggestionsEl.scrollTop) suggestionsEl.scrollTop = itemTop;
-      else if (itemBottom > suggestionsEl.scrollTop + suggestionsEl.clientHeight) {
-        suggestionsEl.scrollTop = itemBottom - suggestionsEl.clientHeight;
-      }
+      suggestionsEl.scrollTop = Math.min(top, suggestionsEl.scrollHeight - height);
+    } else if (top < suggestionsEl.scrollTop) {
+      suggestionsEl.scrollTop = top;
+    } else if (bottom > suggestionsEl.scrollTop + height) {
+      suggestionsEl.scrollTop = bottom - height;
     }
   }
 
@@ -701,7 +768,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
       const nextIndex = readSavedEngineIndex();
       if (nextIndex !== activeIndex) {
         activeIndex = nextIndex;
-        updateToggleIcon();
+        updateToggleIcon(true);
         renderEngineDropdown();
         refreshAvailability();
       }

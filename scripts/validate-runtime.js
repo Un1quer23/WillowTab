@@ -404,6 +404,14 @@ function countByClass(node, className) {
   return count;
 }
 
+function rawDomTextContent(node) {
+  if (!node) return '';
+  if (node.children && node.children.length > 0) {
+    return node.children.map((child) => rawDomTextContent(child)).join('');
+  }
+  return node._text || '';
+}
+
 function assertMinuteClock() {
   const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
     .replace(/\bexport\s+(?=(const|function)\b)/g, '');
@@ -537,6 +545,8 @@ function assertMinuteClock() {
     listeners.preferences('clockStyle');
     assert.strictEqual(sectionEl.dataset.clockStyle, style);
     assert.strictEqual(sandbox.document.documentElement.dataset.clockStyle, style);
+    const isTextClock = ['mono', 'serif', 'sans'].includes(style);
+    assert.strictEqual(timeEl.getAttribute('aria-label'), isTextClock ? '09:00 AM' : null);
     assert(stageEl.querySelector('#time') === timeEl, `${style} must preserve #time inside #clock-stage`);
   }
   assert.strictEqual(countByClass(stageEl, 'clock-editorial-hours'), 1);
@@ -571,9 +581,132 @@ function assertMinuteClock() {
   prefs.showSeconds = false;
   listeners.preferences('clockStyle');
   assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 4);
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-flap-top'), 4);
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-flap-bottom'), 4);
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-group--seconds'), 0);
   prefs.showSeconds = true;
   listeners.preferences('showSeconds');
   assert.strictEqual(countByClass(stageEl, 'clock-flip-card'), 6);
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-flap-top'), 6);
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-flap-bottom'), 6);
+  assert.strictEqual(countByClass(stageEl, 'clock-flip-group--seconds'), 1);
+
+  // Structured text clocks must never leave a trailing colon in raw DOM textContent when showSeconds=false
+  prefs.clockFormat = '24h';
+  for (const textStyle of ['sans', 'mono', 'serif']) {
+    prefs.clockStyle = textStyle;
+    prefs.showSeconds = true;
+    listeners.preferences('showSeconds');
+    assert.strictEqual(rawDomTextContent(timeEl), '09:00:00', `${textStyle} with seconds raw text mismatch`);
+    prefs.showSeconds = false;
+    listeners.preferences('showSeconds');
+    assert.strictEqual(rawDomTextContent(timeEl), '09:00', `${textStyle} without seconds must not leave trailing colon`);
+  }
+
+  // clockSize updates must be observed by initClock()
+  const scheduledBeforeSize = scheduled.length;
+  prefs.clockSize = 'compact';
+  listeners.preferences('clockSize');
+  assert.strictEqual(scheduled.length, scheduledBeforeSize + 1, 'clockSize preference must refresh clock schedule');
+
+  // Analog precision dial structure (60 ticks, face, inner ring, dual pivot)
+  prefs.clockStyle = 'analog';
+  prefs.showSeconds = true;
+  listeners.preferences('clockStyle');
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-tick'), 60);
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-face'), 1);
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-inner-ring'), 1);
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-pivot-core'), 1);
+}
+
+function assertClockSizeAndStartupHydration() {
+  const prefsSource = fs.readFileSync(path.join(root, 'js', 'preferences.js'), 'utf8');
+  assert.match(prefsSource, /'clockSize'/, 'js/preferences.js must persist clockSize');
+
+  const themeSource = fs.readFileSync(path.join(root, 'js', 'theme.js'), 'utf8');
+  const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+
+  for (const cfg of [
+    { style: 'sans', size: 'compact', fmt: '24h', sec: false },
+    { style: 'flip', size: 'large', fmt: '12h', sec: true },
+    { style: 'analog', size: 'normal', fmt: '24h', sec: true },
+    { style: 'swiss', size: 'compact', fmt: '12h', sec: true },
+    { style: 'dotmatrix', size: 'normal', fmt: '24h', sec: true },
+  ]) {
+    const htmlEl = createMockElement('html');
+    htmlEl.style = {
+      setProperty() {},
+      removeProperty() {},
+    };
+    const timeEl = createMockElement('time', { id: 'time', className: 'time-display' });
+    const stageEl = createMockElement('div', { id: 'clock-stage', className: 'clock-stage' });
+    stageEl.append(timeEl);
+    const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
+    sectionEl.append(stageEl);
+
+    const els = { 'clock-section': sectionEl, 'clock-stage': stageEl, time: timeEl };
+    const sandbox = {
+      Date,
+      Math,
+      JSON,
+      Number,
+      String,
+      Object,
+      Array,
+      Set,
+      setTimeout,
+      clearTimeout,
+      localStorage: { getItem() { return null; }, setItem() {} },
+      document: {
+        documentElement: htmlEl,
+        getElementById(id) { return els[id] || null; },
+        createElement(tag) { return createMockElement(tag); },
+        createElementNS(_ns, tag) { return createMockElement(tag); },
+        addEventListener() {},
+      },
+      window: {
+        matchMedia() { return { matches: false, addEventListener() {} }; },
+        addEventListener() {},
+        __willowPreferences: {
+          read() {
+            return { clockStyle: cfg.style, clockSize: cfg.size, clockFormat: cfg.fmt, showSeconds: cfg.sec };
+          },
+          readEntry(key) {
+            return { value: key === 'clockSize' ? cfg.size : undefined };
+          },
+          subscribe() {},
+        },
+        __wallpaperAssets: { readStartupLibrary() { return {}; } },
+      },
+    };
+    sandbox.window.document = sandbox.document;
+    vm.runInNewContext(themeSource, sandbox, { filename: 'js/theme.js' });
+
+    assert.deepStrictEqual(Array.from(sandbox.window.__theme.clockSizes), ['compact', 'normal', 'large']);
+    assert.strictEqual(sandbox.window.__theme.defaultClockSize, 'normal');
+    assert.strictEqual(htmlEl.dataset.clockSize, cfg.size);
+    assert.strictEqual(stageEl._clockRenderState.schemaVersion, 2);
+
+    if (cfg.style === 'sans') {
+      assert.strictEqual(timeEl.getAttribute('aria-label'), rawDomTextContent(timeEl));
+    }
+    const preNode = cfg.style === 'sans' ? timeEl.children[0] : stageEl.children[stageEl.children.length - 1];
+    vm.runInNewContext(renderersSource, sandbox, { filename: 'js/modules/clock-renderers.js' });
+    const parts = sandbox.formatClockParts(new Date(2026, 0, 1, 8, 59, 5), { clockFormat: cfg.fmt, showSeconds: cfg.sec });
+    sandbox.renderClockInto(stageEl, parts, { clockStyle: cfg.style, showSeconds: cfg.sec, instant: true });
+    const postNode = cfg.style === 'sans' ? timeEl.children[0] : stageEl.children[stageEl.children.length - 1];
+    assert.strictEqual(postNode, preNode, `Startup pre-hydrated ${cfg.style} DOM must be adopted without rebuild`);
+    if (cfg.style === 'sans' && !cfg.sec) {
+      assert.strictEqual(rawDomTextContent(timeEl), '08:59', 'Pre-hydrated sans clock without seconds must have clean raw textContent');
+    }
+    if (cfg.style === 'dotmatrix') {
+      const firstDot = stageEl.children[1].children[0].children[0].children[0];
+      assert.strictEqual(firstDot.getAttribute('r'), '3.35', 'Dot-matrix must preserve r=3.35 optical whiteness');
+    }
+    sandbox.window.__theme.setClockSize('invalid-size');
+    assert.strictEqual(htmlEl.dataset.clockSize, 'normal', 'Invalid clockSize must normalize to normal');
+  }
 }
 
 function assertI18nInterpolation() {
@@ -1088,6 +1221,7 @@ async function main() {
   assertPrivacyDisclosure();
   assertLegacyPaletteMigration();
   assertMinuteClock();
+  assertClockSizeAndStartupHydration();
   assertI18nInterpolation();
   assertBingProviderSecurity();
   await assertBingLibraryRotation();

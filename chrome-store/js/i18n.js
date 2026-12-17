@@ -6,6 +6,7 @@
       'search.toggleEngine': '切换搜索引擎',
       'search.toggleEngineCurrent': '切换搜索引擎（当前：{name}）',
       'search.submit': '搜索',
+      'search.clear': '清空搜索内容',
       'search.settings': '设置',
 
       'engine.baidu': '百度',
@@ -95,6 +96,10 @@
       'clock.style.swiss': '经典表盘',
       'clock.style.dotmatrix': '极简点阵',
       'clock.style.editorial': '刊物斜体',
+      'settings.clockSize': '时钟大小',
+      'settings.clockSizeCompact': '精巧',
+      'settings.clockSizeNormal': '标准',
+      'settings.clockSizeLarge': '大气',
       'settings.clockFormat': '时间制式',
       'settings.clockFormat24h': '24 小时',
       'settings.clockFormat12h': '12 小时',
@@ -248,6 +253,7 @@
       'search.toggleEngine': 'Switch search engine',
       'search.toggleEngineCurrent': 'Switch search engine (current: {name})',
       'search.submit': 'Search',
+      'search.clear': 'Clear search',
       'search.settings': 'Settings',
 
       'engine.baidu': 'Baidu',
@@ -337,6 +343,10 @@
       'clock.style.swiss': 'Classic Dial',
       'clock.style.dotmatrix': 'Dot Matrix',
       'clock.style.editorial': 'Editorial',
+      'settings.clockSize': 'Clock Size',
+      'settings.clockSizeCompact': 'Compact',
+      'settings.clockSizeNormal': 'Normal',
+      'settings.clockSizeLarge': 'Large',
       'settings.clockFormat': 'Time Format',
       'settings.clockFormat24h': '24-hour',
       'settings.clockFormat12h': '12-hour',
@@ -527,6 +537,9 @@
     });
     document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
       el.setAttribute('aria-label', window.__i18n.t(el.getAttribute('data-i18n-aria')));
+    });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
+      el.setAttribute('aria-label', window.__i18n.t(el.getAttribute('data-i18n-aria-label')));
     });
     const doctitleKey = document.documentElement.getAttribute('data-i18n-doctitle');
     if (doctitleKey) {

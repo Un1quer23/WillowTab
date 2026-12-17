@@ -1,6 +1,6 @@
 (() => {
   const ANALYSIS_CACHE_LIMIT = 32;
-  const SOLVER_VERSION = 'paired-4.5-unified-white-first-v13';
+  const SOLVER_VERSION = 'paired-4.5-unified-white-first-v14';
   const CONTROL_DARK_ENDPOINT = '#132336';
   const CONTROL_LIGHT_ENDPOINT = '#f4f8fc';
   const analysisCache = new Map();
@@ -210,7 +210,7 @@
     });
   }
 
-  function surfaceLimits(imageData, mask, surfaceOverlays, lowChannelAdjustment = 0) {
+  function surfaceLimits(imageData, mask, surfaceOverlays, lowChannelAdjustment = 0, tail = 0.1) {
     const samples = [];
     const api = colorApi();
     for (let index = 0; index < imageData.data.length; index += 4) {
@@ -232,8 +232,8 @@
     if (samples.length) {
       samples.sort((a, b) => a.luminance - b.luminance);
       const last = samples.length - 1;
-      const lowIdx = samples.length >= 16 ? Math.floor(last * 0.1) : 0;
-      const highIdx = samples.length >= 16 ? Math.ceil(last * 0.9) : last;
+      const lowIdx = samples.length >= 16 ? Math.floor(last * tail) : 0;
+      const highIdx = samples.length >= 16 ? Math.ceil(last * (1 - tail)) : last;
       const midIdx = Math.floor(last * 0.5);
       lowLimit = samples[lowIdx];
       highLimit = samples[highIdx];
@@ -482,7 +482,8 @@
     );
     const pixels = canvasContext.getImageData(0, 0, width, height);
     applyBackdropLayers(pixels, rect, normalizedContext);
-    const limits = surfaceLimits(pixels, null, []);
+    // A narrow highlight may cross just one digit.
+    const limits = surfaceLimits(pixels, null, [], 0, 0.02);
     const analysis = {
       ...limits,
       diagnostics: {
@@ -724,17 +725,38 @@
     let resolved = readable.ratio >= target
       ? { color: readable.hex, ratio: readable.ratio }
       : { color: endpointHex, ratio: endpointRatio };
-    if (enforcedPolarity && controlPolarity(resolved.color) !== enforcedPolarity) {
+    if (enforcedPolarity && (endpointRatio < target || controlPolarity(resolved.color) !== enforcedPolarity)) {
       resolved = { color: endpointHex, ratio: endpointRatio };
+    }
+    // A locked foreground cannot switch polarity over a local patch of sky or shadow.
+    // Find the smallest local overlay that restores contrast without dimming the page.
+    let surfaces = analysis.surfaces;
+    let scrim = 'rgba(0, 0, 0, 0.0000)';
+    let scrimAlpha = 0;
+    if (enforcedPolarity && resolved.ratio < target) {
+      const tint = enforcedPolarity === 'light' ? darkEndpoint : lightEndpoint;
+      const ink = color.parseHex(resolved.color);
+      const tinted = (a) => analysis.surfaces.map((base) => composite(base, { ...tint, a }));
+      let low = 0;
+      let high = 1;
+      for (let i = 0; i < 8; i++) {
+        const mid = (low + high) / 2;
+        if (minimumContrast(ink, tinted(mid)) < target) low = mid;
+        else high = mid;
+      }
+      scrimAlpha = Math.min(1, high + 0.025); // allow for sampling and compositing rounding
+      surfaces = tinted(scrimAlpha);
+      scrim = `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${scrimAlpha})`;
+      resolved.ratio = minimumContrast(ink, surfaces);
     }
     return {
       color: resolved.color,
-      scrim: 'rgba(0, 0, 0, 0.0000)',
-      scrimAlpha: 0,
+      scrim,
+      scrimAlpha,
       minimumContrast: resolved.ratio,
-      fallback: false,
+      fallback: scrimAlpha > 0,
       meetsTarget: resolved.ratio >= target,
-      surfaces: analysis.surfaces,
+      surfaces,
     };
   }
 

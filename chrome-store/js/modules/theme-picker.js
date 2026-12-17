@@ -65,6 +65,7 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, onO
   const modeToggle = document.getElementById('mode-toggle');
   const colorSection = document.getElementById('color-section');
   const colorPresets = document.getElementById('color-presets');
+  const paletteNameBadge = document.getElementById('palette-name-badge');
   const wallpaperSection = document.getElementById('wallpaper-section');
   const wallpaperModeHintRow = document.getElementById('wallpaper-mode-hint-row');
   const wallpaperModeHint = document.getElementById('wallpaper-mode-hint');
@@ -90,6 +91,7 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, onO
       btn.type = 'button';
       btn.className = 'color-swatch';
       btn.dataset.palette = preset.id;
+      btn.dataset.scheme = scheme;
       const label = t(preset.labelKey);
       btn.title = label;
       btn.setAttribute('aria-label', label);
@@ -130,6 +132,10 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, onO
     renderPaletteSwatches(scheme);
     const activePalette = scheme === 'dark' ? settings.darkPalette : settings.lightPalette;
     syncRadioOptions(colorPresets, '.color-swatch', 'palette', activePalette);
+    if (paletteNameBadge) {
+      const labelKey = getPaletteLabelKey(activePalette);
+      paletteNameBadge.textContent = labelKey ? t(labelKey) : '';
+    }
 
     const currentTheme = window.__theme ? window.__theme.get() : 'auto';
     syncRadioOptions(themeOptions, '.theme-option', 'theme', currentTheme);
