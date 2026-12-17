@@ -488,6 +488,288 @@ async function checkClockReview(browser, baseUrl, errors) {
   }
 }
 
+// Issue #17. Exercise the real UI, including the interval between two responses.
+async function checkSuggestionRefresh(page) {
+  const input = page.locator('#search-input');
+  const list = page.locator('#suggestions-dropdown');
+  await input.fill('ab');
+  await page.waitForSelector('#suggestion-0');
+  await page.keyboard.press('ArrowDown');
+  const height = await list.evaluate((el) => el.offsetHeight);
+  const clear = await page.$eval('#search-clear-btn', (el) => {
+    const css = getComputedStyle(el);
+    return [css.color, Number(css.opacity), getComputedStyle(document.getElementById('search-input')).backgroundColor];
+  });
+  const ink = parseRgb(clear[0]);
+  const bg = parseRgb(clear[2]);
+  const blend = (c) => bg[c] + (ink[c] - bg[c]) * clear[1] * ink.a;
+  assert(contrastRatio({ r: blend('r'), g: blend('g'), b: blend('b') }, bg) >= 3, '03: faint clear button');
+
+  let release;
+  const waiting = new Promise((resolve) => { release = resolve; });
+  await page.route('https://suggestqueries.google.com/**', async (route) => {
+    await waiting;
+    await route.fulfill({ json: ['abc', ['abc now']], headers: { 'access-control-allow-origin': '*' } });
+  }, { times: 1 });
+  const request = page.waitForRequest('https://suggestqueries.google.com/**');
+  await input.fill('abc');
+  await request;
+  try {
+    assert.strictEqual(await list.evaluate((el) => el.offsetHeight), height, '26: list collapsed during refresh');
+    assert.strictEqual(await list.locator('[role="option"]').count(), 0);
+    assert.strictEqual(await input.getAttribute('aria-activedescendant'), null);
+  } finally {
+    release();
+  }
+  await page.waitForSelector('#suggestion-0');
+  assert.strictEqual(await list.getAttribute('aria-busy'), null);
+  await page.route('https://suggestqueries.google.com/**', (route) => route.fulfill({
+    status: 503, headers: { 'access-control-allow-origin': '*' },
+  }), { times: 1 });
+  await input.fill('abcd');
+  await list.waitFor({ state: 'hidden' });
+  await input.fill('');
+}
+
+async function checkFollowupLayout(page) {
+  const measure = async (width, height) => {
+    await page.setViewportSize({ width, height });
+    return page.evaluate(() => {
+      const box = document.getElementById('search-input').getBoundingClientRect();
+      return { width: box.width, top: box.top, font: parseFloat(getComputedStyle(document.querySelector('.time-display')).fontSize) };
+    });
+  };
+  for (const size of ['compact', 'normal', 'large']) {
+    await page.evaluate((value) => window.__willowPreferences.write('clockSize', value), size);
+    await page.waitForSelector(`html[data-clock-size="${size}"]`);
+    const narrow = await measure(480, 800);
+    const wide = await measure(481, 800);
+    assert(wide.width >= narrow.width && Math.abs(wide.font - narrow.font) < 1, `06: width jump in ${size}`);
+    const short = await measure(1024, 500);
+    const tall = await measure(1024, 501);
+    assert(Math.abs(short.top - tall.top) < 2 && short.top > 180, `07: height jump in ${size}`);
+  }
+
+  await page.evaluate(() => {
+    const prefs = window.__willowPreferences;
+    prefs.write('clockStyle', 'serif');
+    prefs.write('clockFormat', '12h');
+    prefs.write('showSeconds', true);
+  });
+  await page.waitForSelector('.time-display--serif .clock-seconds');
+  for (const format of ['12h', '24h']) {
+    await page.evaluate((value) => window.__willowPreferences.write('clockFormat', value), format);
+    await page.waitForSelector(`.time-display[data-has-period="${format === '12h'}"]`);
+    const drift = await page.evaluate(() => {
+      const seconds = document.querySelector('.clock-seconds');
+      const main = document.querySelector('.clock-main');
+      const positions = Array.from({ length: 60 }, (_, i) => {
+        seconds.textContent = String(i).padStart(2, '0');
+        return main.getBoundingClientRect().left;
+      });
+      return Math.max(...positions) - Math.min(...positions);
+    });
+    assert(drift < 0.1, `09: ${format} serif seconds shifted time by ${drift}px`);
+  }
+  await page.evaluate(() => {
+    window.__willowPreferences.write('clockStyle', 'analog');
+    window.__willowPreferences.write('clockFormat', '12h');
+  });
+  const period = page.locator('.clock-period--analog');
+  await period.waitFor();
+  const family = () => period.evaluate((el) => getComputedStyle(el).fontFamily);
+  const initial = await family();
+  for (const font of ['serif', 'mono', 'system']) {
+    await page.evaluate((value) => window.__willowPreferences.write('font', value), font);
+    await page.waitForSelector(`html[data-font="${font}"]`);
+    assert.strictEqual(await family(), initial, '10: canvas font changed analog period');
+  }
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.strictEqual(await family(), initial);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openSettings(page);
+  const transitions = await page.$eval('#newtab-stage', (el) => getComputedStyle(el).transitionProperty);
+  assert(!/transform|all/.test(transitions), '24: preview still moves with reduced motion');
+  await page.click('#settings-tab-general');
+  for (const width of [320, 360, 760, 899]) {
+    await page.setViewportSize({ width, height: 740 });
+    const fits = await page.$eval('.about-link', (link) => {
+      link.focus();
+      const pane = link.closest('.settings-panes');
+      return pane.scrollWidth <= pane.clientWidth && document.activeElement === link
+        && link.getBoundingClientRect().right + 3 <= link.closest('.about-card').getBoundingClientRect().right;
+    });
+    assert(fits, `14: link or focus ring clipped at ${width}px`);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#settings-panel', { state: 'hidden' });
+}
+
+async function checkOverlayReadability(page) {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.evaluate(async () => {
+    // Bright left edge behind the panel, dark center behind the search bar.
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, 66, canvas.height);
+    await window.__wallpaperAssets.addWallpaper({ id: 'edge', data: canvas.toDataURL() }, null, true);
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForSelector('.wallpaper-image.is-ready');
+  await page.click('#engine-toggle');
+  const peak = (selector) => page.$eval(selector, (el) => parseFloat(el.style.getPropertyValue('--overlay-brightest')));
+  assert(await peak('#engine-dropdown') < 0.1, '21: engine menu should sample its own dark area');
+  await page.click('.engine-dropdown-settings');
+  await page.waitForSelector('#settings-panel.is-open');
+  await page.click('#settings-tab-appearance');
+  assert(await peak('#settings-panel') > 0.9, '19: drawer missed the bright edge of the wallpaper');
+  for (const mode of ['wallpaper', 'color']) {
+    await page.click(`#mode-toggle [data-mode="${mode}"]`);
+    const gap = await page.$eval('#color-section', (section) => {
+      const last = section.hidden ? section.previousElementSibling : section;
+      return section.parentElement.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
+    });
+    assert(Math.abs(gap - 17) < 1, `16: ${mode} bottom gap is ${gap}px`);
+  }
+}
+
+// #17: the backdrop includes wallpaper, glass and the moving segment indicator.
+// Sample the actual rendered center with the foreground hidden, not just the CSS fill.
+async function controlContrast(page, selector) {
+  const control = page.locator(selector);
+  await control.waitFor();
+  const { x, y, color, opacity } = await control.evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+    const rect = (el.querySelector('.engine-dropdown-name') || el).getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return {
+      x: Math.floor(rect.left + rect.width / 2),
+      y: Math.floor(rect.top + rect.height / 2),
+      color: style.color,
+      opacity: Number(style.opacity),
+    };
+  });
+  const pixel = await page.screenshot({
+    clip: { x, y, width: 1, height: 1 },
+    style: `${selector} { -webkit-text-fill-color: transparent; text-shadow: none; } ${selector} svg { visibility: hidden; }`,
+  });
+  const bg = await page.evaluate(async (png) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return { r, g, b };
+  }, pixel.toString('base64'));
+  const fg = parseRgb(color);
+  fg.a *= opacity;
+  return { ratio: contrastRatio(compositeOver(fg, bg), bg), opacity };
+}
+
+async function checkWallpaperInteractionContrast(page, errors) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => window.__willowPreferences.write('overlayStrength', 0));
+  async function wallpaper(id, width, height) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(async (scene) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+      const ctx = canvas.getContext('2d');
+      const search = document.getElementById('search-input').getBoundingClientRect();
+      ctx.fillRect(0, 0, innerWidth, innerHeight);
+      ctx.fillStyle = 'white';
+      if (scene === 'menu') {
+        ctx.fillRect(0, search.bottom + 20, innerWidth, innerHeight);
+      } else if (scene === 'clear' || scene === 'clear-dark-ink') {
+        if (scene === 'clear-dark-ink') {
+          ctx.fillRect(0, 0, innerWidth, innerHeight);
+          ctx.fillStyle = 'black';
+        }
+        const box = document.getElementById('search-clear-btn').getBoundingClientRect();
+        ctx.fillRect(box.left - 50, box.top - 60, box.width + 100, box.height + 120);
+      } else {
+        ctx.fillRect(0, 0, innerWidth, innerHeight);
+        ctx.fillStyle = 'black';
+        ctx.fillRect(0, search.top - 20, innerWidth, search.height + 40);
+      }
+      await window.__wallpaperAssets.addWallpaper({ id: scene, data: canvas.toDataURL() }, null, true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, id);
+    await page.waitForFunction(async (scene) => {
+      const record = await window.__wallpaperAssets.get(scene);
+      return document.querySelector('.wallpaper-image.is-ready')?.src === record.data;
+    }, id);
+  }
+  async function check(label, selector, min, opaque = false) {
+    const { ratio, opacity } = await controlContrast(page, selector);
+    if (ratio < min || (opaque && opacity !== 1)) {
+      errors.push(`${page.url()} ${label}: contrast ${ratio.toFixed(2)} (target ${min}), opacity ${opacity}`);
+    }
+  }
+
+  await wallpaper('menu', 1366, 850);
+  await page.click('#engine-toggle');
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('engine-dropdown')).opacity === '1');
+  await page.keyboard.press('ArrowDown');
+  await check('21 keyboard', '.engine-dropdown-item:focus-visible:not(.active)', 4.5);
+  await page.hover('.engine-dropdown-settings');
+  await check('21 hover', '.engine-dropdown-settings:hover', 4.5);
+  await page.keyboard.press('Escape');
+
+  await page.fill('#search-input', 'x');
+  for (const [scene, tone] of [['clear', 'light'], ['clear-dark-ink', 'dark']]) {
+    await wallpaper(scene, 1280, 800);
+    await page.waitForSelector(`body[data-wallpaper-search-tone="${tone}"]`);
+    await page.mouse.move(0, 0);
+    await page.focus('#search-input');
+    const idle = await controlContrast(page, '#search-clear-btn');
+    const target = Math.max(3, idle.ratio - 0.1); // Allow for screenshot rounding.
+    await page.keyboard.press('Tab');
+    await check(`03 ${tone} keyboard`, '#search-clear-btn:focus-visible', target, true);
+    await page.focus('#search-input');
+    await page.hover('#search-clear-btn');
+    await check(`03 ${tone} hover`, '#search-clear-btn:hover', target, true);
+  }
+  await page.fill('#search-input', '');
+
+  await wallpaper('panel', 390, 844);
+  await openSettings(page);
+  await page.mouse.move(0, 0);
+  await page.waitForSelector('body[data-wallpaper-panel-tone="crystal"] #search-glass-options .segment-indicator.is-visible');
+  await check('19 navigation', '#settings-tab-appearance.active', 5);
+  await check('19 sliding pill', '#search-glass-options .theme-option.active', 5);
+  await page.hover('#search-glass-options .theme-option.active');
+  await check('19 hover', '#search-glass-options .theme-option.active:hover', 5);
+}
+
+async function checkFollowup(browser, baseUrl, errors) {
+  for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
+    async function runIsolated(check) {
+      const context = await setupContext(browser);
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(6000);
+        page.on('pageerror', (err) => errors.push(`#17 ${variant}: ${err.message}`));
+        await page.goto(`${baseUrl}/${variant}`, { waitUntil: 'networkidle' });
+        await check(page, errors);
+      } finally {
+        await context.close();
+      }
+    }
+    await runIsolated(async (page) => {
+      if (variant === 'newtab.html') await checkSuggestionRefresh(page);
+      await checkFollowupLayout(page);
+      await checkOverlayReadability(page);
+    });
+    await runIsolated(checkWallpaperInteractionContrast);
+  }
+}
+
 async function main() {
   const { server, baseUrl } = await startStaticServer();
   const browser = await launchBrowser();
@@ -495,6 +777,7 @@ async function main() {
 
   try {
     await checkClockReview(browser, baseUrl, errors);
+    await checkFollowup(browser, baseUrl, errors);
 
     // 0. Browser-aware Non-skippable Onboarding (Chrome 2 steps vs Edge 1 step) with 5s read lock & Replay
     const chromeOnboardCtx = await setupContext(browser, {
@@ -3102,8 +3385,14 @@ async function main() {
     assert(toastMeta.text.includes('1'), `Drop import toast must mention imported count, got "${toastMeta.text}"`);
     assert(!toastMeta.text.includes('0 张') && !toastMeta.text.includes('跳过 0'), `Import toast must omit zero counts, got "${toastMeta.text}"`);
     assert(toastMeta.duration >= 2500, `Toast duration must be >= 2500ms, got ${toastMeta.duration}`);
+    const toastCenter = () => p2Page.$eval('#toast-region', (el) => {
+      const box = el.getBoundingClientRect();
+      return box.left + box.width / 2;
+    });
+    const beforeClose = await toastCenter();
     await p2Page.click('#settings-close');
     await p2Page.waitForTimeout(300);
+    assert(Math.abs(await toastCenter() - beforeClose) < 1, '27: toast jumped after closing settings');
 
     // #8: 2560x1440 large-screen scaling (container, clock, symmetric 24px search controls & focus-ring clearance)
     await p2Page.setViewportSize({ width: 2560, height: 1440 });

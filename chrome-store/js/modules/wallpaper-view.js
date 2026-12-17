@@ -453,8 +453,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     root.style.setProperty('--wallpaper-menu-selected-text', resolvedSelectedText);
   }
 
-  function sampleSurfaceImage(img) {
-    const target = document.querySelector('.search-input-wrapper') || document.querySelector('.search-input');
+  function sampleSurfaceImage(img, target = document.querySelector('.search-input-wrapper') || document.querySelector('.search-input')) {
     if (!target || !img || !img.naturalWidth || !img.naturalHeight) return null;
     const rect = window.__willowWallpaperColor?.getStageRect?.(target) || target.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -492,6 +491,19 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       return null;
     }
   }
+
+  // Menus and drawers can cover very different pixels from the search bar.
+  const overlays = [document.getElementById('engine-dropdown'), document.getElementById('settings-panel')].filter(Boolean);
+  function syncOverlayContrast() {
+    if (!document.body.classList.contains('has-wallpaper')) return;
+    for (const element of overlays) {
+      if (!element.matches('.visible, .is-open')) continue;
+      const region = sampleSurfaceImage(activeWallpaperImage, element);
+      element.style.setProperty('--overlay-brightest', (region?.highBrightness ?? 1).toFixed(3));
+      element.style.setProperty('--overlay-darkest', (region?.lowBrightness ?? 0).toFixed(3));
+    }
+  }
+  const overlayObserver = new MutationObserver(syncOverlayContrast);
 
   function computeDominantColor(img) {
     if (!img || !img.naturalWidth || !img.naturalHeight) return null;
@@ -977,6 +989,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   function syncWallpaperSurfaceAnalysis(brightness, complexity, applyToken = wallpaperApplyToken, precomputedSurface = undefined) {
     if (!activeWallpaperData) return;
     const token = ++wallpaperSurfaceAnalysisToken;
+    syncOverlayContrast();
     requestAnimationFrame(() => {
       const surfacePromise = precomputedSurface !== undefined
         ? Promise.resolve(precomputedSurface)
@@ -1268,6 +1281,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   });
   const engineToggle = document.getElementById('engine-toggle');
   function observeEngineIcon() {
+    for (const element of overlays) {
+      overlayObserver.observe(element, { attributeFilter: ['class', 'data-placement'] });
+    }
     if (engineToggle) engineIconObserver.observe(engineToggle, { childList: true, subtree: true });
   }
   observeEngineIcon();
@@ -1288,6 +1304,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     resizeSyncTimer = null;
     finishWallpaperFade?.();
     engineIconObserver.disconnect();
+    overlayObserver.disconnect();
     if (!persisted) revokeWallpaperObjectUrl();
   }
 
