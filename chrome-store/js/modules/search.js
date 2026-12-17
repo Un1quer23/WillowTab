@@ -287,17 +287,22 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     refreshAvailability();
   }
 
-  function closeSuggestions() {
-    suggestionsEl.hidden = true;
+  function resetSuggestions() {
     suggestionsEl.scrollTop = 0;
-    suggestionsEl.innerHTML = '';
+    suggestionsEl.replaceChildren();
     displayedSuggestions = null;
     selectedSuggestIndex = -1;
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function closeSuggestions() {
+    suggestionsEl.hidden = true;
+    suggestionsEl.removeAttribute('aria-busy');
+    resetSuggestions();
     wrapper.classList.remove('has-suggestions');
     wrapper.style.removeProperty('--suggestions-max-height');
     wrapper.style.removeProperty('--suggestions-height');
     input.setAttribute('aria-expanded', 'false');
-    input.removeAttribute('aria-activedescendant');
   }
 
   function syncSuggestionBounds() {
@@ -318,6 +323,7 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   }
 
   function showSuggestions() {
+    suggestionsEl.removeAttribute('aria-busy');
     suggestionsEl.hidden = false;
     wrapper.classList.add('has-suggestions');
     syncSuggestionBounds();
@@ -452,12 +458,16 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     }
   }
 
-  function cancelSuggestions() {
+  function invalidateRequest() {
     clearTimeout(debounceTimer);
     debounceTimer = null;
     abortController?.abort();
     abortController = null;
     suggestionRequestId += 1;
+  }
+
+  function cancelSuggestions() {
+    invalidateRequest();
     closeSuggestions();
   }
 
@@ -480,7 +490,8 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
     abortController = controller;
     try {
       const response = await fetch(engine.suggestUrl + encodeURIComponent(query), { signal: controller.signal });
-      if (!response.ok || !isCurrentRequest()) return;
+      if (!isCurrentRequest()) return;
+      if (!response.ok) return closeSuggestions();
       const data = await response.json();
       if (!isCurrentRequest()) return;
       const suggestions = engine.parseSuggestions(data).filter((item) => typeof item === 'string' && item.trim());
@@ -537,9 +548,17 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
 
   function onInput(event) {
     syncMottoVisibility();
-    cancelSuggestions();
+    invalidateRequest();
     const query = input.value.trim();
-    if (query.length < 2 || composing || event?.isComposing || !savedSuggestions().enabled) return;
+    const engine = ENGINES[activeIndex];
+    if (query.length < 2 || event?.isComposing || !engine.suggestUrl || !canUseSuggestions(query, engine.id)) {
+      return closeSuggestions();
+    }
+    // Preserve the open list's geometry during debounce, never its selectable results.
+    if (!suggestionsEl.hidden) {
+      suggestionsEl.setAttribute('aria-busy', 'true');
+      resetSuggestions();
+    }
     const requestId = suggestionRequestId;
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
