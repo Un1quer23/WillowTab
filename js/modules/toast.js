@@ -43,6 +43,10 @@ export function showToast(message, options = {}) {
   region.dataset.tone = options?.isError ? 'error' : 'info';
   toastShowFrame = requestAnimationFrame(() => {
     toastShowFrame = null;
+    // Keep this message anchored through drawer transitions, including fade-out.
+    const offset = document.body.classList.contains('settings-preview-open')
+      ? document.documentElement.style.getPropertyValue('--stage-preview-tx') : '';
+    region.style.setProperty('--toast-anchor', offset || '0px');
     region.textContent = message;
     region.classList.add('visible');
   });
