@@ -1745,7 +1745,7 @@
     border-radius: var(--radius-full);
     background: transparent;
     color: var(--search-input-text);
-    opacity: 0.34;
+    opacity: 0.78;
     cursor: pointer;
     transition:
       opacity var(--duration-fast) var(--ease-out-expo),
@@ -2098,6 +2098,10 @@
       transparent 100%
     );
     pointer-events: none;
+  }
+
+  .suggestions-dropdown[aria-busy="true"] {
+    height: var(--suggestions-height);
   }
 
   .suggestions-dropdown[hidden] {
@@ -5402,7 +5406,12 @@
 
   body.has-wallpaper .search-clear-btn {
     color: var(--wallpaper-text-color);
-    opacity: 0.36;
+    opacity: 1;
+    background: radial-gradient(circle, rgba(10, 20, 34, 0.58) 40%, transparent 69%);
+  }
+
+  body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-clear-btn {
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.64) 40%, transparent 69%);
   }
 
   body.has-wallpaper .search-clear-btn:hover {
@@ -6488,6 +6497,10 @@
     .setting-switch::before,
     .toast {
       transition-duration: 120ms;
+    }
+
+    .newtab-stage {
+      transition-property: background-color, border-radius, box-shadow, border-color;
     }
 
     .engine-dropdown,
