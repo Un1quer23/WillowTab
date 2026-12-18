@@ -938,7 +938,7 @@ async function checkSearchGlass(page) {
     const svg = getComputedStyle(el.querySelector('svg'));
     return {
       alpha: Number(getComputedStyle(el).getPropertyValue('--wallpaper-clear-scrim-alpha')),
-      fill: css.backgroundColor, size: parseFloat(css.width), shadow: svg.filter, stroke: parseFloat(svg.strokeWidth),
+      fill: css.backgroundColor, size: parseFloat(css.width), ring: css.boxShadow, shadow: svg.filter, stroke: parseFloat(svg.strokeWidth),
     };
   });
 
@@ -981,6 +981,7 @@ async function checkSearchGlass(page) {
   assert.strictEqual((await badge()).shadow, 'none');
   await page.hover(clear);
   assert(parseRgb((await badge()).fill).a > 0);
+  assert.strictEqual((await badge()).ring, 'none', 'suggestion hover should match the other controls');
   await page.mouse.move(0, 0);
   await page.keyboard.press('Escape');
   await page.waitForSelector('.has-suggestions', { state: 'detached' });
@@ -991,6 +992,18 @@ async function checkSearchGlass(page) {
     await page.click('.engine-dropdown-item[data-index="0"]');
   }
 
+  // Count only slot reads. The engine, submit and clock can still need new samples.
+  await page.evaluate(() => {
+    const api = window.__willowWallpaperColor;
+    const analyze = api.analyzeClearSurface;
+    window.slotReads = [];
+    api.analyzeClearSurface = (...args) => {
+      const before = window.reads;
+      const result = analyze(...args);
+      window.slotReads.push(window.reads - before);
+      return result;
+    };
+  });
   for (const strength of [50, 0, 100]) {
     await set('readabilityStrength', strength);
     await page.waitForFunction((v) => Number(document.documentElement.style.getPropertyValue('--wallpaper-readability-scale')) === v, strength / 100);
@@ -1005,13 +1018,17 @@ async function checkSearchGlass(page) {
     await page.hover(clear);
     assert.strictEqual((await badge()).size, 28);
     assert(parseRgb((await badge()).fill).a >= 0.18);
+    assert.notStrictEqual((await badge()).ring, 'none', 'closed suggestions should restore the hover ring');
     await page.mouse.move(0, 0);
   }
+  const reads = await page.evaluate(() => window.slotReads);
+  assert(reads.length >= 2 && reads.every(count => count === 0), 'slider should reuse full-strength slot: ' + reads);
   for (const style of ['crystal', 'classic', 'minimal']) {
     await set('searchGlassStyle', style);
     await page.waitForFunction((name) => document.documentElement.dataset.searchGlass === name, style);
     assert((await badge()).alpha > 0, 'missing clear scrim for ' + style);
   }
+  assert(await page.evaluate(() => window.slotReads.some(count => count > 0)), 'changing glass should invalidate slot');
   await page.setViewportSize({ width: 1920, height: 1440 });
   await page.waitForFunction(() => Number(document.documentElement.style.getPropertyValue('--wallpaper-clear-scrim-alpha')) === 0);
   assert.strictEqual((await page.locator(clear).boundingBox()).width, 32);
@@ -1085,6 +1102,44 @@ async function checkSearchGlass(page) {
     assert((await controlContrast(page, active)).ratio >= 4.5);
     await page.keyboard.press('Escape');
   }
+
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await page.waitForTimeout(200); // Resize debounce is 150 ms.
+  await openSearchMenu(page);
+  const menu = page.locator('#engine-dropdown');
+  assert.strictEqual(await menu.getAttribute('data-placement'), 'top');
+  const burst = await menu.evaluate(async el => {
+    const api = window.__willowWallpaperColor;
+    const analyze = api.analyzeMenuSurface;
+    let samples = 0;
+    let reads = 0;
+    api.analyzeMenuSurface = (...args) => {
+      samples++;
+      const before = window.reads;
+      const result = analyze(...args);
+      reads += window.reads - before;
+      return result;
+    };
+    for (let i = 0; i < 10; i++) el.dispatchEvent(new Event('scroll'));
+    const immediate = samples;
+    await new Promise(requestAnimationFrame);
+    api.analyzeMenuSurface = analyze;
+    return { immediate, samples, reads };
+  });
+  assert.deepStrictEqual(burst, { immediate: 0, samples: 1, reads: 0 });
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.querySelector('#engine-dropdown').scrollTop > 0);
+  assert((await controlContrast(page, '.engine-dropdown-settings:focus-visible')).ratio >= 4.5);
+  const vars = () => menu.evaluate(el => Array.from(el.style).filter(name =>
+    name.startsWith('--wallpaper-menu-') || name === '--overlay-brightest'));
+  assert.strictEqual((await vars()).length, 5);
+  await page.keyboard.press('Escape');
+  await page.evaluate(async () => {
+    await window.__wallpaperAssets.setMode('color');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForSelector('body:not(.has-wallpaper)');
+  assert.deepStrictEqual(await vars(), [], 'solid mode retained inline menu styles');
 }
 
 async function checkFollowup(browser, baseUrl, errors) {

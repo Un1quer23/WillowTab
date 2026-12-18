@@ -353,7 +353,29 @@
     return result;
   }
 
-  function analyzeMenuSurface(context, menu, isDarkMenu) {
+  function sampleMenuBackdrop(context, rect, isDarkMenu, cache) {
+    const key = JSON.stringify([
+      rect, context.viewport, context.blurRadius, context.backgroundColor, context.overlayAlpha,
+      context.readabilityScale, context.protectionColor, isDarkMenu,
+    ]);
+    if (cache.key === key && cache.image === context.image) return cache.sample;
+
+    const { pixels, textPixels } = sampleBackdrop(context.image, rect, context, true);
+    const { width, height, data } = pixels;
+    const histogram = new Uint32Array(256);
+    for (let i = 0; i < data.length; i += 4) {
+      histogram[Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])]++;
+    }
+    let rank = Math.ceil(width * height * (isDarkMenu ? 0.92 : 0.08));
+    let bin = 0;
+    while (rank > histogram[bin]) rank -= histogram[bin++];
+    cache.key = key;
+    cache.image = context.image;
+    cache.sample = { percentile: bin / 255, textPixels };
+    return cache.sample;
+  }
+
+  function analyzeMenuSurface(context, menu, isDarkMenu, cache = {}) {
     if (!context.image?.naturalWidth || !menu.clientWidth || !menu.clientHeight) return null;
     // Use final layout coordinates even while the opening transform is animating.
     const parent = getStageRect(menu.offsetParent);
@@ -391,16 +413,8 @@
       include({ left: right - 6 / sx, right, top: y - 3 / sy, bottom: y + 3 / sy });
     }
 
-    const { pixels, textPixels } = sampleBackdrop(context.image, rect, context, true);
-    const { width, height, data } = pixels;
-    const histogram = new Uint32Array(256);
-    for (let i = 0; i < data.length; i += 4) {
-      histogram[Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])]++;
-    }
-    let rank = Math.ceil(width * height * (isDarkMenu ? 0.92 : 0.08));
-    let bin = 0;
-    while (rank > histogram[bin]) rank -= histogram[bin++];
-
+    const { percentile, textPixels } = sampleMenuBackdrop(context, rect, isDarkMenu, cache);
+    const { width, height } = textPixels;
     const api = colorApi();
     let textExtreme = null;
     let extreme = isDarkMenu ? -Infinity : Infinity;
@@ -420,14 +434,16 @@
         }
       }
     }
-    return textExtreme ? { percentile: bin / 255, textExtreme } : null;
+    return textExtreme ? { percentile, textExtreme } : null;
   }
 
   function analyzeClearSurface(context, rect, darkInk) {
+    // The badge is sampled at full strength. Only the final alpha scales with the slider.
+    const { r, g, b } = context.protectionColor;
     const key = JSON.stringify([
-      'clear', context.wallpaperId, context.viewport, context.overlayAlpha, context.readabilityScale,
+      'clear', context.wallpaperId, context.viewport, context.overlayAlpha, context.backgroundColor, context.blurRadius,
       context.searchGlassStyle, context.settingsPreviewOpen, rect.left, rect.top, rect.width, rect.height,
-      context.protectionColor, context.inputColor, context.backdropBrightness, darkInk,
+      r, g, b, context.protectionAlpha, context.inputColor, context.backdropBrightness, darkInk,
     ]);
     if (analysisCache.has(key)) return analysisCache.get(key);
     const { pixels } = sampleBackdrop(context.image, rect, { ...context, readabilityScale: 1 });

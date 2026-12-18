@@ -373,6 +373,15 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-time-analysis-min',
       '--wallpaper-time-analysis-target',
     ].forEach((prop) => root.style.removeProperty(prop));
+    resetMenuSampling();
+    engineMenuToken++;
+    [
+      '--wallpaper-menu-rgb',
+      '--wallpaper-menu-bg-alpha',
+      '--wallpaper-menu-backdrop-brightness',
+      '--wallpaper-menu-hover-alpha',
+      '--overlay-brightest',
+    ].forEach((prop) => engineMenu?.style.removeProperty(prop));
   }
 
   function applyWallpaperMottoColor(
@@ -490,7 +499,26 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     };
   }
 
-  async function syncEngineMenuSurface() {
+  let menuScrollFrame = null;
+  let menuBackdropCache = {};
+
+  function resetMenuSampling() {
+    if (menuScrollFrame !== null) cancelAnimationFrame(menuScrollFrame);
+    menuScrollFrame = null;
+    menuBackdropCache = {};
+  }
+
+  function scheduleMenuScroll() {
+    if (menuScrollFrame !== null || !document.body.classList.contains('has-wallpaper')) return;
+    menuScrollFrame = requestAnimationFrame(() => {
+      menuScrollFrame = null;
+      syncEngineMenuSurface(true);
+    });
+  }
+
+  async function syncEngineMenuSurface(scrolling = false) {
+    // Only scrolling within the same open menu can reuse the filtered background.
+    if (!scrolling) resetMenuSampling();
     const token = ++engineMenuToken;
     if (!engineMenu?.classList.contains('visible') || !document.body.classList.contains('has-wallpaper')) return;
     const isDarkMenu = document.body.dataset.wallpaperSearchTone !== 'dark';
@@ -498,7 +526,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     let sample = null;
     try {
       if (activeWallpaperImage) {
-        sample = await window.__willowWallpaperColor.analyzeMenuSurface(searchBackdrop(), engineMenu, isDarkMenu);
+        sample = await window.__willowWallpaperColor.analyzeMenuSurface(searchBackdrop(), engineMenu, isDarkMenu, menuBackdropCache);
       }
     } catch (_) {
       // Decode/readback failures keep a conservative surface until the next update.
@@ -507,7 +535,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     applyMenuSurface(isDarkMenu, sample);
   }
 
-  const menuObserver = new MutationObserver(syncEngineMenuSurface);
+  const menuObserver = new MutationObserver(() => syncEngineMenuSurface());
 
   function sampleSurfaceImage(img, target = document.querySelector('.search-input-wrapper') || document.querySelector('.search-input')) {
     if (!target || !img || !img.naturalWidth || !img.naturalHeight) return null;
@@ -1406,7 +1434,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     glassObserver.observe(document.documentElement, { attributeFilter: ['data-search-glass'] });
     if (engineMenu) {
       menuObserver.observe(engineMenu, { attributeFilter: ['class', 'data-placement'] });
-      engineMenu.addEventListener('scroll', syncEngineMenuSurface, { passive: true });
+      engineMenu.addEventListener('scroll', scheduleMenuScroll, { passive: true });
     }
     if (engineToggle) engineIconObserver.observe(engineToggle, { childList: true, subtree: true });
   }
@@ -1431,7 +1459,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     overlayObserver.disconnect();
     glassObserver.disconnect();
     menuObserver.disconnect();
-    engineMenu?.removeEventListener('scroll', syncEngineMenuSurface);
+    engineMenu?.removeEventListener('scroll', scheduleMenuScroll);
+    resetMenuSampling();
     engineMenuToken++;
     if (!persisted) revokeWallpaperObjectUrl();
   }

@@ -5434,6 +5434,7 @@
 
   body.has-wallpaper .search-input-wrapper.has-suggestions .search-clear-btn:is(:hover, :focus-visible)::before {
     background: var(--wallpaper-suggest-control-hover-bg);
+    box-shadow: none;
   }
 
   body.has-wallpaper .search-input-wrapper.has-suggestions .search-clear-btn svg {
