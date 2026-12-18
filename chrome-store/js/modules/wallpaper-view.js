@@ -129,6 +129,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let activeWallpaperDominantColor = null;
   let activeWallpaperObjectUrl = '';
   let wallpaperSurfaceAnalysisToken = 0;
+  let engineMenuToken = 0;
+  let clearBackdrop = null;
   let resizeSyncTimer = null;
   let finishWallpaperFade = null;
 
@@ -342,6 +344,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-input-bg',
       '--wallpaper-button-bg',
       '--wallpaper-button-hover-bg',
+      '--wallpaper-clear-scrim-alpha',
+      '--wallpaper-clear-scrim-rgb',
       '--wallpaper-menu-selected-bg',
       '--wallpaper-menu-selected-text',
       '--wallpaper-surface-border',
@@ -369,6 +373,15 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-time-analysis-min',
       '--wallpaper-time-analysis-target',
     ].forEach((prop) => root.style.removeProperty(prop));
+    resetMenuSampling();
+    engineMenuToken++;
+    [
+      '--wallpaper-menu-rgb',
+      '--wallpaper-menu-bg-alpha',
+      '--wallpaper-menu-backdrop-brightness',
+      '--wallpaper-menu-hover-alpha',
+      '--overlay-brightest',
+    ].forEach((prop) => engineMenu?.style.removeProperty(prop));
   }
 
   function applyWallpaperMottoColor(
@@ -376,7 +389,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     inputSurfaceColor,
     inputAlpha,
     surfaceBrightness,
-    { readabilityScale = 1, neutralInputAlpha = null } = {},
+    { readabilityScale = 1, neutralInputAlpha = null, boostInput = true } = {},
   ) {
     const colorApi = window.__willowColor;
     const primaryText = colorApi.parseHex(textColor);
@@ -391,7 +404,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     };
     let boostedInputAlpha = inputAlpha;
     const targetPrimaryContrast = 4.5;
-    if (contrastAt(inputAlpha) < targetPrimaryContrast && contrastAt(1) >= targetPrimaryContrast) {
+    if (boostInput && contrastAt(inputAlpha) < targetPrimaryContrast && contrastAt(1) >= targetPrimaryContrast) {
       let low = inputAlpha;
       let high = 1;
       for (let i = 0; i < 20; i += 1) {
@@ -433,45 +446,96 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     return resolvedInputAlpha;
   }
 
-  function applyWallpaperMenuSelectionColors(
-    surfaceBrightness,
-    menuSurfaceColor,
-    menuSurfaceAlpha,
-    selectedSurfaceColor,
-    selectedSurfaceAlpha,
-    selectedTextColor,
-  ) {
-    const colorApi = window.__willowColor;
-    const root = document.documentElement;
-    if (!activeWallpaperDominantColor && activeWallpaperImage) {
-      activeWallpaperDominantColor = computeDominantColor(activeWallpaperImage);
-    }
-    const isDarkSelection = colorApi.relativeLuminance(selectedSurfaceColor) < 0.35;
-    const derived = colorApi?.deriveWallpaperMenuSelectionPalette
-      ? colorApi.deriveWallpaperMenuSelectionPalette(activeWallpaperDominantColor, isDarkSelection)
-      : null;
-    const resolvedBgColor = derived ? derived.surfaceRgb : selectedSurfaceColor;
-    const resolvedBgAlpha = derived ? derived.surfaceAlpha : selectedSurfaceAlpha;
-    const desiredTextHex = derived ? derived.textHex : selectedTextColor;
-    const tone = Math.min(1, Math.max(0, surfaceBrightness)) * 255;
-    const wallpaperSurface = { r: tone, g: tone, b: tone };
-    const menuSurface = colorApi.mix(wallpaperSurface, menuSurfaceColor, menuSurfaceAlpha);
-    const selectedText = colorApi.parseHex(desiredTextHex) || colorApi.parseHex('#f4f8fc');
-    const selectedSurface = colorApi.mix(menuSurface, resolvedBgColor, resolvedBgAlpha);
-    const useDarkText = colorApi.relativeLuminance(selectedText) < colorApi.relativeLuminance(selectedSurface);
-    const resolvedSelectedText = pickReadableColor(
-      [selectedSurface],
-      selectedText,
-      colorApi.parseHex(useDarkText ? '#000000' : '#ffffff'),
-      4.5,
-    );
-
-    root.style.setProperty(
-      '--wallpaper-menu-selected-bg',
-      `rgba(${Math.round(resolvedBgColor.r)},${Math.round(resolvedBgColor.g)},${Math.round(resolvedBgColor.b)},${resolvedBgAlpha.toFixed(3)})`,
-    );
-    root.style.setProperty('--wallpaper-menu-selected-text', resolvedSelectedText);
+  function rgbChannels(color) {
+    return [color.r, color.g, color.b].map(Math.round).join(',');
   }
+
+  function applyWallpaperMenuSelectionColors(isDarkMenu, menuSurfaceWorstRgb) {
+    const api = window.__willowColor;
+    const { surfaceRgb, surfaceAlpha, textHex } = api.deriveWallpaperMenuSelectionPalette(
+      activeWallpaperDominantColor, isDarkMenu,
+    );
+    const surface = api.composite(surfaceRgb, menuSurfaceWorstRgb, surfaceAlpha);
+    const text = pickReadableColor([surface], textHex, isDarkMenu ? '#ffffff' : '#000000');
+    const style = document.documentElement.style;
+    style.setProperty('--wallpaper-menu-selected-bg', 'rgba(' + rgbChannels(surfaceRgb) + ',' + surfaceAlpha + ')');
+    style.setProperty('--wallpaper-menu-selected-text', text);
+  }
+
+  const engineMenu = document.getElementById('engine-dropdown');
+
+  function applyMenuSurface(isDarkMenu, sample) {
+    const result = window.__willowColor.solveWallpaperMenu(activeWallpaperDominantColor, isDarkMenu, sample);
+    const style = engineMenu.style;
+    style.setProperty('--wallpaper-menu-rgb', rgbChannels(result.tint));
+    style.setProperty('--wallpaper-menu-bg-alpha', result.alpha.toFixed(5));
+    style.setProperty('--wallpaper-menu-backdrop-brightness', result.brightness.toFixed(5));
+    style.setProperty('--wallpaper-menu-hover-alpha', result.hoverAlpha.toFixed(5));
+    // Retain the legacy diagnostic for #21. No menu style consumes the panel's grid.
+    if (sample && isDarkMenu) style.setProperty('--overlay-brightest', sample.percentile.toFixed(3));
+    else style.removeProperty('--overlay-brightest');
+    applyWallpaperMenuSelectionColors(isDarkMenu, result.menuSurfaceWorstRgb);
+  }
+
+  function searchBackdrop() {
+    const styles = getComputedStyle(document.documentElement);
+    const protection = window.__willowWallpaperColor.normalizeColor(styles.getPropertyValue('--wallpaper-protection-bg'));
+    const scale = getReadabilityScale();
+    return {
+      image: activeWallpaperImage,
+      wallpaperId: activeWallpaperId,
+      viewport: { ...getStageViewport(), dpr: 1 }, // Sample one pixel per CSS pixel.
+      backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
+      overlayAlpha: settings.overlayStrength / 100,
+      readability: scale > 0,
+      searchLayers: true,
+      readabilityScale: scale,
+      protectionColor: protection,
+      protectionAlpha: protection.a,
+      bottomVignetteAlpha: 0.08 * scale,
+      blurRadius: parseFloat(styles.getPropertyValue('--search-glass-blur')) || 18,
+      searchGlassStyle: document.documentElement.dataset.searchGlass,
+      settingsPreviewOpen: document.body.classList.contains('settings-preview-open'),
+    };
+  }
+
+  let menuScrollFrame = null;
+  let menuBackdropCache = {};
+
+  function resetMenuSampling() {
+    if (menuScrollFrame !== null) cancelAnimationFrame(menuScrollFrame);
+    menuScrollFrame = null;
+    menuBackdropCache = {};
+  }
+
+  function scheduleMenuScroll() {
+    if (menuScrollFrame !== null || !document.body.classList.contains('has-wallpaper')) return;
+    menuScrollFrame = requestAnimationFrame(() => {
+      menuScrollFrame = null;
+      syncEngineMenuSurface(true);
+    });
+  }
+
+  async function syncEngineMenuSurface(scrolling = false) {
+    // Only scrolling within the same open menu can reuse the filtered background.
+    if (!scrolling) resetMenuSampling();
+    const token = ++engineMenuToken;
+    if (!engineMenu?.classList.contains('visible') || !document.body.classList.contains('has-wallpaper')) return;
+    const isDarkMenu = document.body.dataset.wallpaperSearchTone !== 'dark';
+    const applyToken = wallpaperApplyToken;
+    let sample = null;
+    try {
+      if (activeWallpaperImage) {
+        sample = await window.__willowWallpaperColor.analyzeMenuSurface(searchBackdrop(), engineMenu, isDarkMenu, menuBackdropCache);
+      }
+    } catch (_) {
+      // Decode/readback failures keep a conservative surface until the next update.
+    }
+    if (token !== engineMenuToken || applyToken !== wallpaperApplyToken) return;
+    applyMenuSurface(isDarkMenu, sample);
+  }
+
+  const menuObserver = new MutationObserver(() => syncEngineMenuSurface());
 
   function sampleSurfaceImage(img, target = document.querySelector('.search-input-wrapper') || document.querySelector('.search-input')) {
     if (!target || !img || !img.naturalWidth || !img.naturalHeight) return null;
@@ -512,16 +576,13 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }
   }
 
-  // Menus and drawers can cover very different pixels from the search bar.
-  const overlays = [document.getElementById('engine-dropdown'), document.getElementById('settings-panel')].filter(Boolean);
+  const panel = document.getElementById('settings-panel');
   function syncOverlayContrast() {
     if (!document.body.classList.contains('has-wallpaper')) return;
-    for (const element of overlays) {
-      if (!element.matches('.visible, .is-open')) continue;
-      const region = sampleSurfaceImage(activeWallpaperImage, element);
-      element.style.setProperty('--overlay-brightest', (region?.highBrightness ?? 1).toFixed(3));
-      element.style.setProperty('--overlay-darkest', (region?.lowBrightness ?? 0).toFixed(3));
-    }
+    if (!panel?.matches('.visible, .is-open')) return;
+    const region = sampleSurfaceImage(activeWallpaperImage, panel);
+    panel.style.setProperty('--overlay-brightest', (region?.highBrightness ?? 1).toFixed(3));
+    panel.style.setProperty('--overlay-darkest', (region?.lowBrightness ?? 0).toFixed(3));
   }
   const overlayObserver = new MutationObserver(syncOverlayContrast);
 
@@ -703,6 +764,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     root.style.setProperty('--wallpaper-readability-scale', readabilityScale.toFixed(2));
     root.style.setProperty('--wallpaper-vignette-alpha', (0.08 * readabilityScale).toFixed(3));
 
+    let fullProtection;
     const protectionBoost = Math.min(0.18, Math.max(0, complexity) * 0.18);
     const surfaceComplexity = Math.max(0, surfaceAnalysis ? surfaceAnalysis.complexity : complexity);
     const surfaceBoost = Math.min(0.18, surfaceComplexity * 0.18);
@@ -710,6 +772,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     if (unifiedLightSurface) {
       const brightnessReference = Math.max(effective, brightness * 0.82);
       const baseProtection = Math.min(0.46, Math.max(0.16, 0.1 + (brightnessReference - 0.58) * 0.65 + protectionBoost));
+      fullProtection = baseProtection;
       const protection = baseProtection * readabilityScale;
       root.style.setProperty('--wallpaper-protection-bg', `rgba(255,255,255,${protection.toFixed(3)})`);
     } else {
@@ -717,44 +780,42 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         0.52,
         (effective < 0.34 ? 0.14 : (0.24 + Math.max(0, effective - 0.34) * 0.58)) + protectionBoost,
       );
+      fullProtection = baseProtection;
       const protection = baseProtection * readabilityScale;
       root.style.setProperty('--wallpaper-protection-bg', `rgba(10,20,34,${protection.toFixed(3)})`);
     }
 
-    const baseBackdropBrightness = unifiedLightSurface
-      ? 1.04
-      : (surfaceEffective <= 0.34 && surfaceComplexity < 0.25)
-        ? 1
-        : Math.max(0.56, 1 - Math.max(0, surfaceEffective - 0.32) * 0.96 - Math.max(0, surfaceComplexity - 0.18) * 0.32);
-    const backdropBrightness = 1 + (baseBackdropBrightness - 1) * readabilityScale;
+    const api = window.__willowColor;
+    const glass = unifiedLightSurface ? {
+      tint: api.parseHex('#f8fcff'),
+      alpha: Math.min(0.68, Math.max(0.48, 0.46 + surfaceBoost * 0.6)),
+      brightness: 1.04,
+    } : api.wallpaperBarGlass(activeWallpaperDominantColor, surfaceEffective, surfaceComplexity);
+    const backdropBrightness = 1 + (glass.brightness - 1) * readabilityScale;
     const scaledSurfaceBoost = surfaceBoost * readabilityScale;
-    const inputAlpha = unifiedLightSurface
-      ? Math.min(0.68, Math.max(0.48, 0.46 + surfaceBoost * 0.6))
-      : baseBackdropBrightness < 0.99
-        ? Math.min(0.24, 0.14 + scaledSurfaceBoost * 0.3)
-        : Math.min(0.32, 0.18 + scaledSurfaceBoost * 0.52);
     const buttonAlpha = Math.min(0.24, 0.14 + scaledSurfaceBoost * 0.32);
     const buttonHoverAlpha = Math.min(0.28, 0.18 + scaledSurfaceBoost * 0.32);
     root.style.setProperty('--wallpaper-search-backdrop-brightness', backdropBrightness.toFixed(3));
     const resolvedInputAlpha = applyWallpaperMottoColor(
       textColor,
-      { r: 248, g: 252, b: 255 },
-      inputAlpha,
+      glass.tint,
+      glass.alpha,
       Math.min(1, surfaceEffective * backdropBrightness),
-      { readabilityScale, neutralInputAlpha: unifiedLightSurface ? 0.22 : null },
+      { readabilityScale, neutralInputAlpha: unifiedLightSurface ? 0.22 : 0.14, boostInput: unifiedLightSurface },
     );
     root.style.setProperty('--wallpaper-text-color', textColor);
-    root.style.setProperty('--wallpaper-input-bg', `rgba(248,252,255,${resolvedInputAlpha.toFixed(3)})`);
+    root.style.setProperty('--wallpaper-input-bg', `rgba(${rgbChannels(glass.tint)},${resolvedInputAlpha.toFixed(3)})`);
     root.style.setProperty('--wallpaper-button-bg', `rgba(248,252,255,${buttonAlpha.toFixed(3)})`);
     root.style.setProperty('--wallpaper-button-hover-bg', `rgba(248,252,255,${buttonHoverAlpha.toFixed(3)})`);
-    applyWallpaperMenuSelectionColors(
-      surfaceEffective,
-      { r: 244, g: 249, b: 255 },
-      resolvedInputAlpha,
-      { r: 203, g: 230, b: 252 },
-      0.78,
-      '#0b467a',
-    );
+    // Solve once against the 100% layers, then scale the badge linearly with the slider.
+    clearBackdrop = {
+      inputColor: { ...glass.tint, a: glass.alpha },
+      backdropBrightness: glass.brightness,
+      protectionAlpha: fullProtection,
+      bottomVignetteAlpha: 0.08,
+      readability: true,
+    };
+    applyMenuSurface(!unifiedLightSurface, null);
     root.style.setProperty('--wallpaper-surface-border', 'rgba(255,255,255,0.48)');
     applyWallpaperSuggestionsTheme();
     applyShadowStrength();
@@ -841,6 +902,42 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }
   }
 
+  function getClearButtonSlotRect(analyzer, submit) {
+    const clear = document.getElementById('search-clear-btn');
+    if (!clear.hidden) {
+      const rect = analyzer.getStageRect(clear);
+      if (rect.width > 0) return rect;
+    }
+    const rect = analyzer.getStageRect(submit);
+    const size = parseFloat(getComputedStyle(clear).width) || (getStageViewport().width >= 1920 ? 32 : 30);
+    return {
+      left: rect.left - 2 - size,
+      top: rect.top + (rect.height - size) / 2,
+      width: size,
+      height: size,
+    };
+  }
+
+  function syncClearScrim(analyzer, submit, darkInk) {
+    const api = window.__willowColor;
+    const tint = darkInk ? api.parseHex('#f8fcff') : api.wallpaperTint(activeWallpaperDominantColor, 0.14, 0.24, 0.022);
+    let alpha = 0;
+    const scale = getReadabilityScale();
+    if (activeWallpaperImage && scale && clearBackdrop) {
+      try {
+        const slot = getClearButtonSlotRect(analyzer, submit);
+        const surface = analyzer.analyzeClearSurface({ ...searchBackdrop(), ...clearBackdrop }, slot, darkInk);
+        const ink = api.parseHex(darkInk ? '#132336' : '#f4f8fc');
+        alpha = api.solveClearScrim(surface, ink, tint, darkInk ? 0.65 : 0.60);
+      } catch (_) {
+        // A missing sample must never leave the previous wallpaper's badge behind.
+      }
+    }
+    const style = document.documentElement.style;
+    style.setProperty('--wallpaper-clear-scrim-rgb', rgbChannels(tint));
+    style.setProperty('--wallpaper-clear-scrim-alpha', (alpha * scale).toFixed(5));
+  }
+
   async function syncWallpaperControlStyles(token, applyToken, lockedPolarity = 'light') {
     const analyzer = window.__willowWallpaperColor;
     const engine = document.getElementById('engine-toggle');
@@ -849,6 +946,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const submitVisual = submit?.querySelector('.search-control-visual');
     const engineSvg = engineVisual?.querySelector('svg');
     const submitSvg = submitVisual?.querySelector('svg');
+    if (token !== wallpaperSurfaceAnalysisToken || applyToken !== wallpaperApplyToken) return;
+    if (analyzer && submit) syncClearScrim(analyzer, submit, lockedPolarity === 'dark');
     if (!analyzer || !engineVisual || !submitVisual || !engineSvg || !submitSvg) return;
 
     const root = document.documentElement;
@@ -869,7 +968,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         bottomVignetteAlpha: 0.08 * readabilityScale,
         inputColor: styles.getPropertyValue('--wallpaper-input-bg'),
         hoverColor: styles.getPropertyValue('--wallpaper-button-hover-bg') || styles.getPropertyValue('--wallpaper-button-bg'),
-        blurRadius: parseFloat(styles.getPropertyValue('--wallpaper-surface-blur')) || 18,
+        blurRadius: parseFloat(styles.getPropertyValue('--search-glass-blur')) || 18,
         backdropBrightness: parseFloat(styles.getPropertyValue('--wallpaper-search-backdrop-brightness')) || 1,
         targetContrast: WALLPAPER_CONTROL_TARGET,
         solverVersion: analyzer.solverVersion,
@@ -925,6 +1024,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-input-bg',
     '--wallpaper-button-bg',
     '--wallpaper-button-hover-bg',
+    '--wallpaper-clear-scrim-alpha',
+    '--wallpaper-clear-scrim-rgb',
     '--wallpaper-menu-selected-bg',
     '--wallpaper-menu-selected-text',
     '--wallpaper-surface-border',
@@ -1000,7 +1101,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   }
 
   function persistStartupAppearance(active) {
-    if (!active?.id || settings.bgMode !== 'wallpaper' || !wallpaperAssets?.saveStartupAppearance) return;
+    if (!active?.id || active.id !== activeWallpaperId || settings.bgMode !== 'wallpaper' || !wallpaperAssets?.saveStartupAppearance) return;
     const readabilityStrength = getReadabilityStrength();
     const readabilityActive = readabilityStrength > 0;
     const key = wallpaperAssets.getStartupAppearanceKey?.({
@@ -1032,26 +1133,25 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     if (!activeWallpaperData) return;
     const token = ++wallpaperSurfaceAnalysisToken;
     syncOverlayContrast();
-    requestAnimationFrame(() => {
-      const surfacePromise = precomputedSurface !== undefined
-        ? Promise.resolve(precomputedSurface)
-        : analyzeWallpaperSurfaceRegion(activeWallpaperImage || activeWallpaperData);
-      surfacePromise.then((surfaceAnalysis) => {
+    const sync = (surfaceAnalysis) => {
+      if (token !== wallpaperSurfaceAnalysisToken || applyToken !== wallpaperApplyToken) return;
+      if (precomputedSurface === undefined && surfaceAnalysis && surfaceAnalysis.brightness >= 0) {
+        applyWallpaperTextColor(brightness, complexity, surfaceAnalysis);
+      }
+      const lockedPolarity = document.body.dataset.wallpaperTimeTone === 'dark' ? 'dark' : 'light';
+      return Promise.all([
+        syncEngineMenuSurface(),
+        syncWallpaperControlStyles(token, applyToken, lockedPolarity),
+        syncWallpaperTimeStyle(token, applyToken, lockedPolarity),
+      ]).then(() => {
         if (token !== wallpaperSurfaceAnalysisToken || applyToken !== wallpaperApplyToken) return;
-        if (precomputedSurface === undefined && surfaceAnalysis && surfaceAnalysis.brightness >= 0) {
-          applyWallpaperTextColor(brightness, complexity, surfaceAnalysis);
-        }
-        const lockedPolarity = document.body.dataset.wallpaperTimeTone === 'dark' ? 'dark' : 'light';
-        return Promise.all([
-          syncWallpaperControlStyles(token, applyToken, lockedPolarity),
-          syncWallpaperTimeStyle(token, applyToken, lockedPolarity),
-        ]).then(() => {
-          if (token !== wallpaperSurfaceAnalysisToken || applyToken !== wallpaperApplyToken) return;
-          applyShadowStrength();
-          persistStartupAppearance(getActiveWallpaper());
-        });
+        applyShadowStrength();
+        persistStartupAppearance(getActiveWallpaper());
       });
-    });
+    };
+    // With a decoded image, finish the clear slot before the very first paint.
+    if (precomputedSurface !== undefined) sync(precomputedSurface);
+    else requestAnimationFrame(() => analyzeWallpaperSurfaceRegion(activeWallpaperImage || activeWallpaperData).then(sync));
   }
 
   function applyShadowStrength() {
@@ -1302,7 +1402,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
     body.classList.toggle('wallpaper-readable', getReadabilityScale() > 0);
     root.style.setProperty('--overlay-strength', settings.overlayStrength / 100);
-    if (active.brightness == null || active.complexity == null) {
+    if (active.id !== activeWallpaperId || active.brightness == null || active.complexity == null) {
       applyBackground();
       return;
     }
@@ -1325,10 +1425,16 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       syncWallpaperSurfaceAnalysis(active.brightness ?? -1, active.complexity ?? 0);
     }
   });
+  const glassObserver = new MutationObserver(() => {
+    if (activeWallpaperImage && settings.bgMode === 'wallpaper') updateWallpaperPresentation();
+  });
   const engineToggle = document.getElementById('engine-toggle');
   function observeEngineIcon() {
-    for (const element of overlays) {
-      overlayObserver.observe(element, { attributeFilter: ['class', 'data-placement'] });
+    if (panel) overlayObserver.observe(panel, { attributeFilter: ['class', 'data-placement'] });
+    glassObserver.observe(document.documentElement, { attributeFilter: ['data-search-glass'] });
+    if (engineMenu) {
+      menuObserver.observe(engineMenu, { attributeFilter: ['class', 'data-placement'] });
+      engineMenu.addEventListener('scroll', scheduleMenuScroll, { passive: true });
     }
     if (engineToggle) engineIconObserver.observe(engineToggle, { childList: true, subtree: true });
   }
@@ -1351,6 +1457,11 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     finishWallpaperFade?.();
     engineIconObserver.disconnect();
     overlayObserver.disconnect();
+    glassObserver.disconnect();
+    menuObserver.disconnect();
+    engineMenu?.removeEventListener('scroll', scheduleMenuScroll);
+    resetMenuSampling();
+    engineMenuToken++;
     if (!persisted) revokeWallpaperObjectUrl();
   }
 

@@ -514,6 +514,42 @@ assert(coolLightMenu.surfaceRgb.b > coolLightMenu.surfaceRgb.r + 6, `Cool light 
 assert(warmDarkMenu.surfaceRgb.r > warmDarkMenu.surfaceRgb.b + 6, `Warm dark menu selection must lean warm: ${JSON.stringify(warmDarkMenu.surfaceRgb)}`);
 assert(coolDarkMenu.surfaceRgb.b > coolDarkMenu.surfaceRgb.r + 6, `Cool dark menu selection must lean cool: ${JSON.stringify(coolDarkMenu.surfaceRgb)}`);
 
+// #24: distinguish robust whole-menu statistics from extrema behind the glyphs.
+for (const [name, dark, percentile, extreme] of [
+  ['white', true, 1, '#ffffff'],
+  ['white behind text', true, 0, '#ffffff'],
+  ['white outside text', true, 0.1, '#141414'],
+  ['black behind dark ink', false, 1, '#000000'],
+  ['dark fallback', true, null, '#ffffff'],
+  ['light fallback', false, null, '#000000'],
+]) {
+  const sample = percentile == null ? null : { percentile, textExtreme: color.parseHex(extreme) };
+  const menu = color.solveWallpaperMenu(null, dark, sample);
+  const ink = color.parseHex(dark ? '#f4f8fc' : '#132336');
+  const hover = color.composite(color.parseHex(dark ? '#ffffff' : '#132336'), menu.menuSurfaceWorstRgb, menu.hoverAlpha);
+  assert(color.minimumContrast(ink, [menu.menuSurfaceWorstRgb, hover]) >= (sample ? 5.05 : 4.5), name);
+  if (!sample) {
+    assert.deepStrictEqual([menu.alpha, menu.brightness, menu.hoverAlpha], dark ? [0.56, 0.74, 0.06] : [0.74, 1.06, 0.06]);
+  }
+  if (name === 'white outside text') assert(menu.alpha <= 0.4, name);
+  if (name === 'white behind text') assert(menu.alpha > 0.46, name);
+}
+for (const hue of ['#a86c2c', '#1f6fb8', '#d95b7a', '#ffffff']) {
+  const selected = color.deriveWallpaperMenuSelectionPalette(hue, true);
+  assert(color.rgbToOklch(selected.surfaceRgb).l <= 0.65 && selected.surfaceAlpha <= 0.50, hue);
+  for (const darkInk of [true, false]) {
+    const ink = color.parseHex(darkInk ? '#132336' : '#f4f8fc');
+    const tint = darkInk ? color.parseHex('#f8fcff') : color.wallpaperTint(hue, 0.14, 0.24, 0.022);
+    for (const hex of ['#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff', '#d95b7a']) {
+      const bg = color.parseHex(hex);
+      const alpha = color.solveClearScrim(bg, ink, tint, darkInk ? 0.65 : 0.60);
+      const idle = color.contrast(ink, color.composite(tint, bg, alpha));
+      const hover = color.composite(color.parseHex(darkInk ? '#ffffff' : '#000000'), bg, Math.max(alpha, darkInk ? 0.24 : 0.18));
+      assert(idle >= 3.25 && color.contrast(ink, hover) >= idle, `clear contrast on ${hex} with darkInk=${darkInk}`);
+    }
+  }
+}
+
 assert(
   /@media\s*\(prefers-reduced-transparency:\s*reduce\)/.test(styleSource),
   'css/style.css must include @media (prefers-reduced-transparency: reduce) fallback',

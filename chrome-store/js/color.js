@@ -329,32 +329,88 @@
     };
   }
 
-  function deriveWallpaperMenuSelectionPalette(dominantColor, isDarkSurface = false) {
-    const parsed = typeof dominantColor === 'string'
-      ? parseHex(dominantColor)
-      : (dominantColor && typeof dominantColor === 'object' ? dominantColor : null);
-    const sourceOklch = parsed ? rgbToOklch(parsed) : null;
-    const hasChroma = Boolean(sourceOklch && sourceOklch.c >= 0.015);
-    const hue = hasChroma ? sourceOklch.h : 225;
-    const baseChroma = hasChroma ? sourceOklch.c : 0.04;
+  function wallpaperTint(dominantColor, l, chromaScale, maxChroma) {
+    const rgb = typeof dominantColor === 'string' ? parseHex(dominantColor) : dominantColor;
+    const source = rgb && rgbToOklch(rgb);
+    const { c, h } = source?.c >= 0.015 ? source : { c: 0.025, h: 220 };
+    return gamutMappedOklch({ l, c: Math.min(c * chromaScale, maxChroma), h });
+  }
 
-    if (isDarkSurface) {
-      const surfaceRgb = gamutMappedOklch({ l: 0.34, c: Math.min(baseChroma * 0.52, 0.056), h: hue });
-      const textRgb = gamutMappedOklch({ l: 0.965, c: Math.min(baseChroma * 0.16, 0.012), h: hue });
-      return {
-        surfaceRgb,
-        surfaceAlpha: 0.78,
-        textHex: toHex(textRgb),
-      };
-    }
-
-    const surfaceRgb = gamutMappedOklch({ l: 0.925, c: Math.min(baseChroma * 0.48, 0.042), h: hue });
-    const textRgb = gamutMappedOklch({ l: 0.30, c: Math.min(baseChroma * 0.55, 0.065), h: hue });
+  function wallpaperBarGlass(dominantColor, effective, complexity) {
+    const light = wallpaperTint(dominantColor, 0.96, 0.15, 0.014);
+    const dark = wallpaperTint(dominantColor, 0.20, 0.30, 0.028);
     return {
-      surfaceRgb,
-      surfaceAlpha: 0.84,
-      textHex: toHex(textRgb),
+      tint: mix(light, dark, clamp((effective - 0.26) / 0.18)),
+      alpha: Math.min(0.26, 0.12 + 0.12 * clamp((effective - 0.26) / 0.44) + Math.min(0.04, complexity * 0.10)),
+      brightness: effective <= 0.34 && complexity < 0.25 ? 1
+        : Math.max(0.76, 1 - Math.max(0, effective - 0.30) * 0.42 - Math.max(0, complexity - 0.18) * 0.22),
     };
+  }
+
+  function deriveWallpaperMenuSelectionPalette(dominantColor, isDarkMenu = false) {
+    return isDarkMenu ? {
+      surfaceRgb: wallpaperTint(dominantColor, 0.40, 0.56, 0.064),
+      surfaceAlpha: 0.47,
+      textHex: toHex(wallpaperTint(dominantColor, 0.965, 0.16, 0.012)),
+    } : {
+      surfaceRgb: wallpaperTint(dominantColor, 0.91, 0.48, 0.042),
+      surfaceAlpha: 0.65,
+      textHex: toHex(wallpaperTint(dominantColor, 0.30, 0.55, 0.065)),
+    };
+  }
+
+  // CSS saturate(168%) followed by brightness(), in sRGB.
+  function filterWallpaperGlass(rgb, brightness) {
+    const gray = 0.213 * rgb.r + 0.715 * rgb.g + 0.072 * rgb.b;
+    const channel = (value) => clamp((gray + 1.68 * (value - gray)) * brightness, 0, 255);
+    return { r: channel(rgb.r), g: channel(rgb.g), b: channel(rgb.b) };
+  }
+
+  function solveWallpaperMenu(dominantColor, isDarkMenu, sample = null) {
+    const white = parseHex('#ffffff');
+    const ink = parseHex(isDarkMenu ? '#f4f8fc' : '#132336');
+    const tint = isDarkMenu ? wallpaperTint(dominantColor, 0.17, 0.30, 0.028)
+      : wallpaperTint(dominantColor, 0.975, 0.22, 0.018);
+    const peak = sample?.textExtreme || (isDarkMenu ? white : parseHex('#000000'));
+    function evaluate(alpha, brightness, hoverAlpha) {
+      const surface = composite(tint, filterWallpaperGlass(peak, brightness), alpha);
+      // White sheen is strongest at the top. Dark ink is worst at the transparent end.
+      const menuSurfaceWorstRgb = isDarkMenu ? composite(white, surface, 0.055) : surface;
+      const hover = composite(isDarkMenu ? white : ink, menuSurfaceWorstRgb, hoverAlpha);
+      return { tint, alpha, brightness, hoverAlpha, menuSurfaceWorstRgb, hoverContrast: contrast(ink, hover) };
+    }
+    if (!sample) return isDarkMenu ? evaluate(0.56, 0.74, 0.06) : evaluate(0.74, 1.06, 0.06);
+
+    const p = clamp(sample.percentile);
+    const a0 = isDarkMenu ? 0.28 + 0.18 * p : 0.64 - 0.18 * p;
+    const b0 = isDarkMenu ? 0.92 - 0.14 * p : 1.04;
+    const at = (t) => evaluate(
+      a0 + ((isDarkMenu ? 0.62 : 0.76) - a0) * t,
+      b0 + ((isDarkMenu ? 0.72 : 1.08) - b0) * t,
+      isDarkMenu ? 0.09 - 0.03 * t : 0.08 - 0.02 * t,
+    );
+    const initial = at(0);
+    if (initial.hoverContrast >= 5.05) return initial;
+    let low = 0;
+    let high = 1;
+    for (let i = 0; i < 12; i++) {
+      const mid = (low + high) / 2;
+      if (at(mid).hoverContrast >= 5.05) high = mid;
+      else low = mid;
+    }
+    return at(high);
+  }
+
+  function solveClearScrim(surface, ink, tint, maxAlpha) {
+    if (contrast(ink, surface) >= 3.25) return 0;
+    let low = 0;
+    let high = maxAlpha;
+    for (let i = 0; i < 10; i++) {
+      const mid = (low + high) / 2;
+      if (contrast(ink, composite(tint, surface, mid)) >= 3.25) high = mid;
+      else low = mid;
+    }
+    return high;
   }
 
   const api = {
@@ -376,6 +432,11 @@
     colorDistance,
     findNearestLightPalette,
     deriveWallpaperSuggestionsPalette,
+    wallpaperTint,
+    wallpaperBarGlass,
+    filterWallpaperGlass,
+    solveWallpaperMenu,
+    solveClearScrim,
     deriveWallpaperMenuSelectionPalette,
   };
 
