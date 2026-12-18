@@ -869,7 +869,7 @@ async function assertPanelTheme(page, scheme) {
   if (state.desktop) {
     assert(state.split.includes(light ? 'brightness(0.9)' : 'brightness(0.66)'), state.split);
     assert(!state.split.includes('saturate'), 'split background must not double saturation');
-    if (!light) assert(bg.a <= 0.55, 'smoked split panel too opaque: ' + state.bg);
+    if (!light) assert(bg.a >= 0.48 && bg.a <= 0.70, 'smoked split panel opacity out of range: ' + state.bg);
   }
 }
 
@@ -902,8 +902,22 @@ async function checkWallpaperPanels(page) {
     window.__theme.set('auto');
     window.__willowPreferences.write('overlayStrength', 0);
   });
-  await searchScene(page, 'dark');
   await openSettings(page);
+  // Empty wallpaper library must not leak data-wallpaper-panel-tone when theme changes.
+  await page.click('#mode-toggle [data-mode="wallpaper"]');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForSelector('html[data-color-scheme="dark"]');
+  assert.deepStrictEqual(
+    await page.evaluate(() => ({
+      hasWallpaper: document.body.classList.contains('has-wallpaper'),
+      panelTone: document.body.dataset.wallpaperPanelTone ?? null,
+    })),
+    { hasWallpaper: false, panelTone: null },
+    'empty wallpaper library must not set data-wallpaper-panel-tone',
+  );
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForSelector('html[data-color-scheme="light"]');
+  await searchScene(page, 'dark');
   for (const [width, height] of [[1280, 800], [390, 844]]) {
     await page.setViewportSize({ width, height });
     const ratios = [], knobRatios = [], cardRatios = [];
@@ -925,6 +939,43 @@ async function checkWallpaperPanels(page) {
           const { ratio } = await controlContrast(page, selector);
           assert(ratio >= 4.5, [width, scene, scheme, selector, ratio].join(' '));
           ratios.push(ratio);
+        }
+        const inactiveFont = page.locator('#font-options .font-option:not(.active)').first();
+        await inactiveFont.scrollIntoViewIfNeeded();
+        await inactiveFont.hover();
+        const fontHover = await controlContrast(page, '#font-options .font-option:not(.active):hover .font-name');
+        assert(fontHover.ratio >= 4.5, [width, scene, scheme, 'font-option:hover', fontHover.ratio].join(' '));
+        ratios.push(fontHover.ratio);
+        await page.mouse.move(0, 0);
+
+        if (scheme === 'dark' && (scene === 'orange' || scene === 'bright-edge' || scene === 'fresh-snow')) {
+          await page.click('#settings-tab-general');
+          const replayBtn = page.locator('#onboarding-replay-btn');
+          await replayBtn.scrollIntoViewIfNeeded();
+          await replayBtn.hover();
+          const replayHover = await controlContrast(page, '#onboarding-replay-btn:hover');
+          assert(replayHover.ratio >= 4.5, [width, scene, scheme, 'replay:hover', replayHover.ratio].join(' '));
+          ratios.push(replayHover.ratio);
+          await page.mouse.move(0, 0);
+
+          await page.click('#settings-tab-wallpaper');
+          await page.click('#wallpaper-library-tab');
+          await page.click('#wallpaper-select-mode-btn');
+          await page.locator('.wallpaper-thumb-main').first().click();
+          const deleteBtn = await controlContrast(page, '#wallpaper-delete-selected-btn');
+          assert(deleteBtn.ratio >= 4.5, [width, scene, scheme, 'delete-selected', deleteBtn.ratio].join(' '));
+          ratios.push(deleteBtn.ratio);
+          if (scene === 'fresh-snow') {
+            await page.click('#wallpaper-delete-selected-btn');
+            await page.locator('#wallpaper-confirm-dialog.is-open').evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+            const confirmSubmit = await controlContrast(page, '#wallpaper-confirm-submit');
+            assert(confirmSubmit.ratio >= 4.5, [width, scene, scheme, 'confirm-submit', confirmSubmit.ratio].join(' '));
+            ratios.push(confirmSubmit.ratio);
+            await page.click('#wallpaper-confirm-cancel');
+            await page.waitForSelector('#wallpaper-confirm-dialog', { state: 'hidden' });
+          }
+          await page.click('#wallpaper-manage-done-btn');
+          await page.click('#settings-tab-appearance');
         }
       }
       await page.click('#settings-tab-clock');

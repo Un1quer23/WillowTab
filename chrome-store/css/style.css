@@ -5907,19 +5907,19 @@
     --panel-accent: #ffffff;
     --panel-accent-subtle: rgba(255, 255, 255, 0.14);
     --panel-text-primary: #f4f7fc;
-    --panel-text-secondary: #edf2fa;
+    --panel-text-secondary: #cfd9e7;
     --panel-control-text: #ecf1f8;
-    --panel-control-secondary: #edf2fa;
+    --panel-control-secondary: #c8d3e2;
     --panel-control-hover-text: #ffffff;
     --panel-heading-text: #ffffff;
-    --panel-section-heading-text: #e2ecf8;
+    --panel-section-heading-text: #d7e2f0;
     --panel-accent-text: #ffffff;
     --panel-card-surface: rgba(255, 255, 255, 0.055);
     --panel-nav-surface: transparent;
     --panel-active-sheen: none;
     --danger-text: #ff948c;
     --danger-border: rgba(224, 108, 100, 0.65);
-    --danger-bg-hover: rgba(59, 28, 32, 0.65);
+    --danger-bg-hover: rgba(59, 24, 29, 0.84);
     --segment-border: rgba(255, 255, 255, 0.16);
     --segment-hover-bg: rgba(255, 255, 255, 0.12);
     --segment-selected-bg: rgba(255, 255, 255, 0.18);
@@ -5948,7 +5948,7 @@
 
   @media (min-width: 760px) {
     html[data-color-scheme="dark"] body.has-wallpaper .settings-panel {
-      background: rgb(34 40 49 / calc(0.5 + 0.05 * var(--overlay-brightest, 1)));
+      background: rgb(34 40 49 / calc(0.5 + 0.18 * var(--overlay-brightest, 1)));
     }
   }
 
@@ -6018,6 +6018,14 @@
     color: #ffffff;
   }
 
+  html[data-color-scheme="dark"] body.has-wallpaper :is(.settings-panel, .wallpaper-confirm-dialog) .action-btn.danger {
+    background: rgba(42, 18, 22, 0.72);
+  }
+
+  html[data-color-scheme="dark"] body.has-wallpaper :is(.settings-panel, .wallpaper-confirm-dialog) .action-btn.danger:not(:disabled):hover {
+    background: var(--danger-bg-hover);
+  }
+
   html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.font-option, .clock-style-card):not(.active) {
     background: rgba(255, 255, 255, 0.055);
     border-color: rgba(255, 255, 255, 0.14);
@@ -6027,6 +6035,7 @@
   html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.font-option, .clock-style-card):not(.active):hover {
     background: rgba(255, 255, 255, 0.11);
     border-color: rgba(255, 255, 255, 0.24);
+    color: #ffffff;
   }
 
   html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .font-preview {

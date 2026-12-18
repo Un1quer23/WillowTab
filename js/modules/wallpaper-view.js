@@ -1430,7 +1430,11 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     window.__theme?.syncPalette(settings);
     if (settings.bgMode !== 'wallpaper') applyBackground();
     else {
-      document.body.dataset.wallpaperPanelTone = document.documentElement.dataset.colorScheme;
+      if (document.body.classList.contains('has-wallpaper')) {
+        document.body.dataset.wallpaperPanelTone = document.documentElement.dataset.colorScheme;
+      } else {
+        delete document.body.dataset.wallpaperPanelTone;
+      }
       if (activeWallpaperImage) updateWallpaperPresentation();
     }
     if (isPanelVisible()) onLibraryApplied(null, true);
