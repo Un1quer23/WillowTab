@@ -111,13 +111,27 @@
     return `${id}|${Number(overlayStrength) || 0}|${readabilityToken}|${surfaceMode || 'unified-v1'}`;
   }
 
-  function getStartupAppearance(key) {
+  function getStartupAppearance(key, colorScheme) {
     if (!key) return null;
     const saved = readCache(STARTUP_APPEARANCE_KEY);
     if (!saved || saved.key !== key || saved.v !== STARTUP_PREVIEW_VERSION || !saved.vars || typeof saved.vars !== 'object') {
       return null;
     }
-    return saved;
+    if (!colorScheme || saved.colorScheme === colorScheme) return saved;
+    // Old snapshots predate theme-dependent glass. Never paint their search colors.
+    if (!['light', 'dark'].includes(saved.colorScheme) || !saved.alternateGlass) return null;
+    // Only the wallpaper, clock and foreground tone are shared. The controls
+    // need fresh pixel samples with the new saturation after the image decodes.
+    const vars = {};
+    for (const prop of [
+      '--wallpaper-text-color', '--wallpaper-time-color', '--wallpaper-time-scrim',
+      '--wallpaper-protection-bg', '--wallpaper-search-backdrop-brightness',
+      '--wallpaper-surface-border', '--wallpaper-button-bg', '--wallpaper-button-hover-bg',
+    ]) vars[prop] = saved.vars[prop];
+    for (const prop of ['--wallpaper-input-bg', '--wallpaper-motto-text']) {
+      vars[prop] = saved.alternateGlass[prop];
+    }
+    return { ...saved, colorScheme, vars };
   }
 
   function saveStartupAppearance(key, snapshot) {
@@ -126,6 +140,8 @@
       localStorage.setItem(STARTUP_APPEARANCE_KEY, JSON.stringify({
         key,
         v: STARTUP_PREVIEW_VERSION,
+        colorScheme: snapshot.colorScheme,
+        alternateGlass: snapshot.alternateGlass,
         surface: snapshot.surface === 'dark' ? 'dark' : 'light',
         readable: snapshot.readable !== false,
         timeTone: snapshot.timeTone === 'dark' ? 'dark' : 'light',

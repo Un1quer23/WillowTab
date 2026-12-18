@@ -131,6 +131,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let wallpaperSurfaceAnalysisToken = 0;
   let engineMenuToken = 0;
   let clearBackdrop = null;
+  let alternateGlass = null;
   let resizeSyncTimer = null;
   let finishWallpaperFade = null;
 
@@ -384,7 +385,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     ].forEach((prop) => engineMenu?.style.removeProperty(prop));
   }
 
-  function applyWallpaperMottoColor(
+  function resolveWallpaperGlassColors(
     textColor,
     inputSurfaceColor,
     inputAlpha,
@@ -393,7 +394,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   ) {
     const colorApi = window.__willowColor;
     const primaryText = colorApi.parseHex(textColor);
-    if (!primaryText) return inputAlpha;
     const scale = Math.min(1, Math.max(0, Number(readabilityScale) || 0));
     const tone = Math.min(1, Math.max(0, surfaceBrightness)) * 255;
     const wallpaperSurface = { r: tone, g: tone, b: tone };
@@ -438,12 +438,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }
     const mottoAlpha = minAlpha + (boostedMottoAlpha - minAlpha) * scale;
     const motto = `rgba(${primaryText.r}, ${primaryText.g}, ${primaryText.b}, ${mottoAlpha.toFixed(2)})`;
-    const root = document.documentElement;
-    root.style.setProperty('--wallpaper-motto-text', motto);
-    root.style.setProperty('--wallpaper-search-control-color', textColor);
-    root.style.setProperty('--wallpaper-search-focus-stroke', textColor);
-    root.style.setProperty('--wallpaper-action-border', textColor);
-    return resolvedInputAlpha;
+    return {
+      '--wallpaper-input-bg': `rgba(${rgbChannels(inputSurfaceColor)},${resolvedInputAlpha.toFixed(3)})`,
+      '--wallpaper-motto-text': motto,
+    };
   }
 
   function rgbChannels(color) {
@@ -480,6 +478,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
   function searchSaturation() {
     const wrapper = document.querySelector('.search-input-wrapper');
+    if (!wrapper) return undefined;
     return parseFloat(getComputedStyle(wrapper).getPropertyValue('--wallpaper-search-saturation')) || undefined;
   }
 
@@ -793,25 +792,30 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }
 
     const api = window.__willowColor;
+    const lightTheme = root.dataset.colorScheme === 'light';
+    const barGlass = light => api.wallpaperBarGlass(activeWallpaperDominantColor, surfaceEffective, surfaceComplexity, light);
     const glass = unifiedLightSurface ? {
       tint: api.parseHex('#f8fcff'),
       alpha: Math.min(0.68, Math.max(0.48, 0.46 + surfaceBoost * 0.6)),
       brightness: 1.04,
-    } : api.wallpaperBarGlass(activeWallpaperDominantColor, surfaceEffective, surfaceComplexity, root.dataset.colorScheme === 'light');
+    } : barGlass(lightTheme);
     const backdropBrightness = 1 + (glass.brightness - 1) * readabilityScale;
     const scaledSurfaceBoost = surfaceBoost * readabilityScale;
     const buttonAlpha = Math.min(0.24, 0.14 + scaledSurfaceBoost * 0.32);
     const buttonHoverAlpha = Math.min(0.28, 0.18 + scaledSurfaceBoost * 0.32);
     root.style.setProperty('--wallpaper-search-backdrop-brightness', backdropBrightness.toFixed(3));
-    const resolvedInputAlpha = applyWallpaperMottoColor(
-      textColor,
-      glass.tint,
-      glass.alpha,
-      Math.min(1, surfaceEffective * backdropBrightness),
+    const colorsFor = ({ tint, alpha }) => resolveWallpaperGlassColors(
+      textColor, tint, alpha, Math.min(1, surfaceEffective * backdropBrightness),
       { readabilityScale, neutralInputAlpha: unifiedLightSurface ? 0.22 : 0.14, boostInput: unifiedLightSurface },
     );
+    const colors = colorsFor(glass);
+    // The system theme can change between tabs, before the wallpaper is decoded.
+    alternateGlass = unifiedLightSurface ? colors : colorsFor(barGlass(!lightTheme));
+    for (const [prop, value] of Object.entries(colors)) root.style.setProperty(prop, value);
     root.style.setProperty('--wallpaper-text-color', textColor);
-    root.style.setProperty('--wallpaper-input-bg', `rgba(${rgbChannels(glass.tint)},${resolvedInputAlpha.toFixed(3)})`);
+    root.style.setProperty('--wallpaper-search-control-color', textColor);
+    root.style.setProperty('--wallpaper-search-focus-stroke', textColor);
+    root.style.setProperty('--wallpaper-action-border', textColor);
     root.style.setProperty('--wallpaper-button-bg', `rgba(248,252,255,${buttonAlpha.toFixed(3)})`);
     root.style.setProperty('--wallpaper-button-hover-bg', `rgba(248,252,255,${buttonHoverAlpha.toFixed(3)})`);
     // Solve once against the 100% layers, then scale the badge linearly with the slider.
@@ -1128,6 +1132,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     }
     const unifiedTone = document.body.dataset.wallpaperTimeTone === 'dark' ? 'dark' : 'light';
     wallpaperAssets.saveStartupAppearance(key, {
+      colorScheme: document.documentElement.dataset.colorScheme,
+      alternateGlass,
       surface: 'light',
       readable: readabilityActive,
       timeTone: unifiedTone,

@@ -5329,9 +5329,11 @@
 
   :is(
     html[data-color-scheme="light"][data-startup-background="wallpaper"]:not([data-startup-wallpaper-search-tone="dark"]),
-    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-search-tone="light"]
-  ) .search-input-wrapper {
+    html[data-color-scheme="light"] body.has-wallpaper:not([data-wallpaper-search-tone="dark"])
+  ) :is(.search-input-wrapper, .wallpaper-attribution-link) {
     --wallpaper-search-saturation: 0.82;
+    --attribution-opacity: 1;
+    --attribution-hover-bg: color-mix(in srgb, var(--wallpaper-input-bg) 86%, #101c2c);
     --search-motto-ink: color-mix(in srgb, var(--wallpaper-motto-text) 20%, var(--wallpaper-text-color));
     --search-glass-sheen: var(--light-glass-sheen, linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 42%));
     --search-glass-inner-shadow: var(--light-glass-edge, inset 0 1px 0 rgba(255, 255, 255, 0.28));
@@ -5469,16 +5471,16 @@
     background-image: var(--search-glass-sheen);
     border-color: color-mix(in srgb, var(--search-glass-wallpaper-border) 72%, var(--wallpaper-surface-border));
     color: var(--wallpaper-text-color);
-    backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));
-    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));
+    backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-search-backdrop-brightness, 1));
+    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-search-backdrop-brightness, 1));
     box-shadow: var(--search-glass-inner-shadow), var(--shadow-sm);
-    opacity: 0.76;
+    opacity: var(--attribution-opacity, 0.76);
   }
 
   body.has-wallpaper .wallpaper-attribution-link:hover,
   body.has-wallpaper .wallpaper-attribution-link:focus-visible {
     opacity: 1;
-    background-color: var(--wallpaper-button-hover-bg);
+    background-color: var(--attribution-hover-bg, var(--wallpaper-button-hover-bg));
     border-color: var(--wallpaper-search-focus-stroke);
   }
 
