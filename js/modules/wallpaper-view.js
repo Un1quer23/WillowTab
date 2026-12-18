@@ -760,7 +760,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
     root.style.setProperty('--wallpaper-time-color', textColor);
     document.body.dataset.wallpaperSurface = 'light';
-    document.body.dataset.wallpaperPanelTone = unifiedLightSurface ? 'light' : 'crystal';
     document.body.dataset.wallpaperTimeTone = unifiedTone;
     document.body.dataset.wallpaperSearchTone = unifiedTone;
 
@@ -1273,6 +1272,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         if (root.dataset.startupWallpaperTimeTone) body.dataset.wallpaperTimeTone = root.dataset.startupWallpaperTimeTone;
         if (root.dataset.startupWallpaperSearchTone) body.dataset.wallpaperSearchTone = root.dataset.startupWallpaperSearchTone;
       }
+      body.dataset.wallpaperPanelTone = root.dataset.colorScheme;
       body.classList.add('has-wallpaper');
       body.classList.toggle('wallpaper-readable', getReadabilityScale() > 0);
       root.style.setProperty('--overlay-strength', settings.overlayStrength / 100);
@@ -1429,7 +1429,14 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   const schemeObserver = new MutationObserver(() => {
     window.__theme?.syncPalette(settings);
     if (settings.bgMode !== 'wallpaper') applyBackground();
-    else if (activeWallpaperImage) updateWallpaperPresentation();
+    else {
+      if (document.body.classList.contains('has-wallpaper')) {
+        document.body.dataset.wallpaperPanelTone = document.documentElement.dataset.colorScheme;
+      } else {
+        delete document.body.dataset.wallpaperPanelTone;
+      }
+      if (activeWallpaperImage) updateWallpaperPresentation();
+    }
     if (isPanelVisible()) onLibraryApplied(null, true);
   });
   schemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-scheme'] });

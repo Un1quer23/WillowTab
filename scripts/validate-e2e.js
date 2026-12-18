@@ -781,8 +781,9 @@ async function checkWallpaperInteractionContrast(page, errors) {
         const box = document.getElementById('search-clear-btn').getBoundingClientRect();
         ctx.fillRect(box.left - 50, box.top - 60, box.width + 100, box.height + 120);
       } else {
+        ctx.fillStyle = scene === 'light-panel' ? 'black' : 'white';
         ctx.fillRect(0, 0, innerWidth, innerHeight);
-        ctx.fillStyle = 'black';
+        ctx.fillStyle = scene === 'light-panel' ? 'white' : 'black';
         ctx.fillRect(0, search.top - 20, innerWidth, search.height + 40);
       }
       await window.__wallpaperAssets.addWallpaper({ id: scene, data: canvas.toDataURL() }, null, true);
@@ -826,28 +827,198 @@ async function checkWallpaperInteractionContrast(page, errors) {
   }
   await page.fill('#search-input', '');
 
-  await wallpaper('panel', 390, 844);
+  for (const scheme of ['light', 'dark']) {
+    await page.evaluate(value => window.__theme.set(value), scheme);
+    await wallpaper(scheme + '-panel', 390, 844);
+    await openSettings(page);
+    await page.mouse.move(0, 0);
+    await page.waitForSelector('#search-glass-options .segment-indicator.is-visible');
+    await assertPanelTheme(page, scheme);
+    await check('19 ' + scheme + ' navigation', '#settings-tab-appearance.active', 5);
+    await check('19 ' + scheme + ' sliding pill', '#search-glass-options .theme-option.active', 5);
+    await page.hover('#search-glass-options .theme-option.active');
+    await check('19 ' + scheme + ' hover', '#search-glass-options .theme-option.active:hover', 5);
+    await page.locator('#search-glass-options .theme-option:not(.active)').first().hover();
+    await check('19 ' + scheme + ' inactive hover', '#search-glass-options .theme-option:not(.active):hover', 5);
+    await page.click('#settings-close');
+    await page.waitForSelector('#settings-panel', { state: 'hidden' });
+  }
+}
+
+// #24 phase 2: the drawer follows the resolved display theme, the stage follows the image.
+async function assertPanelTheme(page, scheme) {
+  const light = scheme === 'light';
+  const state = await page.locator('#settings-panel.is-open').evaluate(async panel => {
+    await Promise.allSettled(panel.getAnimations().map(a => a.finished));
+    const css = getComputedStyle(panel);
+    return {
+      tone: document.body.dataset.wallpaperPanelTone, scheme: css.colorScheme,
+      bg: css.backgroundColor, text: css.color, thumb: css.getPropertyValue('--scrollbar-thumb'),
+      filter: css.backdropFilter, split: getComputedStyle(document.body, '::before').filter,
+      desktop: matchMedia('(min-width: 760px)').matches,
+    };
+  });
+  assert.strictEqual(state.tone, scheme);
+  assert.strictEqual(state.scheme, scheme);
+  const thumb = parseRgb(state.thumb);
+  assert(thumb.a > 0 && thumb.a < 0.5 && (light ? thumb.b < 60 : thumb.r > 235), state.thumb);
+  const bg = parseRgb(state.bg);
+  assert(bg.a > 0 && bg.a < 0.9 && (light ? bg.r > 235 : bg.b < 50), state.bg);
+  assert(light ? state.text === 'rgb(20, 25, 32)' : relativeLuminance(parseRgb(state.text)) > 0.75, state.text);
+  assert(state.filter.includes('blur(24px)') && !state.filter.includes('brightness'), state.filter);
+  if (state.desktop) {
+    assert(state.split.includes(light ? 'brightness(0.9)' : 'brightness(0.66)'), state.split);
+    assert(!state.split.includes('saturate'), 'split background must not double saturation');
+    if (!light) assert(bg.a >= 0.48 && bg.a <= 0.70, 'smoked split panel opacity out of range: ' + state.bg);
+  }
+}
+
+// Sample actual rendered pixels, including the split backdrop or mobile overlay.
+async function sampleRow(page, selector, offsets, y) {
+  const box = await page.locator(selector).boundingBox();
+  const png = await page.screenshot({ clip: {
+    x: Math.floor(box.x + offsets[0]), y: Math.floor(box.y + y),
+    width: offsets.at(-1) - offsets[0] + 1, height: 1,
+  } });
+  return page.evaluate(async ({ data, xs }) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + data;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const pixels = ctx.getImageData(0, 0, img.width, 1).data;
+    return xs.map(x => {
+      const i = 4 * (x - xs[0]);
+      return { r: pixels[i], g: pixels[i + 1], b: pixels[i + 2] };
+    });
+  }, { data: png.toString('base64'), xs: offsets });
+}
+
+async function checkWallpaperPanels(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
+  await page.evaluate(() => {
+    window.__theme.set('auto');
+    window.__willowPreferences.write('overlayStrength', 0);
+  });
   await openSettings(page);
-  await page.mouse.move(0, 0);
-  await page.waitForSelector('body[data-wallpaper-panel-tone="crystal"] #search-glass-options .segment-indicator.is-visible');
-  await check('19 navigation', '#settings-tab-appearance.active', 5);
-  await check('19 sliding pill', '#search-glass-options .theme-option.active', 5);
-  await page.hover('#search-glass-options .theme-option.active');
-  await check('19 hover', '#search-glass-options .theme-option.active:hover', 5);
+  // Empty wallpaper library must not leak data-wallpaper-panel-tone when theme changes.
+  await page.click('#mode-toggle [data-mode="wallpaper"]');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForSelector('html[data-color-scheme="dark"]');
+  assert.deepStrictEqual(
+    await page.evaluate(() => ({
+      hasWallpaper: document.body.classList.contains('has-wallpaper'),
+      panelTone: document.body.dataset.wallpaperPanelTone ?? null,
+    })),
+    { hasWallpaper: false, panelTone: null },
+    'empty wallpaper library must not set data-wallpaper-panel-tone',
+  );
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForSelector('html[data-color-scheme="light"]');
+  await searchScene(page, 'dark');
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const ratios = [], knobRatios = [], cardRatios = [];
+    for (const scene of ['sky', 'orange', 'bright-edge', 'fresh-snow']) {
+      await searchScene(page, scene, scene + '-' + width);
+      const ink = scene === 'fresh-snow' ? 'dark' : 'light';
+      for (const scheme of ['dark', 'light']) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.waitForSelector('body[data-wallpaper-panel-tone="' + scheme + '"] #theme-options .segment-indicator.is-visible');
+        await assertPanelTheme(page, scheme);
+        const tones = await page.evaluate(() => [document.body.dataset.wallpaperTimeTone, document.body.dataset.wallpaperSearchTone]);
+        assert.deepStrictEqual(tones, [ink, ink], scene + ' stage tone');
+        const [surface] = await sampleRow(page, '#settings-panel', [125], 32);
+        const l = relativeLuminance(surface);
+        assert(scheme === 'light' ? l >= 0.52 : l >= 0.012 && l <= 0.15,
+          [width, scene, scheme, 'header', JSON.stringify(surface), l].join(' '));
+        for (const selector of ['#theme-section .setting-label', '#settings-pane-appearance .setting-card:first-child .setting-group-title',
+          '#settings-tab-appearance.active', '#theme-options .active']) {
+          const { ratio } = await controlContrast(page, selector);
+          assert(ratio >= 4.5, [width, scene, scheme, selector, ratio].join(' '));
+          ratios.push(ratio);
+        }
+        const inactiveFont = page.locator('#font-options .font-option:not(.active)').first();
+        await inactiveFont.scrollIntoViewIfNeeded();
+        await inactiveFont.hover();
+        const fontHover = await controlContrast(page, '#font-options .font-option:not(.active):hover .font-name');
+        assert(fontHover.ratio >= 4.5, [width, scene, scheme, 'font-option:hover', fontHover.ratio].join(' '));
+        ratios.push(fontHover.ratio);
+        await page.mouse.move(0, 0);
+
+        if (scheme === 'dark' && (scene === 'orange' || scene === 'bright-edge' || scene === 'fresh-snow')) {
+          await page.click('#settings-tab-general');
+          const replayBtn = page.locator('#onboarding-replay-btn');
+          await replayBtn.scrollIntoViewIfNeeded();
+          await replayBtn.hover();
+          const replayHover = await controlContrast(page, '#onboarding-replay-btn:hover');
+          assert(replayHover.ratio >= 4.5, [width, scene, scheme, 'replay:hover', replayHover.ratio].join(' '));
+          ratios.push(replayHover.ratio);
+          await page.mouse.move(0, 0);
+
+          await page.click('#settings-tab-wallpaper');
+          await page.click('#wallpaper-library-tab');
+          await page.click('#wallpaper-select-mode-btn');
+          await page.locator('.wallpaper-thumb-main').first().click();
+          const deleteBtn = await controlContrast(page, '#wallpaper-delete-selected-btn');
+          assert(deleteBtn.ratio >= 4.5, [width, scene, scheme, 'delete-selected', deleteBtn.ratio].join(' '));
+          ratios.push(deleteBtn.ratio);
+          if (scene === 'fresh-snow') {
+            await page.click('#wallpaper-delete-selected-btn');
+            await page.locator('#wallpaper-confirm-dialog.is-open').evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+            const confirmSubmit = await controlContrast(page, '#wallpaper-confirm-submit');
+            assert(confirmSubmit.ratio >= 4.5, [width, scene, scheme, 'confirm-submit', confirmSubmit.ratio].join(' '));
+            ratios.push(confirmSubmit.ratio);
+            await page.click('#wallpaper-confirm-cancel');
+            await page.waitForSelector('#wallpaper-confirm-dialog', { state: 'hidden' });
+          }
+          await page.click('#wallpaper-manage-done-btn');
+          await page.click('#settings-tab-appearance');
+        }
+      }
+      await page.click('#settings-tab-clock');
+      const toggle = '#clock-seconds-toggle:not(:checked)';
+      await page.locator(toggle).scrollIntoViewIfNeeded();
+      const [card, knob, track] = await sampleRow(page, toggle, [-6, 12, 34], 12);
+      assert(contrastRatio(knob, track) >= 3.2 && contrastRatio(track, card) >= 3,
+        'off switch: ' + JSON.stringify({ scene, card, knob, track }));
+      knobRatios.push(contrastRatio(knob, track));
+      cardRatios.push(contrastRatio(track, card));
+      await page.click('#settings-tab-appearance');
+    }
+    console.log('#24 panel', width, 'min text', Math.min(...ratios).toFixed(2),
+      'knob/track', Math.min(...knobRatios).toFixed(2), 'track/card', Math.min(...cardRatios).toFixed(2));
+    for (const mode of ['dark', 'light', 'auto']) {
+      await page.click('#theme-options [data-theme="' + mode + '"]');
+      const scheme = mode === 'auto' ? 'light' : mode;
+      await assertPanelTheme(page, scheme);
+      await page.reload({ waitUntil: 'networkidle' });
+      await openSettings(page);
+      await page.waitForSelector('#theme-options [data-theme="' + mode + '"].active');
+      await assertPanelTheme(page, scheme);
+    }
+  }
 }
 
 // #24: align adversarial patches to the actual menu and hidden clear slot.
-async function searchScene(page, scene) {
-  await page.evaluate(async (id) => {
+async function searchScene(page, scene, wallpaperId = scene) {
+  await page.evaluate(async ({ id, wallpaperId }) => {
     const canvas = document.createElement('canvas');
     canvas.width = innerWidth;
     canvas.height = innerHeight;
     const ctx = canvas.getContext('2d');
     const submit = document.querySelector('#search-submit').getBoundingClientRect();
-    ctx.fillStyle = ({ rose: '#d95b7a', white: '#fff', dark: '#142536', snow: '#e0e8f0', amber: '#a46a2c' })[id] || '#000';
+    ctx.fillStyle = ({
+      rose: '#d95b7a', white: '#fff', dark: '#142536', snow: '#e0e8f0', amber: '#a46a2c',
+      sky: '#346ea8', orange: '#ee8737', 'bright-edge': '#142536', 'fresh-snow': '#f3f6f8',
+    })[id] || '#000';
     ctx.fillRect(0, 0, innerWidth, innerHeight);
     ctx.fillStyle = 'white';
-    if (id === 'clear-slot') {
+    if (id === 'bright-edge') {
+      ctx.fillRect(0, 0, innerWidth * 0.24, innerHeight);
+    } else if (id === 'clear-slot') {
       ctx.fillRect(submit.left - 82, submit.top + submit.height / 2 - 70, 130, 140);
     } else if (id === 'split') {
       ctx.fillRect(0, submit.bottom + 14, innerWidth, innerHeight);
@@ -863,13 +1034,13 @@ async function searchScene(page, scene) {
       const y = id === 'text' ? label.top + label.height / 2 : box.top;
       ctx.fillRect(Math.round(x) - 30, Math.round(y) - 30, 60, 60);
     }
-    await window.__wallpaperAssets.addWallpaper({ id, data: canvas.toDataURL() }, null, true);
+    await window.__wallpaperAssets.addWallpaper({ id: wallpaperId, data: canvas.toDataURL() }, null, true);
     document.dispatchEvent(new Event('visibilitychange'));
-  }, scene);
+  }, { id: scene, wallpaperId });
   await page.waitForFunction((id) => {
     const snapshot = JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}');
     return snapshot.key?.startsWith(id + '|') && !!document.querySelector('.wallpaper-image.is-ready');
-  }, scene);
+  }, wallpaperId);
 }
 
 async function openSearchMenu(page) {
@@ -1287,6 +1458,7 @@ async function checkFollowup(browser, baseUrl, errors) {
     await runIsolated(checkSearchGlass);
     await runIsolated(checkLightWallpaperGlass);
     await runIsolated(checkWallpaperInteractionContrast);
+    await runIsolated(checkWallpaperPanels);
   }
 }
 
@@ -2944,38 +3116,7 @@ async function main() {
     await assertBrightControl('#engine-toggle', 'blue-sky split-preview #engine-toggle');
     await assertBrightControl('#search-submit', 'blue-sky split-preview #search-submit');
 
-    // Verify crystal translucent wallpaper settings glass (neutral translucent white veil + bright legible text)
-    const crystalPanelState = await skyPage.evaluate(() => {
-      const panel = document.getElementById('settings-panel');
-      const cs = getComputedStyle(panel);
-      return {
-        tone: document.body.dataset.wallpaperPanelTone,
-        backgroundColor: cs.backgroundColor,
-        color: cs.color,
-        colorScheme: cs.colorScheme,
-        thumbToken: cs.getPropertyValue('--scrollbar-thumb').trim(),
-      };
-    });
-    assert.strictEqual(crystalPanelState.tone, 'crystal', 'Medium-dark blue-sky wallpaper must select crystal panel tone');
-    assert.strictEqual(crystalPanelState.colorScheme, 'dark', 'Crystal wallpaper settings panel must declare color-scheme: dark');
-    const crystalThumbRgb = parseRgb(crystalPanelState.thumbToken);
-    assert(
-      crystalThumbRgb && crystalThumbRgb.r > 235 && crystalThumbRgb.g > 235 && crystalThumbRgb.b > 235
-      && crystalThumbRgb.a > 0 && crystalThumbRgb.a < 0.5,
-      `Crystal wallpaper --scrollbar-thumb must be translucent bright white, got ${crystalPanelState.thumbToken}`,
-    );
-    const crystalRgb = parseRgb(crystalPanelState.backgroundColor);
-    assert(
-      crystalRgb && crystalRgb.r > 235 && crystalRgb.g > 235 && crystalRgb.b > 235
-      && Math.abs(crystalRgb.b - crystalRgb.r) <= 10
-      && crystalRgb.a > 0 && crystalRgb.a <= 0.30,
-      `Crystal wallpaper settings panel must stay neutral translucent white veil, got ${crystalPanelState.backgroundColor}`,
-    );
-    const crystalTextRgb = parseRgb(crystalPanelState.color);
-    assert(
-      crystalTextRgb && relativeLuminance(crystalTextRgb) > 0.75,
-      `Crystal wallpaper settings text must be bright and legible, got ${crystalPanelState.color}`,
-    );
+    await assertPanelTheme(skyPage, 'light');
 
     // Split-preview suggestions height check: must NOT overflow the scaled glass backdrop
     await skyPage.click('#search-input');
@@ -3012,17 +3153,7 @@ async function main() {
     await skyPage.click('#settings-tab-appearance');
     await skyPage.click('#theme-options [data-theme="dark"]');
     await skyPage.waitForTimeout(320);
-    const linkedDarkState = await skyPage.evaluate(() => ({
-      scheme: document.documentElement.dataset.colorScheme,
-      backgroundColor: getComputedStyle(document.getElementById('settings-panel')).backgroundColor,
-    }));
-    assert.strictEqual(linkedDarkState.scheme, 'dark', 'Dark display mode must set data-color-scheme=dark');
-    const linkedDarkRgb = parseRgb(linkedDarkState.backgroundColor);
-    assert(
-      linkedDarkRgb && linkedDarkRgb.r < 45 && linkedDarkRgb.g < 45 && linkedDarkRgb.b < 50
-      && linkedDarkRgb.a > 0 && linkedDarkRgb.a <= 0.55,
-      `Dark display mode over wallpaper must style Settings as translucent dark smoked glass, got ${linkedDarkState.backgroundColor}`,
-    );
+    await assertPanelTheme(skyPage, 'dark');
     await maybeScreenshot(skyPage, 'vista-split-preview-wallpaper-dark.png');
 
     await skyPage.click('#theme-options [data-theme="light"]');
@@ -3311,7 +3442,7 @@ async function main() {
     }));
     assert.strictEqual(snowState.timeTone, 'dark', 'High-key snow wallpaper must use dark time tone');
     assert.strictEqual(snowState.searchTone, 'dark', 'High-key snow wallpaper must keep search tone unified with clock');
-    assert.strictEqual(snowState.panelTone, 'light', 'High-key snow wallpaper must select light frost settings panel');
+    assert.strictEqual(snowState.panelTone, 'light', 'Light theme must keep the frost panel on high-key snow');
     assert(snowState.timeShadow.includes('255,255,255') && !snowState.timeShadow.includes('rgba(0,0,0'), `Dark ink snow clock must use white luminous halo instead of dark shadow, got ${snowState.timeShadow}`);
     assert(relativeLuminance(parseRgb(snowState.timeColor)) < 0.15, `Snow clock must use dark ink, got ${snowState.timeColor}`);
     assert(relativeLuminance(parseRgb(snowState.engineColor)) < 0.15, `Snow #engine-toggle must use dark ink, got ${snowState.engineColor}`);
