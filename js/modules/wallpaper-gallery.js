@@ -528,9 +528,7 @@ export function initWallpaperGallery({
       syncSegmentedIndicator(wallpaperTabs);
     }
     if (nextView === 'preferences' && wallpaperPreferencesPanel) {
-      requestAnimationFrame(() => {
-        syncContainerSegmentedIndicators(wallpaperPreferencesPanel, { instant: true });
-      });
+      syncContainerSegmentedIndicators(wallpaperPreferencesPanel, { instant: true });
     }
     renderWallpaperGallery();
     onSubViewChange?.(nextView);

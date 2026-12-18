@@ -398,6 +398,33 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     if (changed && !panel.hidden) syncUI();
   }
 
+  const paneEnterCleanup = new WeakMap();
+
+  function clearPaneEnterAnimation(pane) {
+    if (!pane) return;
+    const onEnd = paneEnterCleanup.get(pane);
+    if (onEnd) {
+      pane.removeEventListener('animationend', onEnd);
+      pane.removeEventListener('animationcancel', onEnd);
+      paneEnterCleanup.delete(pane);
+    }
+    pane.classList.remove('is-pane-entering');
+  }
+
+  function triggerPaneEnterAnimation(pane) {
+    if (!pane || panel.hidden || prefersReducedMotion()) return;
+    clearPaneEnterAnimation(pane);
+    void pane.offsetWidth;
+    const onEnd = (event) => {
+      if (event.target !== pane) return;
+      clearPaneEnterAnimation(pane);
+    };
+    paneEnterCleanup.set(pane, onEnd);
+    pane.addEventListener('animationend', onEnd);
+    pane.addEventListener('animationcancel', onEnd);
+    pane.classList.add('is-pane-entering');
+  }
+
   function setSettingsCategory(category, focusTab = false) {
     const nextCategory = SETTINGS_CATEGORIES.includes(category) ? category : 'appearance';
     const categoryChanged = activeCategory !== nextCategory;
@@ -424,15 +451,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       const pane = document.getElementById(`settings-pane-${key}`);
       if (!pane) continue;
       const isCurrent = key === nextCategory;
+      clearPaneEnterAnimation(pane);
       pane.hidden = !isCurrent;
       if (isCurrent) {
         currentPane = pane;
         if (categoryChanged) pane.closest('.settings-panes')?.scrollTo(0, 0);
-        if (categoryChanged && !panel.hidden && !prefersReducedMotion()) {
-          pane.classList.remove('is-pane-entering');
-          void pane.offsetWidth;
-          pane.classList.add('is-pane-entering');
-        }
       }
     }
 
@@ -446,9 +469,10 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     }
 
     if (currentPane) {
-      requestAnimationFrame(() => {
-        syncContainerSegmentedIndicators(currentPane, { instant: true });
-      });
+      syncContainerSegmentedIndicators(currentPane, { instant: true });
+      if (categoryChanged) {
+        triggerPaneEnterAnimation(currentPane);
+      }
     }
   }
 
@@ -504,6 +528,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       syncContainerSegmentedIndicators(panel, { instant: true });
       closeBtn.focus();
     });
+    syncContainerSegmentedIndicators(panel, { instant: true });
   }
 
   function closePanel(onClosed = null) {

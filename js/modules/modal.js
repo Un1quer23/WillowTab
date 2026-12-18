@@ -23,6 +23,31 @@ function ensureSegmentedResizeObserver() {
   return segmentedResizeObserver;
 }
 
+function measureSegmentRect(container, active) {
+  if (typeof container.getBoundingClientRect === 'function' && typeof active.getBoundingClientRect === 'function') {
+    const containerRect = container.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    if (containerRect.width > 0 && activeRect.width > 0 && activeRect.height > 0) {
+      const rawScaleX = container.offsetWidth > 0 ? containerRect.width / container.offsetWidth : 1;
+      const rawScaleY = container.offsetHeight > 0 ? containerRect.height / container.offsetHeight : 1;
+      const scaleX = Math.abs(rawScaleX - 1) > 0.005 ? rawScaleX : 1;
+      const scaleY = Math.abs(rawScaleY - 1) > 0.005 ? rawScaleY : 1;
+      return {
+        left: (activeRect.left - containerRect.left) / scaleX - (container.clientLeft || 0),
+        top: (activeRect.top - containerRect.top) / scaleY - (container.clientTop || 0),
+        width: activeRect.width / scaleX,
+        height: activeRect.height / scaleY,
+      };
+    }
+  }
+  return {
+    left: active.offsetLeft,
+    top: active.offsetTop,
+    width: active.offsetWidth,
+    height: active.offsetHeight,
+  };
+}
+
 export function syncSegmentedIndicator(container, { instant = false } = {}) {
   if (!container || typeof container.matches !== 'function' || !container.matches(SEGMENTED_CONTAINER_SELECTOR)) {
     return;
@@ -44,25 +69,31 @@ export function syncSegmentedIndicator(container, { instant = false } = {}) {
   }
 
   const active = container.querySelector(':scope > .active');
-  if (!active || container.offsetWidth <= 0 || active.offsetWidth <= 0 || active.offsetHeight <= 0) {
+  if (!active) {
     indicator.classList.remove('is-visible');
+    return;
+  }
+  if (container.offsetWidth <= 0 || active.offsetWidth <= 0 || active.offsetHeight <= 0) {
     return;
   }
 
   const wasVisible = indicator.classList.contains('is-visible');
   const shouldInstant = instant || !wasVisible || prefersReducedMotion();
   if (shouldInstant) {
+    container.classList.add('is-indicator-instant');
     indicator.classList.add('is-instant');
   }
 
-  indicator.style.width = `${active.offsetWidth}px`;
-  indicator.style.height = `${active.offsetHeight}px`;
-  indicator.style.transform = `translate3d(${active.offsetLeft}px, ${active.offsetTop}px, 0)`;
+  const rect = measureSegmentRect(container, active);
+  indicator.style.width = `${rect.width}px`;
+  indicator.style.height = `${rect.height}px`;
+  indicator.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
   indicator.classList.add('is-visible');
 
   if (shouldInstant) {
     void indicator.offsetWidth;
     indicator.classList.remove('is-instant');
+    container.classList.remove('is-indicator-instant');
   }
 }
 
