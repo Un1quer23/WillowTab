@@ -356,7 +356,7 @@
   function sampleMenuBackdrop(context, rect, isDarkMenu, cache) {
     const key = JSON.stringify([
       rect, context.viewport, context.blurRadius, context.backgroundColor, context.overlayAlpha,
-      context.readabilityScale, context.protectionColor, isDarkMenu,
+      context.readabilityScale, context.protectionColor, context.saturation, isDarkMenu,
     ]);
     if (cache.key === key && cache.image === context.image) return cache.sample;
 
@@ -426,7 +426,7 @@
         for (let x = Math.max(0, Math.floor(region.left)); x < endX; x++) {
           const i = (y * width + x) * 4;
           const rgb = { r: text[i], g: text[i + 1], b: text[i + 2] };
-          const value = api.relativeLuminance(api.filterWallpaperGlass(rgb, 1));
+          const value = api.relativeLuminance(api.filterWallpaperGlass(rgb, 1, context.saturation));
           if (isDarkMenu ? value > extreme : value < extreme) {
             extreme = value;
             textExtreme = rgb;
@@ -434,7 +434,18 @@
         }
       }
     }
-    return textExtreme ? { percentile, textExtreme } : null;
+    return textExtreme ? { percentile, textExtreme, saturation: context.saturation } : null;
+  }
+
+  function filterGlassPixels(pixels, brightness, saturation) {
+    const { data } = pixels;
+    const api = colorApi();
+    for (let i = 0; i < data.length; i += 4) {
+      const rgb = api.filterWallpaperGlass({ r: data[i], g: data[i + 1], b: data[i + 2] }, brightness, saturation);
+      data[i] = rgb.r;
+      data[i + 1] = rgb.g;
+      data[i + 2] = rgb.b;
+    }
   }
 
   function analyzeClearSurface(context, rect, darkInk) {
@@ -443,18 +454,11 @@
     const key = JSON.stringify([
       'clear', context.wallpaperId, context.viewport, context.overlayAlpha, context.backgroundColor, context.blurRadius,
       context.searchGlassStyle, context.settingsPreviewOpen, rect.left, rect.top, rect.width, rect.height,
-      r, g, b, context.protectionAlpha, context.inputColor, context.backdropBrightness, darkInk,
+      r, g, b, context.protectionAlpha, context.inputColor, context.backdropBrightness, context.saturation, darkInk,
     ]);
     if (analysisCache.has(key)) return analysisCache.get(key);
     const { pixels } = sampleBackdrop(context.image, rect, { ...context, readabilityScale: 1 });
-    const { data } = pixels;
-    const api = colorApi();
-    for (let i = 0; i < data.length; i += 4) {
-      const rgb = api.filterWallpaperGlass({ r: data[i], g: data[i + 1], b: data[i + 2] }, context.backdropBrightness);
-      data[i] = rgb.r;
-      data[i + 1] = rgb.g;
-      data[i + 2] = rgb.b;
-    }
+    filterGlassPixels(pixels, context.backdropBrightness, context.saturation);
     const surface = surfaceLimits(pixels, null, [context.inputColor]).surfaces[darkInk ? 0 : 1];
     analysisCache.set(key, surface);
     if (analysisCache.size > ANALYSIS_CACHE_LIMIT) analysisCache.delete(analysisCache.keys().next().value);
@@ -480,6 +484,7 @@
       context.hoverColor,
       context.blurRadius,
       context.backdropBrightness ?? 1,
+      context.saturation,
       context.targetContrast,
       context.solverVersion || SOLVER_VERSION,
       controls,
@@ -513,13 +518,9 @@
       usedBlurFallback ||= fallback;
       const { width, height } = pixels;
       const backdropBrightness = Number.isFinite(context.backdropBrightness) ? context.backdropBrightness : 1;
-      if (backdropBrightness !== 1) {
-        const data = pixels.data;
-        for (let index = 0; index < data.length; index += 4) {
-          data[index] = clamp(Math.round(data[index] * backdropBrightness), 0, 255);
-          data[index + 1] = clamp(Math.round(data[index + 1] * backdropBrightness), 0, 255);
-          data[index + 2] = clamp(Math.round(data[index + 2] * backdropBrightness), 0, 255);
-        }
+      // Other themes keep their existing brightness-only paired icon analysis.
+      if (backdropBrightness !== 1 || context.saturation != null) {
+        filterGlassPixels(pixels, backdropBrightness, context.saturation ?? 1);
       }
       const mask = await svgMask(control.svg, visualRect, svgRect, width, height, dpr);
       results[name] = {

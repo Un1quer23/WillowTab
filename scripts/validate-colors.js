@@ -514,6 +514,22 @@ assert(coolLightMenu.surfaceRgb.b > coolLightMenu.surfaceRgb.r + 6, `Cool light 
 assert(warmDarkMenu.surfaceRgb.r > warmDarkMenu.surfaceRgb.b + 6, `Warm dark menu selection must lean warm: ${JSON.stringify(warmDarkMenu.surfaceRgb)}`);
 assert(coolDarkMenu.surfaceRgb.b > coolDarkMenu.surfaceRgb.r + 6, `Cool dark menu selection must lean cool: ${JSON.stringify(coolDarkMenu.surfaceRgb)}`);
 
+// Light wallpaper glass should lift the midtones without weakening bright-area protection.
+{
+  const amber = '#a46a2c';
+  const glass = (eff, light) => color.wallpaperBarGlass(amber, eff, 0.2, light);
+  for (const eff of [0.12, 0.65]) assert.deepStrictEqual(glass(eff, true), glass(eff, false));
+  assert(color.relativeLuminance(glass(0.4, true).tint) > color.relativeLuminance(glass(0.4, false).tint));
+  const warm = color.parseHex(amber);
+  const softened = color.filterWallpaperGlass(warm, 1, 0.82);
+  assert(softened.r - softened.b < warm.r - warm.b);
+  for (const hex of ['#000000', amber, '#ffca60', '#ffffff']) {
+    const sample = { percentile: 0.4, textExtreme: color.parseHex(hex), saturation: 0.82 };
+    const menu = color.solveWallpaperMenu(amber, true, sample, true);
+    assert(menu.hoverContrast >= 5.05, 'light glass hover over ' + hex);
+  }
+}
+
 // #24: distinguish robust whole-menu statistics from extrema behind the glyphs.
 for (const [name, dark, percentile, extreme] of [
   ['white', true, 1, '#ffffff'],

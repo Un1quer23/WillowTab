@@ -336,11 +336,15 @@
     return gamutMappedOklch({ l, c: Math.min(c * chromaScale, maxChroma), h });
   }
 
-  function wallpaperBarGlass(dominantColor, effective, complexity) {
+  function wallpaperBarGlass(dominantColor, effective, complexity, lightTheme = false) {
     const light = wallpaperTint(dominantColor, 0.96, 0.15, 0.014);
     const dark = wallpaperTint(dominantColor, 0.20, 0.30, 0.028);
+    // In the light theme use a cool, translucent tint on midtones. Keep the
+    // original dark tint over bright areas where white text needs protection.
+    const frost = lightTheme ? clamp((0.56 - effective) / 0.16) : 0;
+    const base = mix(dark, { r: 119, g: 151, b: 184 }, frost);
     return {
-      tint: mix(light, dark, clamp((effective - 0.26) / 0.18)),
+      tint: mix(light, base, clamp((effective - 0.26) / 0.18)),
       alpha: Math.min(0.26, 0.12 + 0.12 * clamp((effective - 0.26) / 0.44) + Math.min(0.04, complexity * 0.10)),
       brightness: effective <= 0.34 && complexity < 0.25 ? 1
         : Math.max(0.76, 1 - Math.max(0, effective - 0.30) * 0.42 - Math.max(0, complexity - 0.18) * 0.22),
@@ -359,21 +363,25 @@
     };
   }
 
-  // CSS saturate(168%) followed by brightness(), in sRGB.
-  function filterWallpaperGlass(rgb, brightness) {
+  // CSS saturate() followed by brightness(), in sRGB.
+  function filterWallpaperGlass(rgb, brightness, saturation = 1.68) {
     const gray = 0.213 * rgb.r + 0.715 * rgb.g + 0.072 * rgb.b;
-    const channel = (value) => clamp((gray + 1.68 * (value - gray)) * brightness, 0, 255);
+    const channel = (value) => clamp((gray + saturation * (value - gray)) * brightness, 0, 255);
     return { r: channel(rgb.r), g: channel(rgb.g), b: channel(rgb.b) };
   }
 
-  function solveWallpaperMenu(dominantColor, isDarkMenu, sample = null) {
+  function solveWallpaperMenu(dominantColor, isDarkMenu, sample = null, lightTheme = false) {
     const white = parseHex('#ffffff');
     const ink = parseHex(isDarkMenu ? '#f4f8fc' : '#132336');
-    const tint = isDarkMenu ? wallpaperTint(dominantColor, 0.17, 0.30, 0.028)
+    const baseTint = isDarkMenu ? wallpaperTint(dominantColor, 0.17, 0.30, 0.028)
       : wallpaperTint(dominantColor, 0.975, 0.22, 0.018);
     const peak = sample?.textExtreme || (isDarkMenu ? white : parseHex('#000000'));
+    const softGlass = lightTheme && isDarkMenu;
+    // Keep the original backing for bright peaks. A subtle cool reflection
+    // neutralizes the brown cast on midtone wallpaper without bleaching highlights.
+    const tint = softGlass ? mix(baseTint, { r: 30, g: 43, b: 59 }, 1 - relativeLuminance(peak)) : baseTint;
     function evaluate(alpha, brightness, hoverAlpha) {
-      const surface = composite(tint, filterWallpaperGlass(peak, brightness), alpha);
+      const surface = composite(tint, filterWallpaperGlass(peak, brightness, sample?.saturation), alpha);
       // White sheen is strongest at the top. Dark ink is worst at the transparent end.
       const menuSurfaceWorstRgb = isDarkMenu ? composite(white, surface, 0.055) : surface;
       const hover = composite(isDarkMenu ? white : ink, menuSurfaceWorstRgb, hoverAlpha);
@@ -382,8 +390,9 @@
     if (!sample) return isDarkMenu ? evaluate(0.56, 0.74, 0.06) : evaluate(0.74, 1.06, 0.06);
 
     const p = clamp(sample.percentile);
-    const a0 = isDarkMenu ? 0.28 + 0.18 * p : 0.64 - 0.18 * p;
-    const b0 = isDarkMenu ? 0.92 - 0.14 * p : 1.04;
+    // Let more of the wallpaper through when the local contrast budget allows it.
+    const a0 = isDarkMenu ? (softGlass ? 0.18 : 0.28) + 0.18 * p : 0.64 - 0.18 * p;
+    const b0 = isDarkMenu ? (softGlass ? 0.99 : 0.92) - 0.14 * p : 1.04;
     const at = (t) => evaluate(
       a0 + ((isDarkMenu ? 0.62 : 0.76) - a0) * t,
       b0 + ((isDarkMenu ? 0.72 : 1.08) - b0) * t,

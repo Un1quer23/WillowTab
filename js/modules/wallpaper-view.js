@@ -465,7 +465,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   const engineMenu = document.getElementById('engine-dropdown');
 
   function applyMenuSurface(isDarkMenu, sample) {
-    const result = window.__willowColor.solveWallpaperMenu(activeWallpaperDominantColor, isDarkMenu, sample);
+    const lightTheme = document.documentElement.dataset.colorScheme === 'light';
+    const result = window.__willowColor.solveWallpaperMenu(activeWallpaperDominantColor, isDarkMenu, sample, lightTheme);
     const style = engineMenu.style;
     style.setProperty('--wallpaper-menu-rgb', rgbChannels(result.tint));
     style.setProperty('--wallpaper-menu-bg-alpha', result.alpha.toFixed(5));
@@ -475,6 +476,11 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     if (sample && isDarkMenu) style.setProperty('--overlay-brightest', sample.percentile.toFixed(3));
     else style.removeProperty('--overlay-brightest');
     applyWallpaperMenuSelectionColors(isDarkMenu, result.menuSurfaceWorstRgb);
+  }
+
+  function searchSaturation() {
+    const wrapper = document.querySelector('.search-input-wrapper');
+    return parseFloat(getComputedStyle(wrapper).getPropertyValue('--wallpaper-search-saturation')) || undefined;
   }
 
   function searchBackdrop() {
@@ -489,6 +495,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       overlayAlpha: settings.overlayStrength / 100,
       readability: scale > 0,
       searchLayers: true,
+      saturation: searchSaturation(),
       readabilityScale: scale,
       protectionColor: protection,
       protectionAlpha: protection.a,
@@ -790,7 +797,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       tint: api.parseHex('#f8fcff'),
       alpha: Math.min(0.68, Math.max(0.48, 0.46 + surfaceBoost * 0.6)),
       brightness: 1.04,
-    } : api.wallpaperBarGlass(activeWallpaperDominantColor, surfaceEffective, surfaceComplexity);
+    } : api.wallpaperBarGlass(activeWallpaperDominantColor, surfaceEffective, surfaceComplexity, root.dataset.colorScheme === 'light');
     const backdropBrightness = 1 + (glass.brightness - 1) * readabilityScale;
     const scaledSurfaceBoost = surfaceBoost * readabilityScale;
     const buttonAlpha = Math.min(0.24, 0.14 + scaledSurfaceBoost * 0.32);
@@ -966,6 +973,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         protectionColor: protection,
         protectionAlpha: protection.a,
         bottomVignetteAlpha: 0.08 * readabilityScale,
+        saturation: searchSaturation(),
         inputColor: styles.getPropertyValue('--wallpaper-input-bg'),
         hoverColor: styles.getPropertyValue('--wallpaper-button-hover-bg') || styles.getPropertyValue('--wallpaper-button-bg'),
         blurRadius: parseFloat(styles.getPropertyValue('--search-glass-blur')) || 18,
@@ -1415,6 +1423,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   const schemeObserver = new MutationObserver(() => {
     window.__theme?.syncPalette(settings);
     if (settings.bgMode !== 'wallpaper') applyBackground();
+    else if (activeWallpaperImage) updateWallpaperPresentation();
     if (isPanelVisible()) onLibraryApplied(null, true);
   });
   schemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-scheme'] });

@@ -844,7 +844,7 @@ async function searchScene(page, scene) {
     canvas.height = innerHeight;
     const ctx = canvas.getContext('2d');
     const submit = document.querySelector('#search-submit').getBoundingClientRect();
-    ctx.fillStyle = ({ rose: '#d95b7a', white: '#fff', dark: '#142536', snow: '#e0e8f0' })[id] || '#000';
+    ctx.fillStyle = ({ rose: '#d95b7a', white: '#fff', dark: '#142536', snow: '#e0e8f0', amber: '#a46a2c' })[id] || '#000';
     ctx.fillRect(0, 0, innerWidth, innerHeight);
     ctx.fillStyle = 'white';
     if (id === 'clear-slot') {
@@ -1142,6 +1142,71 @@ async function checkSearchGlass(page) {
   assert.deepStrictEqual(await vars(), [], 'solid mode retained inline menu styles');
 }
 
+// #26: check the actual light reflection, including live changes while the menu is open.
+async function checkLightWallpaperGlass(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
+  await page.evaluate(() => {
+    window.__theme.set('auto');
+    window.__willowPreferences.write('overlayStrength', 0);
+  });
+  await searchScene(page, 'amber');
+  await openSearchMenu(page);
+  const wrapper = page.locator('.search-input-wrapper');
+  const read = () => wrapper.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map(animation => animation.finished));
+    const bar = getComputedStyle(el, '::before');
+    const menu = getComputedStyle(el.querySelector('#engine-dropdown'));
+    return {
+      bg: bar.backgroundColor, sheen: bar.backgroundImage, filter: bar.backdropFilter,
+      menu: menu.backgroundColor, menuFilter: menu.backdropFilter,
+    };
+  });
+  const sheens = new Set();
+  for (const style of ['minimal', 'crystal', 'classic']) {
+    await page.evaluate(value => window.__willowPreferences.write('searchGlassStyle', value), style);
+    await page.waitForFunction(value => document.documentElement.dataset.searchGlass === value, style);
+    const glass = await read();
+    assert(glass.filter.includes('saturate(0.82)') && glass.menuFilter.includes('saturate(0.82)'));
+    sheens.add(glass.sheen);
+    await menuContrast(page, 'light amber ' + style);
+  }
+  assert.strictEqual(sheens.size, 3);
+  const light = await read();
+  const screenshot = await wrapper.screenshot({ style: '.search-motto { visibility: hidden; }' });
+  const gradient = await page.evaluate(async png => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const sample = y => {
+      const [r, g, b] = ctx.getImageData(img.width / 2, y, 1, 1).data;
+      return window.__willowColor.rgbToOklch({ r, g, b });
+    };
+    return { delta: Math.abs(sample(6).l - sample(img.height - 7).l), chroma: sample(img.height / 2).c };
+  }, screenshot.toString('base64'));
+  assert(gradient.delta < 0.08 && gradient.chroma < 0.075, 'heavy amber reflection ' + JSON.stringify(gradient));
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForSelector('html[data-color-scheme="dark"]');
+  const dark = await read();
+  assert(dark.filter.includes('saturate(1.68)') && dark.menuFilter.includes('saturate(1.68)'));
+  assert.notStrictEqual(dark.bg, light.bg);
+  assert.notStrictEqual(dark.menu, light.menu);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForSelector('html[data-color-scheme="light"]');
+  assert.deepStrictEqual(await read(), light, 'system theme did not restore light wallpaper glass');
+  await page.reload({ waitUntil: 'networkidle' });
+  await openSearchMenu(page);
+  assert.deepStrictEqual(await read(), light, 'reloaded glass should match the live theme');
+  await page.keyboard.press('Escape');
+  await searchScene(page, 'white');
+  assert((await read()).filter.includes('saturate(1.68)'), 'dark ink should retain the original frost');
+}
+
 async function checkFollowup(browser, baseUrl, errors) {
   for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
     async function runIsolated(check) {
@@ -1162,6 +1227,7 @@ async function checkFollowup(browser, baseUrl, errors) {
       await checkOverlayReadability(page);
     });
     await runIsolated(checkSearchGlass);
+    await runIsolated(checkLightWallpaperGlass);
     await runIsolated(checkWallpaperInteractionContrast);
   }
 }
