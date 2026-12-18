@@ -3334,8 +3334,10 @@
       background-color var(--duration-fast) ease;
   }
 
-  html[data-color-scheme="light"] .setting-switch:not(:checked)::before {
-    background: #516980;
+  html[data-color-scheme="light"] .setting-switch:not(:checked) {
+    background: #7f8c9d;
+    border-color: transparent;
+    box-shadow: inset 0 1px 1px rgba(10, 22, 40, 0.16);
   }
 
   .setting-switch:active::before {
@@ -5290,12 +5292,12 @@
       background-image: var(--wallpaper, var(--startup-wallpaper, none));
       background-size: cover;
       background-position: center;
-      filter: blur(34px) saturate(1.2) brightness(0.66);
+      filter: blur(34px) brightness(0.66);
       pointer-events: none;
     }
 
-    html[data-color-scheme="light"] :is(body.settings-preview-open, body.settings-preview-closing).has-wallpaper[data-wallpaper-panel-tone="light"]::before {
-      filter: blur(34px) saturate(1.1) brightness(0.92);
+    html[data-color-scheme="light"] :is(body.settings-preview-open, body.settings-preview-closing).has-wallpaper::before {
+      filter: blur(34px) brightness(0.9);
     }
   }
 
@@ -5796,176 +5798,8 @@
     filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.24));
   }
 
-  /* Wallpaper Mode 3-Tone Translucent Minimalist Glass (matches minimal crystal search bar) */
-  /* 1. Crystal veil glass (medium/dark wallpaper in Light mode with Light/Auto surface) */
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) :is(.settings-panel, .wallpaper-confirm-dialog, .toast) {
-    color-scheme: dark;
-    --scrollbar-thumb: rgba(255, 255, 255, 0.3);
-    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.48);
-    --panel-bg: #1e2736;
-    --panel-bg-secondary: rgba(255, 255, 255, 0.14);
-    --panel-input-bg: rgba(255, 255, 255, 0.12);
-    --panel-border: rgba(255, 255, 255, 0.24);
-    --panel-accent: #ffffff;
-    --panel-accent-subtle: rgba(255, 255, 255, 0.16);
-    --panel-text-primary: #f6f9fc;
-    --panel-text-secondary: rgba(240, 246, 255, 0.8);
-    --panel-control-text: #f4f8fc;
-    --panel-control-secondary: rgba(235, 244, 255, 0.72);
-    --panel-control-hover-text: #ffffff;
-    --panel-heading-text: #ffffff;
-    --panel-section-heading-text: rgba(235, 244, 255, 0.86);
-    --panel-accent-text: #ffffff;
-    --panel-card-surface: rgba(255, 255, 255, 0.08);
-    --panel-nav-surface: transparent;
-    --panel-active-sheen: none;
-    --danger-text: #ffb4ae;
-    --danger-border: rgba(255, 130, 122, 0.55);
-    --danger-bg-hover: rgba(217, 56, 41, 0.28);
-    --segment-border: rgba(255, 255, 255, 0.22);
-    --segment-hover-bg: rgba(255, 255, 255, 0.16);
-    --segment-selected-bg: rgba(255, 255, 255, 0.16);
-    --segment-selected-bg-hover: var(--segment-selected-bg);
-    --segment-selected-text: #ffffff;
-    --range-track: rgba(255, 255, 255, 0.24);
-    --placeholder-text: rgba(235, 244, 255, 0.62);
-    --border-focus: rgba(255, 255, 255, 0.86);
-    --focus-ring-outer: #ffffff;
-    --focus-ring-inner: #142234;
-    --selection-stroke-color: rgba(255, 255, 255, 0.56);
-    --glass-rim: rgba(255, 255, 255, 0.36);
-    --toast-bg: #1e2736;
-    --toast-text: #ffffff;
-    --toast-border: rgba(255, 255, 255, 0.34);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel {
-    --panel-brightness: calc(0.84 - 0.6 * var(--overlay-brightest, 1));
-    background: rgba(255, 255, 255, 0.09);
-    border-color: rgba(255, 255, 255, 0.34);
-    backdrop-filter: blur(24px) saturate(165%) brightness(var(--panel-brightness));
-    -webkit-backdrop-filter: blur(24px) saturate(165%) brightness(var(--panel-brightness));
-    box-shadow:
-      0 22px 60px rgba(6, 14, 26, 0.28),
-      inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .wallpaper-confirm-dialog {
-    background: rgba(22, 28, 40, 0.72);
-    border-color: rgba(255, 255, 255, 0.26);
-    backdrop-filter: blur(24px) saturate(160%);
-    -webkit-backdrop-filter: blur(24px) saturate(160%);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .toast {
-    background: rgba(255, 255, 255, 0.18);
-    border-color: rgba(255, 255, 255, 0.34);
-    color: #ffffff;
-    backdrop-filter: blur(22px) saturate(165%) brightness(0.84);
-    -webkit-backdrop-filter: blur(22px) saturate(165%) brightness(0.84);
-    box-shadow: 0 16px 40px rgba(6, 14, 26, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.32);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) :is(.settings-panel-header, .settings-nav) {
-    background: transparent;
-    border-bottom-color: rgba(255, 255, 255, 0.14);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-close-btn:not(:disabled):hover {
-    background: rgba(255, 255, 255, 0.18);
-    border-color: rgba(255, 255, 255, 0.3);
-    color: #ffffff;
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.setting-card, .about-card) {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.2);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.mode-toggle, .theme-options, .wallpaper-tabs) {
-    background: rgba(0, 0, 0, 0.18);
-    border-color: rgba(255, 255, 255, 0.18);
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.settings-nav-item, .mode-option, .theme-option, .wallpaper-tab):not(.active):not(:disabled):not([aria-disabled="true"]):hover {
-    background: rgba(255, 255, 255, 0.075);
-    border-color: transparent;
-    color: #ffffff;
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
-    background: rgba(255, 255, 255, 0.12);
-    background-image: none;
-    border-color: rgba(255, 255, 255, 0.46);
-    color: #ffffff;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.34);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.mode-option.active, .theme-option.active):hover {
-    background: var(--segment-selected-bg-hover);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .action-btn:not(.primary):not(.danger):not(.settings-close-btn) {
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.28);
-    color: #f6f9fc;
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .action-btn:not(.primary):not(.danger):not(.settings-close-btn):not(:disabled):hover {
-    background: rgba(255, 255, 255, 0.22);
-    border-color: rgba(255, 255, 255, 0.42);
-    color: #ffffff;
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.font-option, .clock-style-card):not(.active) {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.2);
-    color: #f6f9fc;
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.font-option, .clock-style-card):not(.active):hover {
-    background: rgba(255, 255, 255, 0.15);
-    border-color: rgba(255, 255, 255, 0.34);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .font-preview {
-    color: #ffffff;
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .tab-title-input {
-    background: rgba(0, 0, 0, 0.18);
-    border-color: rgba(255, 255, 255, 0.26);
-    color: #ffffff;
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .wallpaper-add-menu {
-    background: rgba(22, 30, 44, 0.92);
-    border-color: rgba(255, 255, 255, 0.24);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .segment-indicator {
-    background: var(--segment-selected-bg);
-    border-color: rgba(255, 255, 255, 0.46);
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.34);
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .setting-value-badge {
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.26);
-    color: #ffffff;
-  }
-
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel .wallpaper-thumb {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.22);
-  }
-
-  /* 2. Light frost glass (triggered on very bright / pure-white wallpapers in Light mode) */
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] :is(.settings-panel, .wallpaper-confirm-dialog, .toast) {
+  /* Light Frost and Smoked Dark follow the display theme, independent of the preview. */
+  html[data-color-scheme="light"] body.has-wallpaper :is(.settings-panel, .wallpaper-confirm-dialog, .toast) {
     color-scheme: light;
     --scrollbar-thumb: rgba(18, 28, 42, 0.22);
     --scrollbar-thumb-hover: rgba(18, 28, 42, 0.38);
@@ -5983,7 +5817,7 @@
     --panel-heading-text: #12161c;
     --panel-section-heading-text: #344152;
     --panel-accent-text: #1c5894;
-    --panel-card-surface: rgba(255, 255, 255, 0.34);
+    --panel-card-surface: rgba(255, 255, 255, 0.56);
     --panel-nav-surface: transparent;
     --panel-active-sheen: none;
     --segment-border: #c5cbd4;
@@ -6003,45 +5837,57 @@
     --toast-border: rgba(255, 255, 255, 0.78);
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel {
-    background: rgb(255 255 255 / calc(0.76 - 0.30 * var(--overlay-darkest, 0)));
+  html[data-color-scheme="light"] body.has-wallpaper .settings-panel {
+    background: rgb(255 255 255 / calc(0.82 - 0.14 * var(--overlay-darkest, 0)));
     border-color: rgba(255, 255, 255, 0.68);
-    backdrop-filter: blur(24px) saturate(165%) brightness(1.04);
-    -webkit-backdrop-filter: blur(24px) saturate(165%) brightness(1.04);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     box-shadow:
       0 20px 56px rgba(10, 16, 26, 0.16),
       inset 0 1px 0 rgba(255, 255, 255, 0.82);
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .wallpaper-confirm-dialog {
+  html[data-color-scheme="light"] body.has-wallpaper .wallpaper-confirm-dialog {
     background: rgba(250, 251, 253, 0.78);
     border-color: rgba(255, 255, 255, 0.74);
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .toast {
+  html[data-color-scheme="light"] body.has-wallpaper .toast {
     background: rgba(255, 255, 255, 0.72);
     border-color: rgba(255, 255, 255, 0.78);
     color: #141920;
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel :is(.setting-card, .about-card) {
-    background: rgba(255, 255, 255, 0.34);
+  html[data-color-scheme="light"] body.has-wallpaper .settings-panel :is(.setting-card, .about-card) {
+    background: var(--panel-card-surface);
     border-color: rgba(255, 255, 255, 0.56);
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel :is(.mode-toggle, .theme-options, .wallpaper-tabs) {
+  /* Keep a stable pale surface directly behind the opaque off track. */
+  html[data-color-scheme="light"] body.has-wallpaper .settings-panel .setting-card:has(.setting-switch) {
+    background: rgba(255, 255, 255, 0.86);
+  }
+
+  html[data-color-scheme="light"] body.has-wallpaper .settings-panel .wallpaper-add-menu {
+    background: rgba(250, 252, 255, 0.84);
+    border-color: rgba(255, 255, 255, 0.8);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+  }
+
+  html[data-color-scheme="light"] body.has-wallpaper .settings-panel :is(.mode-toggle, .theme-options, .wallpaper-tabs) {
     background: rgba(15, 20, 28, 0.055);
     border-color: rgba(255, 255, 255, 0.54);
     box-shadow: inset 0 1px 2px rgba(15, 20, 28, 0.05);
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel .segment-indicator {
+  html[data-color-scheme="light"] body.has-wallpaper .settings-panel .segment-indicator {
     background: rgba(255, 255, 255, 0.9);
     border-color: rgba(255, 255, 255, 0.96);
     box-shadow: 0 2px 8px rgba(15, 20, 28, 0.08), inset 0 1px 0 #ffffff;
   }
 
-  html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-panel-tone="light"] .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
+  html[data-color-scheme="light"] body.has-wallpaper .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
     background: rgba(255, 255, 255, 0.88);
     background-image: none;
     border-color: rgba(255, 255, 255, 0.94);
@@ -6049,8 +5895,8 @@
     box-shadow: 0 2px 8px rgba(15, 20, 28, 0.08);
   }
 
-  /* 3. Smoked translucent glass (Dark wallpaper surface or Dark display mode) */
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) :is(.settings-panel, .wallpaper-confirm-dialog, .toast) {
+  /* Smoked Dark: adjust the tint, without multiplying the backdrop brightness. */
+  html[data-color-scheme="dark"] body.has-wallpaper :is(.settings-panel, .wallpaper-confirm-dialog, .toast) {
     color-scheme: dark;
     --scrollbar-thumb: rgba(255, 255, 255, 0.24);
     --scrollbar-thumb-hover: rgba(255, 255, 255, 0.42);
@@ -6061,12 +5907,12 @@
     --panel-accent: #ffffff;
     --panel-accent-subtle: rgba(255, 255, 255, 0.14);
     --panel-text-primary: #f4f7fc;
-    --panel-text-secondary: rgba(220, 228, 240, 0.78);
+    --panel-text-secondary: #edf2fa;
     --panel-control-text: #ecf1f8;
-    --panel-control-secondary: rgba(210, 220, 234, 0.72);
+    --panel-control-secondary: #edf2fa;
     --panel-control-hover-text: #ffffff;
     --panel-heading-text: #ffffff;
-    --panel-section-heading-text: rgba(226, 236, 248, 0.84);
+    --panel-section-heading-text: #e2ecf8;
     --panel-accent-text: #ffffff;
     --panel-card-surface: rgba(255, 255, 255, 0.055);
     --panel-nav-surface: transparent;
@@ -6091,21 +5937,27 @@
     --toast-border: rgba(255, 255, 255, 0.2);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel {
-    background: rgba(14, 18, 26, 0.44);
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel {
+    /* Mobile has no dimmed split background. */
+    background: rgb(34 40 49 / calc(0.64 + 0.22 * var(--overlay-brightest, 1)));
     border-color: rgba(255, 255, 255, 0.18);
-    --panel-brightness: calc(0.78 - 0.34 * var(--overlay-brightest, 1));
-    backdrop-filter: blur(24px) saturate(160%) brightness(var(--panel-brightness));
-    -webkit-backdrop-filter: blur(24px) saturate(160%) brightness(var(--panel-brightness));
+    backdrop-filter: blur(24px) saturate(82%);
+    -webkit-backdrop-filter: blur(24px) saturate(82%);
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .wallpaper-confirm-dialog {
+  @media (min-width: 760px) {
+    html[data-color-scheme="dark"] body.has-wallpaper .settings-panel {
+      background: rgb(34 40 49 / calc(0.5 + 0.05 * var(--overlay-brightest, 1)));
+    }
+  }
+
+  html[data-color-scheme="dark"] body.has-wallpaper .wallpaper-confirm-dialog {
     background: rgba(16, 20, 28, 0.76);
     border-color: rgba(255, 255, 255, 0.18);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .toast {
+  html[data-color-scheme="dark"] body.has-wallpaper .toast {
     background: rgba(16, 20, 28, 0.56);
     border-color: rgba(255, 255, 255, 0.2);
     color: #f4f7fc;
@@ -6113,109 +5965,105 @@
     -webkit-backdrop-filter: blur(22px) saturate(160%) brightness(0.8);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) :is(.settings-panel-header, .settings-nav) {
+  html[data-color-scheme="dark"] body.has-wallpaper :is(.settings-panel-header, .settings-nav) {
     background: transparent;
     border-bottom-color: rgba(255, 255, 255, 0.12);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-close-btn:not(:disabled):hover {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-close-btn:not(:disabled):hover {
     background: rgba(255, 255, 255, 0.14);
     border-color: rgba(255, 255, 255, 0.24);
     color: #ffffff;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.setting-card, .about-card) {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.setting-card, .about-card) {
     background: rgba(255, 255, 255, 0.055);
     border-color: rgba(255, 255, 255, 0.12);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.mode-toggle, .theme-options, .wallpaper-tabs) {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.mode-toggle, .theme-options, .wallpaper-tabs) {
     background: rgba(0, 0, 0, 0.28);
     border-color: rgba(255, 255, 255, 0.12);
     box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.settings-nav-item, .mode-option, .theme-option, .wallpaper-tab):not(.active):not(:disabled):not([aria-disabled="true"]):hover {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.settings-nav-item, .mode-option, .theme-option, .wallpaper-tab):not(.active):not(:disabled):not([aria-disabled="true"]):hover {
     background: rgba(255, 255, 255, 0.065);
     border-color: transparent;
     color: #ffffff;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
-    background: rgba(255, 255, 255, 0.18);
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.settings-nav-item.active, .mode-option.active, .theme-option.active, .wallpaper-tab.active, .font-option.active, .clock-style-card.active, .action-btn.primary) {
+    background: rgba(255, 255, 255, 0.14);
     background-image: none;
-    border-color: rgba(255, 255, 255, 0.28);
+    border-color: rgba(255, 255, 255, 0.15);
     color: #ffffff;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.mode-option.active, .theme-option.active):hover {
-    background: rgba(255, 255, 255, 0.24);
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.mode-option.active, .theme-option.active):hover {
+    background: rgba(255, 255, 255, 0.16);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .action-btn:not(.primary):not(.danger):not(.settings-close-btn) {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .action-btn:not(.primary):not(.danger):not(.settings-close-btn) {
     background: rgba(255, 255, 255, 0.08);
     border-color: rgba(255, 255, 255, 0.18);
     color: #f2f4f8;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .action-btn:not(.primary):not(.danger):not(.settings-close-btn):not(:disabled):hover {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .action-btn:not(.primary):not(.danger):not(.settings-close-btn):not(:disabled):hover {
     background: rgba(255, 255, 255, 0.15);
     border-color: rgba(255, 255, 255, 0.28);
     color: #ffffff;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.font-option, .clock-style-card):not(.active) {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.font-option, .clock-style-card):not(.active) {
     background: rgba(255, 255, 255, 0.055);
     border-color: rgba(255, 255, 255, 0.14);
     color: #f2f4f8;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.font-option, .clock-style-card):not(.active):hover {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel :is(.font-option, .clock-style-card):not(.active):hover {
     background: rgba(255, 255, 255, 0.11);
     border-color: rgba(255, 255, 255, 0.24);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .font-preview {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .font-preview {
     color: #ffffff;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .tab-title-input {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .tab-title-input {
     background: rgba(0, 0, 0, 0.26);
     border-color: rgba(255, 255, 255, 0.18);
     color: #ffffff;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .wallpaper-add-menu {
-    background: rgba(18, 22, 30, 0.94);
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .wallpaper-add-menu {
+    background: rgba(27, 33, 44, 0.8);
     border-color: rgba(255, 255, 255, 0.2);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .segment-indicator {
-    background: rgba(255, 255, 255, 0.18);
-    border-color: rgba(255, 255, 255, 0.28);
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .segment-indicator {
+    background: rgba(255, 255, 255, 0.11);
+    border-color: rgba(255, 255, 255, 0.15);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .setting-value-badge {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .setting-value-badge {
     background: rgba(255, 255, 255, 0.1);
     border-color: rgba(255, 255, 255, 0.18);
     color: #f4f7fc;
   }
 
-  :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel .wallpaper-thumb {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .wallpaper-thumb {
     background: rgba(255, 255, 255, 0.06);
     border-color: rgba(255, 255, 255, 0.14);
   }
 
-  :is(
-    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
-    body.has-wallpaper[data-wallpaper-surface="dark"],
-    html[data-color-scheme="dark"] body.has-wallpaper
-  ) .settings-panel .clock-preview-chip {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .clock-preview-chip {
     border-color: rgba(255, 255, 255, 0.28);
     background-color: rgba(255, 255, 255, 0.14);
     background-image: linear-gradient(
@@ -6229,58 +6077,34 @@
     color: #ffffff;
   }
 
-  /* White pearl sliders & frosted white switches for crystal & dark wallpaper panels */
-  :is(
-    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
-    body.has-wallpaper[data-wallpaper-surface="dark"],
-    html[data-color-scheme="dark"] body.has-wallpaper
-  ) .settings-panel .range-slider::-webkit-slider-thumb {
+  /* White pearl sliders & frosted white switches for dark wallpaper panels */
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .range-slider::-webkit-slider-thumb {
     background: #ffffff;
     border: 1.5px solid rgba(255, 255, 255, 0.9);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
   }
 
-  :is(
-    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
-    body.has-wallpaper[data-wallpaper-surface="dark"],
-    html[data-color-scheme="dark"] body.has-wallpaper
-  ) .settings-panel .range-slider::-moz-range-thumb {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .range-slider::-moz-range-thumb {
     background: #ffffff;
     border: 1.5px solid rgba(255, 255, 255, 0.9);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
   }
 
-  :is(
-    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
-    body.has-wallpaper[data-wallpaper-surface="dark"],
-    html[data-color-scheme="dark"] body.has-wallpaper
-  ) .settings-panel .setting-switch {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .setting-switch {
     background: rgba(255, 255, 255, 0.14);
     border-color: rgba(255, 255, 255, 0.28);
   }
 
-  :is(
-    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
-    body.has-wallpaper[data-wallpaper-surface="dark"],
-    html[data-color-scheme="dark"] body.has-wallpaper
-  ) .settings-panel .setting-switch::before {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .setting-switch::before {
     background: rgba(255, 255, 255, 0.85);
   }
 
-  :is(
-    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
-    body.has-wallpaper[data-wallpaper-surface="dark"],
-    html[data-color-scheme="dark"] body.has-wallpaper
-  ) .settings-panel .setting-switch:checked {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .setting-switch:checked {
     background: rgba(255, 255, 255, 0.36);
     border-color: rgba(255, 255, 255, 0.54);
   }
 
-  :is(
-    html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]),
-    body.has-wallpaper[data-wallpaper-surface="dark"],
-    html[data-color-scheme="dark"] body.has-wallpaper
-  ) .settings-panel .setting-switch:checked::before {
+  html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .setting-switch:checked::before {
     background: #ffffff;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
   }
