@@ -828,11 +828,12 @@
       const assets = window.__wallpaperAssets;
       const appearanceOptions = { id: active?.id, overlayStrength, surfaceMode: 'unified-v1' };
       const appearanceKey = assets?.getStartupAppearanceKey?.({ ...appearanceOptions, readabilityStrength });
-      let appearance = appearanceKey ? assets.getStartupAppearance?.(appearanceKey) : null;
+      const colorScheme = html.dataset.colorScheme;
+      let appearance = appearanceKey ? assets.getStartupAppearance?.(appearanceKey, colorScheme) : null;
       // Older snapshots used the boolean "on" key for full protection only.
       if (!appearance && appearanceKey && readabilityStrength === 100) {
         const legacyKey = assets.getStartupAppearanceKey({ ...appearanceOptions, readability: true });
-        appearance = assets.getStartupAppearance?.(legacyKey);
+        appearance = assets.getStartupAppearance?.(legacyKey, colorScheme);
       }
       if (appearance) {
         if (/^#[0-9a-f]{6}$/i.test(appearance.bgColor || '')) {

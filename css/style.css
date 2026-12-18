@@ -5316,13 +5316,38 @@
     pointer-events: none;
   }
 
+  /* White ink over wallpaper needs a gentler reflection than the solid light theme. */
+  html[data-color-scheme="light"][data-search-glass="classic"] {
+    --light-glass-sheen: linear-gradient(180deg, rgba(237, 248, 255, 0.16), rgba(237, 248, 255, 0.02) 60%, rgba(245, 251, 255, 0.06));
+    --light-glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.52), inset 0 -1px 2px rgba(255, 255, 255, 0.12);
+  }
+
+  html[data-color-scheme="light"][data-search-glass="crystal"] {
+    --light-glass-sheen: linear-gradient(180deg, rgba(242, 251, 255, 0.13), transparent 52%);
+    --light-glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(214, 236, 255, 0.23);
+  }
+
+  :is(
+    html[data-color-scheme="light"][data-startup-background="wallpaper"]:not([data-startup-wallpaper-search-tone="dark"]),
+    html[data-color-scheme="light"] body.has-wallpaper:not([data-wallpaper-search-tone="dark"])
+  ) :is(.search-input-wrapper, .wallpaper-attribution-link) {
+    --wallpaper-search-saturation: 0.82;
+    --attribution-opacity: 1;
+    --attribution-hover-bg: color-mix(in srgb, var(--wallpaper-input-bg) 86%, #101c2c);
+    --search-motto-ink: color-mix(in srgb, var(--wallpaper-motto-text) 20%, var(--wallpaper-text-color));
+    --search-glass-sheen: var(--light-glass-sheen, linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 42%));
+    --search-glass-inner-shadow: var(--light-glass-edge, inset 0 1px 0 rgba(255, 255, 255, 0.28));
+    --search-glass-wallpaper-border: rgba(255, 255, 255, 0.40);
+    --search-control-glow: linear-gradient(rgba(255, 255, 255, 0.12), transparent);
+  }
+
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .search-input-wrapper::before {
     box-sizing: border-box;
     border-radius: var(--radius-ui);
     background-color: var(--wallpaper-input-bg);
     background-image: var(--search-glass-sheen);
-    backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));
-    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));
+    backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-search-backdrop-brightness, 1));
+    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-search-backdrop-brightness, 1));
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .search-input-wrapper::after {
@@ -5362,7 +5387,7 @@
 
   html[data-startup-background="wallpaper"] .search-motto,
   body.has-wallpaper .search-motto {
-    color: var(--wallpaper-motto-text);
+    color: var(--search-motto-ink, var(--wallpaper-motto-text));
   }
 
   html[data-startup-background="wallpaper"] .engine-toggle,
@@ -5446,16 +5471,16 @@
     background-image: var(--search-glass-sheen);
     border-color: color-mix(in srgb, var(--search-glass-wallpaper-border) 72%, var(--wallpaper-surface-border));
     color: var(--wallpaper-text-color);
-    backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));
-    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-search-backdrop-brightness, 1));
+    backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-search-backdrop-brightness, 1));
+    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-search-backdrop-brightness, 1));
     box-shadow: var(--search-glass-inner-shadow), var(--shadow-sm);
-    opacity: 0.76;
+    opacity: var(--attribution-opacity, 0.76);
   }
 
   body.has-wallpaper .wallpaper-attribution-link:hover,
   body.has-wallpaper .wallpaper-attribution-link:focus-visible {
     opacity: 1;
-    background-color: var(--wallpaper-button-hover-bg);
+    background-color: var(--attribution-hover-bg, var(--wallpaper-button-hover-bg));
     border-color: var(--wallpaper-search-focus-stroke);
   }
 
@@ -5586,8 +5611,8 @@
     background-image: linear-gradient(rgba(255, 255, 255, 0.055), transparent);
     border-color: color-mix(in srgb, var(--search-glass-wallpaper-border) 72%, var(--wallpaper-surface-border));
     color: var(--wallpaper-text-color);
-    backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-menu-backdrop-brightness));
-    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(168%) brightness(var(--wallpaper-menu-backdrop-brightness));
+    backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-menu-backdrop-brightness));
+    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-menu-backdrop-brightness));
     box-shadow: var(--search-glass-inner-shadow), var(--shadow-lg);
   }
 

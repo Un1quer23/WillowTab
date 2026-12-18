@@ -844,7 +844,7 @@ async function searchScene(page, scene) {
     canvas.height = innerHeight;
     const ctx = canvas.getContext('2d');
     const submit = document.querySelector('#search-submit').getBoundingClientRect();
-    ctx.fillStyle = ({ rose: '#d95b7a', white: '#fff', dark: '#142536', snow: '#e0e8f0' })[id] || '#000';
+    ctx.fillStyle = ({ rose: '#d95b7a', white: '#fff', dark: '#142536', snow: '#e0e8f0', amber: '#a46a2c' })[id] || '#000';
     ctx.fillRect(0, 0, innerWidth, innerHeight);
     ctx.fillStyle = 'white';
     if (id === 'clear-slot') {
@@ -1142,6 +1142,129 @@ async function checkSearchGlass(page) {
   assert.deepStrictEqual(await vars(), [], 'solid mode retained inline menu styles');
 }
 
+// #26: check the actual light reflection, including live changes while the menu is open.
+async function checkLightWallpaperGlass(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
+  await page.evaluate(() => {
+    window.__theme.set('auto');
+    window.__willowPreferences.write('overlayStrength', 0);
+  });
+  await searchScene(page, 'amber');
+  await openSearchMenu(page);
+  const wrapper = page.locator('.search-input-wrapper');
+  const read = () => wrapper.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map(animation => animation.finished));
+    const bar = getComputedStyle(el, '::before');
+    const menu = getComputedStyle(el.querySelector('#engine-dropdown'));
+    const attribution = getComputedStyle(document.querySelector('#wallpaper-attribution-link'));
+    if (attribution.backgroundImage !== bar.backgroundImage || attribution.backdropFilter !== bar.backdropFilter) {
+      throw new Error('Bing attribution and search glass diverged');
+    }
+    return {
+      motto: getComputedStyle(el.querySelector('.search-motto')).color,
+      bg: bar.backgroundColor, sheen: bar.backgroundImage, filter: bar.backdropFilter,
+      menu: menu.backgroundColor, menuFilter: menu.backdropFilter,
+    };
+  });
+  const pendingFilter = await wrapper.evaluate(el => {
+    const tone = document.body.dataset.wallpaperSearchTone;
+    delete document.body.dataset.wallpaperSearchTone;
+    const filter = getComputedStyle(el, '::before').backdropFilter;
+    document.body.dataset.wallpaperSearchTone = tone;
+    return filter;
+  });
+  assert(pendingFilter.includes('saturate(0.82)'), 'pending wallpaper flashed the old glass');
+  const sheens = new Set();
+  for (const style of ['minimal', 'crystal', 'classic']) {
+    await page.evaluate(value => window.__willowPreferences.write('searchGlassStyle', value), style);
+    await page.waitForFunction(value => document.documentElement.dataset.searchGlass === value, style);
+    const glass = await read();
+    assert(glass.filter.includes('saturate(0.82)') && glass.menuFilter.includes('saturate(0.82)'));
+    sheens.add(glass.sheen);
+    await menuContrast(page, 'light amber ' + style);
+  }
+  assert.strictEqual(sheens.size, 3);
+  const light = await read();
+  const screenshot = await wrapper.screenshot({ style: '.search-motto { visibility: hidden; }' });
+  const gradient = await page.evaluate(async png => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const sample = y => {
+      const [r, g, b] = ctx.getImageData(img.width / 2, y, 1, 1).data;
+      return window.__willowColor.rgbToOklch({ r, g, b });
+    };
+    return { delta: Math.abs(sample(6).l - sample(img.height - 7).l), chroma: sample(img.height / 2).c };
+  }, screenshot.toString('base64'));
+  assert(gradient.delta < 0.08 && gradient.chroma < 0.075, 'heavy amber reflection ' + JSON.stringify(gradient));
+
+  // Inspect startup CSS before main.js can resample the decoded image.
+  async function firstFrame(colorScheme, legacy = false) {
+    const tab = await page.context().newPage();
+    try {
+      await tab.emulateMedia({ colorScheme });
+      if (legacy) await tab.addInitScript(() => {
+        const key = 'wallpaper-startup-appearance';
+        const old = JSON.parse(localStorage.getItem(key));
+        delete old.colorScheme;
+        delete old.alternateGlass;
+        localStorage.setItem(key, JSON.stringify(old));
+      });
+      await tab.route('**/js/main.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+      await tab.goto(page.url());
+      return await tab.locator('.search-input-wrapper').evaluate(el => {
+        const bar = getComputedStyle(el, '::before');
+        return {
+          bg: bar.backgroundColor, sheen: bar.backgroundImage, filter: bar.backdropFilter,
+          motto: getComputedStyle(el.querySelector('.search-motto')).color,
+        };
+      });
+    } finally {
+      await tab.close();
+    }
+  }
+  const barOnly = ({ bg, sheen, filter, motto }) => ({ bg, sheen, filter, motto });
+  const waitSaved = scheme => page.waitForFunction(value =>
+    JSON.parse(localStorage.getItem('wallpaper-startup-appearance'))?.colorScheme === value, scheme);
+  await waitSaved('light');
+  const earlyDark = await firstFrame('dark');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForSelector('html[data-color-scheme="dark"]');
+  const dark = await read();
+  assert.deepStrictEqual(earlyDark, barOnly(dark), 'light to dark first frame');
+  assert(dark.filter.includes('saturate(1.68)') && dark.menuFilter.includes('saturate(1.68)'));
+  assert.notStrictEqual(dark.bg, light.bg);
+  assert.notStrictEqual(dark.menu, light.menu);
+  await waitSaved('dark');
+  assert.deepStrictEqual(await firstFrame('light'), barOnly(light), 'dark to light first frame');
+  assert.notStrictEqual((await firstFrame('light', true)).bg, dark.bg, 'upgrades must discard stale glass');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForSelector('html[data-color-scheme="light"]');
+  assert.deepStrictEqual(await read(), light, 'system theme did not restore light wallpaper glass');
+  await waitSaved('light');
+  await page.reload({ waitUntil: 'networkidle' });
+  await openSearchMenu(page);
+  assert.deepStrictEqual(await read(), light, 'reloaded glass should match the live theme');
+  await page.keyboard.press('Escape');
+  // Render the real attribution element over the same controlled amber pixels.
+  await page.evaluate(() => {
+    document.querySelector('#wallpaper-attribution').hidden = false;
+    document.querySelector('#wallpaper-attribution-text').textContent = 'Bing · Amber evening';
+  });
+  const link = '#wallpaper-attribution-link';
+  assert((await controlContrast(page, link)).ratio >= 4.5, 'amber attribution contrast');
+  await page.hover(link);
+  assert((await controlContrast(page, link + ':hover')).ratio >= 4.5, 'amber attribution hover contrast');
+  await page.mouse.move(0, 0);
+  await searchScene(page, 'white');
+  assert((await read()).filter.includes('saturate(1.68)'), 'dark ink should retain the original frost');
+}
+
 async function checkFollowup(browser, baseUrl, errors) {
   for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
     async function runIsolated(check) {
@@ -1162,6 +1285,7 @@ async function checkFollowup(browser, baseUrl, errors) {
       await checkOverlayReadability(page);
     });
     await runIsolated(checkSearchGlass);
+    await runIsolated(checkLightWallpaperGlass);
     await runIsolated(checkWallpaperInteractionContrast);
   }
 }
