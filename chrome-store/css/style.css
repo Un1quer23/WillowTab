@@ -2595,15 +2595,15 @@
     transition: opacity var(--duration-fast) ease, transform var(--duration-fast) var(--ease-out-expo);
   }
 
-  .settings-nav-item:hover {
-    background: color-mix(in srgb, var(--panel-input-bg) 56%, transparent);
-    border-color: rgba(255, 255, 255, 0.48);
+  .settings-nav-item:not(.active):hover {
+    background: color-mix(in srgb, var(--panel-input-bg) 34%, transparent);
+    border-color: transparent;
     color: var(--panel-control-hover-text);
   }
 
-  html[data-color-scheme="dark"] .settings-nav-item:hover {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.14);
+  html[data-color-scheme="dark"] .settings-nav-item:not(.active):hover {
+    background: rgba(255, 255, 255, 0.055);
+    border-color: transparent;
     color: #ffffff;
   }
 
@@ -2640,10 +2640,10 @@
     pointer-events: none;
     opacity: 0;
     transition:
-      transform 240ms var(--ease-spring),
-      width 240ms var(--ease-spring),
-      height 240ms var(--ease-spring),
-      opacity 140ms ease;
+      transform 200ms var(--ease-out),
+      width 200ms var(--ease-out),
+      height 200ms var(--ease-out),
+      opacity 120ms ease;
     will-change: transform, width;
   }
 
@@ -2827,13 +2827,13 @@
   }
 
   .settings-pane.is-pane-entering {
-    animation: settingsPaneEnter 180ms var(--ease-out-expo);
+    animation: settingsPaneEnter 140ms var(--ease-out);
   }
 
   @keyframes settingsPaneEnter {
     from {
-      opacity: 0;
-      transform: translateY(4px);
+      opacity: 0.85;
+      transform: translateY(2px);
     }
     to {
       opacity: 1;
@@ -3228,9 +3228,9 @@
     text-align: center;
   }
 
-  .mode-option:not(:disabled):not([aria-disabled="true"]):hover,
-  .theme-option:not(:disabled):not([aria-disabled="true"]):hover {
-    background: rgba(255, 255, 255, 0.42);
+  .mode-option:not(.active):not(:disabled):not([aria-disabled="true"]):hover,
+  .theme-option:not(.active):not(:disabled):not([aria-disabled="true"]):hover {
+    background: rgba(255, 255, 255, 0.30);
   }
 
   .settings-panel .mode-option:not(.active):not(:disabled):not([aria-disabled="true"]):hover,
@@ -3240,7 +3240,7 @@
 
   html[data-color-scheme="dark"] .settings-panel .mode-option:not(.active):not(:disabled):not([aria-disabled="true"]):hover,
   html[data-color-scheme="dark"] .settings-panel .theme-option:not(.active):not(:disabled):not([aria-disabled="true"]):hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.055);
     color: #ffffff;
   }
 
@@ -3398,12 +3398,12 @@
     transition: color var(--duration-fast) var(--ease-out-expo), background-color var(--duration-fast) var(--ease-out-expo), border-color var(--duration-fast) var(--ease-out-expo), box-shadow var(--duration-fast) var(--ease-out-expo);
   }
 
-  .wallpaper-tab:hover {
-    background: rgba(255, 255, 255, 0.42);
+  .wallpaper-tab:not(.active):hover {
+    background: rgba(255, 255, 255, 0.30);
   }
 
-  html[data-color-scheme="dark"] .wallpaper-tab:hover {
-    background: rgba(255, 255, 255, 0.08);
+  html[data-color-scheme="dark"] .wallpaper-tab:not(.active):hover {
+    background: rgba(255, 255, 255, 0.055);
     color: #ffffff;
   }
 
@@ -5794,8 +5794,8 @@
   }
 
   html[data-color-scheme="light"] body.has-wallpaper[data-wallpaper-surface="light"]:not([data-wallpaper-panel-tone="light"]) .settings-panel :is(.settings-nav-item, .mode-option, .theme-option, .wallpaper-tab):not(.active):not(:disabled):not([aria-disabled="true"]):hover {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.075);
+    border-color: transparent;
     color: #ffffff;
   }
 
@@ -6041,8 +6041,8 @@
   }
 
   :is(body.has-wallpaper[data-wallpaper-surface="dark"], html[data-color-scheme="dark"] body.has-wallpaper) .settings-panel :is(.settings-nav-item, .mode-option, .theme-option, .wallpaper-tab):not(.active):not(:disabled):not([aria-disabled="true"]):hover {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.065);
+    border-color: transparent;
     color: #ffffff;
   }
 
@@ -6334,6 +6334,13 @@
     background: transparent;
     border-color: transparent;
     box-shadow: none;
+    transition: color var(--duration-fast) var(--ease-out), background-color 140ms ease-out;
+  }
+
+  :is(.settings-nav, .mode-toggle, .theme-options, .wallpaper-tabs).is-indicator-instant > .segment-indicator,
+  :is(.settings-nav, .mode-toggle, .theme-options, .wallpaper-tabs).has-segment-indicator.is-indicator-instant:has(> .segment-indicator.is-visible) > .active,
+  :is(.settings-nav, .mode-toggle, .theme-options, .wallpaper-tabs).has-segment-indicator.is-indicator-instant:has(> .segment-indicator.is-visible) > .active:hover {
+    transition: none;
   }
 
   /* Double high-contrast focus rings across canvas and panels */
