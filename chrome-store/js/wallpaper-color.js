@@ -151,11 +151,22 @@
         if (context.readability && (vignetteAlpha > 0 || protectionAlpha > 0)) {
           const cssX = region.left + (x + 0.5) / dpr;
           const cssY = region.top + (y + 0.5) / dpr;
-          if (vignetteAlpha > 0) {
+          if (context.searchLayers) {
+            // Mirror the two ellipses and three-stop vignette on .newtab-stage::after.
+            const u = cssX / viewportWidth;
+            const v = cssY / viewportHeight;
+            const edge = Math.hypot((u - 0.5) / 1.22, (v - 0.5) / 1.12);
+            const vertical = 0.04 * clamp(1 - v / 0.24) + 0.12 * clamp((v - 0.74) / 0.26);
+            const fade = (1 - vertical * context.readabilityScale)
+              * (1 - 0.14 * context.readabilityScale * clamp((edge - 0.58) / 0.42));
+            const distance = Math.hypot((u - 0.5) / 0.68, (v - 0.42) / 0.54);
+            color = composite({ r: color.r * fade, g: color.g * fade, b: color.b * fade },
+              { ...protection, a: protectionAlpha * clamp(1 - distance / 0.66) });
+          } else if (vignetteAlpha > 0) {
             const bottomAlpha = vignetteAlpha * clamp(cssY / viewportHeight);
             color = composite(color, { r: 0, g: 0, b: 0, a: bottomAlpha });
           }
-          if (protectionAlpha > 0) {
+          if (!context.searchLayers && protectionAlpha > 0) {
             const distance = Math.hypot(cssX - originX, cssY - originY);
             const localAlpha = protectionAlpha * clamp(1 - distance / radialStop);
             color = composite(color, { ...protection, a: localAlpha });
@@ -298,6 +309,142 @@
     };
   }
 
+  // Include the filter halo while drawing, but never include it in the statistics.
+  function sampleBackdrop(image, rect, context, includeTextPeak = false) {
+    const { viewport } = context;
+    const { dpr } = viewport;
+    const scale = Math.max(viewport.width / image.naturalWidth, viewport.height / image.naturalHeight);
+    const drawnWidth = image.naturalWidth * scale;
+    const drawnHeight = image.naturalHeight * scale;
+    const offsetX = (viewport.width - drawnWidth) / 2;
+    const offsetY = (viewport.height - drawnHeight) / 2;
+    const halo = Math.max(48, (context.blurRadius || 16) * 3);
+    const expanded = {
+      left: rect.left - halo,
+      top: rect.top - halo,
+      width: rect.width + halo * 2,
+      height: rect.height + halo * 2,
+    };
+    const source = document.createElement('canvas');
+    source.width = Math.max(1, Math.ceil(expanded.width * dpr));
+    source.height = Math.max(1, Math.ceil(expanded.height * dpr));
+    const sourceContext = source.getContext('2d', { willReadFrequently: true });
+    sourceContext.drawImage(
+      image,
+      (offsetX - expanded.left) * dpr,
+      (offsetY - expanded.top) * dpr,
+      drawnWidth * dpr,
+      drawnHeight * dpr,
+    );
+    const layered = sourceContext.getImageData(0, 0, source.width, source.height);
+    applyBackdropLayers(layered, expanded, context);
+    sourceContext.putImageData(layered, 0, 0);
+    const width = Math.max(1, Math.round(rect.width * dpr));
+    const height = Math.max(1, Math.round(rect.height * dpr));
+    const edge = Math.round(halo * dpr);
+    function crop(radius) {
+      const { canvas, fallback } = blurCanvas(source, radius * dpr);
+      const pixels = canvas.getContext('2d').getImageData(edge, edge, width, height);
+      return { pixels, fallback };
+    }
+    const result = crop(context.blurRadius || 16);
+    // Canvas blur attenuates small highlights more than Chromium's compositor.
+    if (includeTextPeak) result.textPixels = crop(12).pixels;
+    return result;
+  }
+
+  function analyzeMenuSurface(context, menu, isDarkMenu) {
+    if (!context.image?.naturalWidth || !menu.clientWidth || !menu.clientHeight) return null;
+    // Use final layout coordinates even while the opening transform is animating.
+    const parent = getStageRect(menu.offsetParent);
+    const rect = {
+      left: parent.left + menu.offsetLeft + menu.clientLeft,
+      top: parent.top + menu.offsetTop + menu.clientTop,
+      width: menu.clientWidth,
+      height: menu.clientHeight,
+    };
+    const bounds = menu.getBoundingClientRect();
+    const sx = menu.offsetWidth / bounds.width;
+    const sy = menu.offsetHeight / bounds.height;
+    const regions = [];
+    function include(box) {
+      regions.push({
+        left: (box.left - bounds.left) * sx - menu.clientLeft,
+        top: (box.top - bounds.top) * sy - menu.clientTop,
+        right: (box.right - bounds.left) * sx - menu.clientLeft,
+        bottom: (box.bottom - bounds.top) * sy - menu.clientTop,
+      });
+    }
+    for (const el of menu.querySelectorAll('.engine-dropdown-name, .engine-dropdown-icon, .engine-dropdown-kbd')) {
+      include(el.getBoundingClientRect());
+      if (el.classList.contains('engine-dropdown-name')) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        include(range.getBoundingClientRect());
+      }
+    }
+    const active = menu.querySelector('.engine-dropdown-item.active');
+    if (active) {
+      const box = active.getBoundingClientRect();
+      const right = box.right - parseFloat(getComputedStyle(active).paddingRight) / sx;
+      const y = (box.top + box.bottom) / 2;
+      include({ left: right - 6 / sx, right, top: y - 3 / sy, bottom: y + 3 / sy });
+    }
+
+    const { pixels, textPixels } = sampleBackdrop(context.image, rect, context, true);
+    const { width, height, data } = pixels;
+    const histogram = new Uint32Array(256);
+    for (let i = 0; i < data.length; i += 4) {
+      histogram[Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])]++;
+    }
+    let rank = Math.ceil(width * height * (isDarkMenu ? 0.92 : 0.08));
+    let bin = 0;
+    while (rank > histogram[bin]) rank -= histogram[bin++];
+
+    const api = colorApi();
+    let textExtreme = null;
+    let extreme = isDarkMenu ? -Infinity : Infinity;
+    const text = textPixels.data;
+    for (const region of regions) {
+      const endX = Math.min(width, Math.ceil(region.right));
+      const endY = Math.min(height, Math.ceil(region.bottom));
+      for (let y = Math.max(0, Math.floor(region.top)); y < endY; y++) {
+        for (let x = Math.max(0, Math.floor(region.left)); x < endX; x++) {
+          const i = (y * width + x) * 4;
+          const rgb = { r: text[i], g: text[i + 1], b: text[i + 2] };
+          const value = api.relativeLuminance(api.filterWallpaperGlass(rgb, 1));
+          if (isDarkMenu ? value > extreme : value < extreme) {
+            extreme = value;
+            textExtreme = rgb;
+          }
+        }
+      }
+    }
+    return textExtreme ? { percentile: bin / 255, textExtreme } : null;
+  }
+
+  function analyzeClearSurface(context, rect, darkInk) {
+    const key = JSON.stringify([
+      'clear', context.wallpaperId, context.viewport, context.overlayAlpha, context.readabilityScale,
+      context.searchGlassStyle, context.settingsPreviewOpen, rect.left, rect.top, rect.width, rect.height,
+      context.protectionColor, context.inputColor, context.backdropBrightness, darkInk,
+    ]);
+    if (analysisCache.has(key)) return analysisCache.get(key);
+    const { pixels } = sampleBackdrop(context.image, rect, { ...context, readabilityScale: 1 });
+    const { data } = pixels;
+    const api = colorApi();
+    for (let i = 0; i < data.length; i += 4) {
+      const rgb = api.filterWallpaperGlass({ r: data[i], g: data[i + 1], b: data[i + 2] }, context.backdropBrightness);
+      data[i] = rgb.r;
+      data[i + 1] = rgb.g;
+      data[i + 2] = rgb.b;
+    }
+    const surface = surfaceLimits(pixels, null, [context.inputColor]).surfaces[darkInk ? 0 : 1];
+    analysisCache.set(key, surface);
+    if (analysisCache.size > ANALYSIS_CACHE_LIMIT) analysisCache.delete(analysisCache.keys().next().value);
+    return surface;
+  }
+
   function cacheKey(context) {
     const controls = Object.entries(context.controls || {}).map(([name, control]) => {
       const visualRect = getStageRect(control.visual);
@@ -338,11 +485,6 @@
       dpr,
     };
     const normalizedContext = { ...context, viewport };
-    const scale = Math.max(viewport.width / image.naturalWidth, viewport.height / image.naturalHeight);
-    const drawnWidth = image.naturalWidth * scale;
-    const drawnHeight = image.naturalHeight * scale;
-    const offsetX = (viewport.width - drawnWidth) / 2;
-    const offsetY = (viewport.height - drawnHeight) / 2;
     const halo = Math.max(48, (context.blurRadius || 16) * 3);
     const results = {};
     let usedBlurFallback = false;
@@ -351,47 +493,9 @@
       const visualRect = getStageRect(control.visual);
       const svgRect = getStageRect(control.svg);
       if (!svgRect || !visualRect.width || !visualRect.height) continue;
-      const expanded = {
-        left: visualRect.left - halo,
-        top: visualRect.top - halo,
-        width: visualRect.width + halo * 2,
-        height: visualRect.height + halo * 2,
-      };
-      const source = document.createElement('canvas');
-      source.width = Math.max(1, Math.ceil(expanded.width * dpr));
-      source.height = Math.max(1, Math.ceil(expanded.height * dpr));
-      const sourceContext = source.getContext('2d', { willReadFrequently: true });
-      sourceContext.drawImage(
-        image,
-        (offsetX - expanded.left) * dpr,
-        (offsetY - expanded.top) * dpr,
-        drawnWidth * dpr,
-        drawnHeight * dpr,
-      );
-      const layered = sourceContext.getImageData(0, 0, source.width, source.height);
-      applyBackdropLayers(layered, expanded, normalizedContext);
-      sourceContext.putImageData(layered, 0, 0);
-      const blurred = blurCanvas(source, (context.blurRadius || 16) * dpr);
-      usedBlurFallback ||= blurred.fallback;
-
-      const width = Math.max(1, Math.round(visualRect.width * dpr));
-      const height = Math.max(1, Math.round(visualRect.height * dpr));
-      const crop = document.createElement('canvas');
-      crop.width = width;
-      crop.height = height;
-      const cropContext = crop.getContext('2d', { willReadFrequently: true });
-      cropContext.drawImage(
-        blurred.canvas,
-        Math.round(halo * dpr),
-        Math.round(halo * dpr),
-        width,
-        height,
-        0,
-        0,
-        width,
-        height,
-      );
-      const pixels = cropContext.getImageData(0, 0, width, height);
+      const { pixels, fallback } = sampleBackdrop(image, visualRect, normalizedContext);
+      usedBlurFallback ||= fallback;
+      const { width, height } = pixels;
       const backdropBrightness = Number.isFinite(context.backdropBrightness) ? context.backdropBrightness : 1;
       if (backdropBrightness !== 1) {
         const data = pixels.data;
@@ -772,6 +876,8 @@
 
   const api = {
     getStageRect,
+    analyzeMenuSurface,
+    analyzeClearSurface,
     analyzeControlSurface,
     analyzeTextSurface,
     solveControlPair,

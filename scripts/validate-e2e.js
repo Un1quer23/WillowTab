@@ -836,6 +836,257 @@ async function checkWallpaperInteractionContrast(page, errors) {
   await check('19 hover', '#search-glass-options .theme-option.active:hover', 5);
 }
 
+// #24: align adversarial patches to the actual menu and hidden clear slot.
+async function searchScene(page, scene) {
+  await page.evaluate(async (id) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
+    const ctx = canvas.getContext('2d');
+    const submit = document.querySelector('#search-submit').getBoundingClientRect();
+    ctx.fillStyle = ({ rose: '#d95b7a', white: '#fff', dark: '#142536', snow: '#e0e8f0' })[id] || '#000';
+    ctx.fillRect(0, 0, innerWidth, innerHeight);
+    ctx.fillStyle = 'white';
+    if (id === 'clear-slot') {
+      ctx.fillRect(submit.left - 82, submit.top + submit.height / 2 - 70, 130, 140);
+    } else if (id === 'split') {
+      ctx.fillRect(0, submit.bottom + 14, innerWidth, innerHeight);
+    } else if (id === 'snow') {
+      // Mixed snow with dark subjects across the clock/search band.
+      ctx.fillStyle = '#242a34';
+      for (let x = 0; x < innerWidth; x += 180) ctx.fillRect(x, innerHeight * 0.30, 90, innerHeight * 0.42);
+    } else if (id === 'text' || id === 'edge') {
+      const menu = document.querySelector('#engine-dropdown');
+      const label = menu.querySelector('.engine-dropdown-item:not(.active) .engine-dropdown-name').getBoundingClientRect();
+      const box = menu.getBoundingClientRect();
+      const x = id === 'text' ? label.left + label.width / 2 : box.right;
+      const y = id === 'text' ? label.top + label.height / 2 : box.top;
+      ctx.fillRect(Math.round(x) - 30, Math.round(y) - 30, 60, 60);
+    }
+    await window.__wallpaperAssets.addWallpaper({ id, data: canvas.toDataURL() }, null, true);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, scene);
+  await page.waitForFunction((id) => {
+    const snapshot = JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}');
+    return snapshot.key?.startsWith(id + '|') && !!document.querySelector('.wallpaper-image.is-ready');
+  }, scene);
+}
+
+async function openSearchMenu(page) {
+  await page.mouse.move(0, 0);
+  await page.focus('#engine-toggle');
+  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector('.engine-dropdown-item.active:focus-visible');
+}
+
+// Measure the rendered background across each label, including both sides of a local peak.
+async function menuContrast(page, scene) {
+  const menu = page.locator('#engine-dropdown');
+  const labels = await menu.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return Array.from(el.querySelectorAll('.engine-dropdown-name, .engine-dropdown-kbd'), (label) => {
+      const r = label.getBoundingClientRect();
+      const css = getComputedStyle(label);
+      return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height, color: css.color, name: label.textContent };
+    });
+  });
+  const png = await menu.screenshot({
+    style: '#engine-dropdown * { -webkit-text-fill-color: transparent; text-shadow: none; }',
+  });
+  const ratios = await page.evaluate(async ({ image, boxes }) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + image;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const pixels = ctx.getImageData(0, 0, img.width, img.height).data;
+    return boxes.map(({ x, y, w, h, color }) => {
+      const ink = window.__willowWallpaperColor.normalizeColor(color);
+      let worst = Infinity;
+      for (let j = Math.ceil(y + 3); j <= y + h - 3; j += 2) {
+        for (let i = Math.ceil(x + 3); i <= x + w - 3; i += 2) {
+          const k = (j * img.width + i) * 4;
+          worst = Math.min(worst, window.__willowColor.contrast(ink, { r: pixels[k], g: pixels[k + 1], b: pixels[k + 2] }));
+        }
+      }
+      return worst;
+    });
+  }, { image: png.toString('base64'), boxes: labels });
+  ratios.forEach((ratio, i) => assert(ratio >= 4.5 && Number.isFinite(ratio), `${scene} ${labels[i].name}: ${ratio}`));
+  return Math.min(...ratios);
+}
+
+async function checkSearchGlass(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  if (page.url().includes('/chrome-store/')) {
+    await page.addInitScript(() => {
+      window.chrome ||= {};
+      window.chrome.permissions = { async contains() { return true; } };
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+  }
+  const set = (key, value) => page.evaluate(([k, v]) => window.__willowPreferences.write(k, v), [key, value]);
+  await set('overlayStrength', 0);
+  await set('enableSuggestions', true);
+  const clear = '#search-clear-btn';
+  const input = '#search-input';
+  const badge = () => page.$eval(clear, (el) => {
+    const css = getComputedStyle(el, '::before');
+    const svg = getComputedStyle(el.querySelector('svg'));
+    return {
+      alpha: Number(getComputedStyle(el).getPropertyValue('--wallpaper-clear-scrim-alpha')),
+      fill: css.backgroundColor, size: parseFloat(css.width), shadow: svg.filter, stroke: parseFloat(svg.strokeWidth),
+    };
+  });
+
+  await searchScene(page, 'clear-slot');
+  const full = (await badge()).alpha;
+  assert(full > 0 && full <= 0.6, 'hidden clear slot must be precomputed');
+  const first = await page.evaluate(() => {
+    const original = CanvasRenderingContext2D.prototype.getImageData;
+    window.reads = 0;
+    CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+      window.reads++;
+      return original.apply(this, args);
+    };
+    const field = document.querySelector('#search-input');
+    field.value = 'x';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    const el = document.querySelector('#search-clear-btn');
+    return [el.offsetWidth, el.offsetHeight, getComputedStyle(el, '::before').backgroundColor];
+  });
+  assert.deepStrictEqual(first.slice(0, 2), [30, 30]);
+  assert(Math.abs(parseRgb(first[2]).a - full) < 0.005, 'first synchronous input missed its badge');
+  await page.focus(input);
+  await page.keyboard.press('End');
+  await page.keyboard.type('abc');
+  await page.keyboard.press('Backspace');
+  await page.click(clear);
+  await page.keyboard.type('x');
+  await page.mouse.move(0, 0);
+  assert.strictEqual(await page.evaluate(() => window.reads), 0, 'typing must not sample the canvas');
+  assert.strictEqual((await badge()).size, 22);
+  assert((await controlContrast(page, clear)).ratio >= 3);
+  // The store's browser-default engine has no suggestion endpoint.
+  if (page.url().includes('/chrome-store/')) {
+    await openSearchMenu(page);
+    await page.click('.engine-dropdown-item[data-index="1"]');
+  }
+  await page.fill(input, 'hi');
+  await page.waitForSelector('.has-suggestions');
+  assert.strictEqual(parseRgb((await badge()).fill).a, 0);
+  assert.strictEqual((await badge()).shadow, 'none');
+  await page.hover(clear);
+  assert(parseRgb((await badge()).fill).a > 0);
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.has-suggestions', { state: 'detached' });
+  assert(Math.abs(parseRgb((await badge()).fill).a - full) < 0.005);
+
+  if (page.url().includes('/chrome-store/')) {
+    await page.click('#engine-toggle');
+    await page.click('.engine-dropdown-item[data-index="0"]');
+  }
+
+  for (const strength of [50, 0, 100]) {
+    await set('readabilityStrength', strength);
+    await page.waitForFunction((v) => Number(document.documentElement.style.getPropertyValue('--wallpaper-readability-scale')) === v, strength / 100);
+    const state = await badge();
+    assert(Math.abs(state.alpha - full * strength / 100) < 0.001, `clear alpha at ${strength}%`);
+    assert.strictEqual(state.stroke, 1.75);
+    assert(state.shadow.includes('drop-shadow'));
+    await page.focus(input);
+    await page.keyboard.press('Tab');
+    assert.strictEqual((await badge()).size, 28);
+    await page.focus(input);
+    await page.hover(clear);
+    assert.strictEqual((await badge()).size, 28);
+    assert(parseRgb((await badge()).fill).a >= 0.18);
+    await page.mouse.move(0, 0);
+  }
+  for (const style of ['crystal', 'classic', 'minimal']) {
+    await set('searchGlassStyle', style);
+    await page.waitForFunction((name) => document.documentElement.dataset.searchGlass === name, style);
+    assert((await badge()).alpha > 0, 'missing clear scrim for ' + style);
+  }
+  await page.setViewportSize({ width: 1920, height: 1440 });
+  await page.waitForFunction(() => Number(document.documentElement.style.getPropertyValue('--wallpaper-clear-scrim-alpha')) === 0);
+  assert.strictEqual((await page.locator(clear).boundingBox()).width, 32);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForFunction((v) => Number(document.documentElement.style.getPropertyValue('--wallpaper-clear-scrim-alpha')) === v, full);
+  await page.waitForFunction((v) => Number(JSON.parse(localStorage.getItem('wallpaper-startup-appearance')).vars['--wallpaper-clear-scrim-alpha']) === v, full);
+  const next = await page.context().newPage();
+  // Read the startup snapshot before the module can recalculate it.
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await next.route('**/js/main.js', async route => { await gate; await route.continue(); });
+  await next.goto(page.url(), { waitUntil: 'commit' });
+  await next.waitForSelector('#search-input', { state: 'attached' });
+  const early = await next.evaluate(() => document.documentElement.style.getPropertyValue('--wallpaper-clear-scrim-alpha'));
+  release();
+  assert.strictEqual(Number(early), full, 'startup did not restore the hidden slot');
+  await next.waitForLoadState('networkidle');
+  await next.fill(input, 'x');
+  assert.strictEqual(await next.$eval(clear, el => Number(getComputedStyle(el).getPropertyValue('--wallpaper-clear-scrim-alpha'))), full);
+  await next.close();
+  await page.bringToFront();
+
+  const row = '.engine-dropdown-item[data-index="1"]';
+  for (const scene of ['rose', 'snow', 'dark', 'white', 'split', 'text', 'edge']) {
+    const patch = scene === 'text' || scene === 'edge';
+    if (patch) await openSearchMenu(page);
+    await searchScene(page, scene);
+    if (scene === 'rose') {
+      await page.focus(input);
+      assert.strictEqual((await badge()).alpha, 0, 'visible clear must lose its old scrim on rose');
+      const idle = await controlContrast(page, clear);
+      assert(idle.ratio >= 3 && idle.opacity === 1);
+      await page.keyboard.press('Tab');
+      const focused = await controlContrast(page, clear + ':focus-visible');
+      await page.focus(input);
+      await page.hover(clear);
+      const hover = await controlContrast(page, clear + ':hover');
+      for (const state of [focused, hover]) assert(state.opacity === 1 && state.ratio >= Math.max(3, idle.ratio - 0.1));
+      await maybeScreenshot(page, 'search-rose-hover.png');
+    }
+    if (!patch) await openSearchMenu(page);
+    if (patch) {
+      const alpha = await page.$eval('#engine-dropdown', el => parseFloat(getComputedStyle(el).getPropertyValue('--wallpaper-menu-bg-alpha')));
+      assert(scene === 'edge' ? alpha <= 0.40 : alpha > 0.46, `${scene} alpha ${alpha}`);
+      assert((await controlContrast(page, row)).ratio >= 4.5);
+      await menuContrast(page, scene + ' idle');
+      await page.hover(row);
+      assert((await controlContrast(page, row + ':hover')).ratio >= 4.5);
+      await menuContrast(page, scene + ' hover');
+    }
+    await page.keyboard.press('ArrowDown');
+    await page.hover('.engine-dropdown-item[data-index="2"]');
+    assert((await controlContrast(page, row + ':focus-visible')).ratio >= 4.5);
+    const states = await page.evaluate(() => ['.active', ':focus-visible', ':hover', '[data-index="3"]'].map((state) => {
+      const el = document.querySelector('.engine-dropdown-item' + state);
+      const css = getComputedStyle(el);
+      return [css.fontWeight, css.outlineWidth, getComputedStyle(el, '::after').width, css.backgroundColor, css.boxShadow];
+    }));
+    const [selected, focus, hover, normal] = states;
+    assert(selected[0] === '600' && selected[2] === '5.5px' && selected[4] !== 'none');
+    assert(focus[1] === '2px' && focus[4] !== 'none' && focus[3] === hover[3]);
+    assert(hover[0] === '400' && hover[4] === 'none' && parseRgb(hover[3]).a > 0);
+    assert(normal[0] === '400' && parseRgb(normal[3]).a === 0);
+    const worst = await menuContrast(page, scene + ' four states');
+    console.log(`#24 ${scene} minimum menu contrast ${worst.toFixed(2)}:1`);
+    await maybeScreenshot(page, 'search-' + scene + '.png');
+    await page.hover('.engine-dropdown-item.active');
+    await page.keyboard.press('Home');
+    const active = '.engine-dropdown-item.active:hover:focus-visible';
+    assert.strictEqual(await page.$eval(active, el => getComputedStyle(el).backgroundColor), selected[3]);
+    assert((await controlContrast(page, active)).ratio >= 4.5);
+    await page.keyboard.press('Escape');
+  }
+}
+
 async function checkFollowup(browser, baseUrl, errors) {
   for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
     async function runIsolated(check) {
@@ -855,6 +1106,7 @@ async function checkFollowup(browser, baseUrl, errors) {
       await checkFollowupLayout(page);
       await checkOverlayReadability(page);
     });
+    await runIsolated(checkSearchGlass);
     await runIsolated(checkWallpaperInteractionContrast);
   }
 }
