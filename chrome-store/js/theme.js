@@ -8,6 +8,7 @@
   const DEFAULT_CLOCK_SIZE = 'normal';
   const CLOCK_RENDER_SCHEMA_VERSION = 2;
   const DEFAULT_OVERLAY_STRENGTH = 5;
+  const { defaultReadabilityStrength, normalizeReadabilityStrength } = window.__willowPreferences;
   const DEFAULT_SHADOW_STRENGTH = 20;
   const DOT_GLYPHS = {
     0: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
@@ -819,20 +820,26 @@
       const rawOverlay = Number(settings.overlayStrength ?? DEFAULT_OVERLAY_STRENGTH);
       const overlayStrength = Number.isFinite(rawOverlay) ? Math.min(100, Math.max(0, rawOverlay)) : DEFAULT_OVERLAY_STRENGTH;
       html.style.setProperty('--startup-overlay-strength', overlayStrength / 100);
-      const appearanceKey = active?.id
-        ? window.__wallpaperAssets?.getStartupAppearanceKey?.({
-          id: active.id,
-          overlayStrength,
-          readability: true,
-          surfaceMode: 'unified-v1',
-        })
-        : '';
-      const appearance = appearanceKey ? window.__wallpaperAssets?.getStartupAppearance?.(appearanceKey) : null;
+      const readabilityStrength = normalizeReadabilityStrength(settings.readabilityStrength);
+      const readabilityScale = readabilityStrength / 100;
+      const readabilityActive = readabilityStrength > 0;
+      html.style.setProperty('--wallpaper-readability-scale', readabilityScale.toFixed(2));
+      html.style.setProperty('--wallpaper-vignette-alpha', (0.08 * readabilityScale).toFixed(3));
+      const assets = window.__wallpaperAssets;
+      const appearanceOptions = { id: active?.id, overlayStrength, surfaceMode: 'unified-v1' };
+      const appearanceKey = assets?.getStartupAppearanceKey?.({ ...appearanceOptions, readabilityStrength });
+      let appearance = appearanceKey ? assets.getStartupAppearance?.(appearanceKey) : null;
+      // Older snapshots used the boolean "on" key for full protection only.
+      if (!appearance && appearanceKey && readabilityStrength === 100) {
+        const legacyKey = assets.getStartupAppearanceKey({ ...appearanceOptions, readability: true });
+        appearance = assets.getStartupAppearance?.(legacyKey);
+      }
       if (appearance) {
         if (/^#[0-9a-f]{6}$/i.test(appearance.bgColor || '')) {
           html.style.setProperty('--startup-background-color', appearance.bgColor);
         }
-        html.dataset.startupWallpaperReadable = 'true';
+        if (readabilityActive) html.dataset.startupWallpaperReadable = 'true';
+        else delete html.dataset.startupWallpaperReadable;
         const unifiedTone = appearance.timeTone === 'dark' ? 'dark' : 'light';
         html.dataset.startupWallpaperTimeTone = unifiedTone;
         html.dataset.startupWallpaperSearchTone = unifiedTone;
@@ -847,7 +854,8 @@
         const effective = Number.isFinite(brightness) ? brightness * (1 - overlayStrength / 100) : 0;
         const lightSurface = Number.isFinite(brightness) && isLightWallpaperSurface(brightness, effective);
         const unifiedTone = lightSurface ? 'dark' : 'light';
-        html.dataset.startupWallpaperReadable = 'true';
+        if (readabilityActive) html.dataset.startupWallpaperReadable = 'true';
+        else delete html.dataset.startupWallpaperReadable;
         html.dataset.startupWallpaperTimeTone = unifiedTone;
         html.dataset.startupWallpaperSearchTone = unifiedTone;
         html.style.setProperty('--startup-wallpaper-text-color', lightSurface ? '#132336' : '#f4f8fc');
@@ -883,7 +891,9 @@
     clockSizes: CLOCK_SIZES,
     defaultClockSize: DEFAULT_CLOCK_SIZE,
     defaultOverlayStrength: DEFAULT_OVERLAY_STRENGTH,
+    defaultReadabilityStrength,
     defaultShadowStrength: DEFAULT_SHADOW_STRENGTH,
+    normalizeReadabilityStrength,
     setClockStyle,
     setClockSize,
     searchGlassStyles: SEARCH_GLASS_STYLES,

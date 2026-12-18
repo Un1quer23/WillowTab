@@ -99,10 +99,16 @@
     id,
     overlayStrength = 5,
     readability = true,
+    readabilityStrength,
     surfaceMode = 'unified-v1',
   } = {}) {
     if (!id) return '';
-    return `${id}|${Number(overlayStrength) || 0}|${readability ? 1 : 0}|${surfaceMode || 'unified-v1'}`;
+    const hasExplicitStrength = readabilityStrength !== undefined && readabilityStrength !== null && readabilityStrength !== '';
+    const numericStrength = Number(readabilityStrength);
+    const readabilityToken = hasExplicitStrength && Number.isFinite(numericStrength)
+      ? `r${window.__willowPreferences.normalizeReadabilityStrength(numericStrength)}`
+      : (readability ? 1 : 0);
+    return `${id}|${Number(overlayStrength) || 0}|${readabilityToken}|${surfaceMode || 'unified-v1'}`;
   }
 
   function getStartupAppearance(key) {

@@ -1,9 +1,11 @@
 (() => {
   const LEGACY_KEY = 'newtab-settings';
   const FIELD_PREFIX = 'newtab-setting:';
+  const READABILITY_STEP = 5;
+  const DEFAULT_READABILITY_STRENGTH = 100;
   const FIELDS = [
     'bgColor', 'lightPalette', 'darkPalette', 'searchGlassStyle',
-    'font', 'overlayStrength', 'shadowStrength', 'tabTitle',
+    'font', 'overlayStrength', 'readabilityStrength', 'shadowStrength', 'tabTitle',
     'clockStyle', 'clockSize', 'clockFormat', 'showSeconds',
     'searchMottoMode', 'searchMottoText',
     'enableSuggestions', 'bingEnabled',
@@ -11,6 +13,13 @@
   const listeners = new Set();
   let legacyRaw;
   let legacySettings = {};
+
+  function normalizeReadabilityStrength(value) {
+    if (value == null || value === '') return DEFAULT_READABILITY_STRENGTH;
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return DEFAULT_READABILITY_STRENGTH;
+    return Math.round(Math.min(100, Math.max(0, numeric)) / READABILITY_STEP) * READABILITY_STEP;
+  }
 
   function readLegacy() {
     try {
@@ -28,11 +37,14 @@
 
   function readEntry(field) {
     const raw = localStorage.getItem(FIELD_PREFIX + field);
-    if (raw !== null) {
-      const entry = JSON.parse(raw);
-      if (entry && Object.hasOwn(entry, 'value')) return entry;
+    let entry = raw === null ? null : JSON.parse(raw);
+    if (!entry || !Object.hasOwn(entry, 'value')) {
+      entry = { value: readLegacy()[field], version: '' };
     }
-    return { value: readLegacy()[field], version: '' };
+    if (field === 'readabilityStrength' && entry.value !== undefined) {
+      entry.value = normalizeReadabilityStrength(entry.value);
+    }
+    return entry;
   }
 
   function read() {
@@ -52,7 +64,7 @@
 
   function write(field, value) {
     localStorage.setItem(FIELD_PREFIX + field, JSON.stringify({
-      value,
+      value: field === 'readabilityStrength' ? normalizeReadabilityStrength(value) : value,
       version: crypto.randomUUID(),
     }));
     notify(field);
@@ -83,6 +95,8 @@
   });
 
   window.__willowPreferences = {
+    defaultReadabilityStrength: DEFAULT_READABILITY_STRENGTH,
+    normalizeReadabilityStrength,
     readLegacy,
     readEntry,
     read,

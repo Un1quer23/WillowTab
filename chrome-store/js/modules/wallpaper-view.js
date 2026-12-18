@@ -234,6 +234,14 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     return window.__willowColor.readableColor(surfaces, desired, endpoint, targetContrast).hex;
   }
 
+  function getReadabilityStrength() {
+    return window.__willowPreferences.normalizeReadabilityStrength(settings.readabilityStrength);
+  }
+
+  function getReadabilityScale() {
+    return getReadabilityStrength() / 100;
+  }
+
   function getActiveWallpaper() {
     if (settings.bgMode !== 'wallpaper') return null;
     if (settings.wallpaperSource === 'bing' && settings.bingEnabled) {
@@ -338,6 +346,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-menu-selected-text',
       '--wallpaper-surface-border',
       '--wallpaper-protection-bg',
+      '--wallpaper-vignette-alpha',
+      '--wallpaper-readability-scale',
       '--wallpaper-search-control-color',
       '--wallpaper-engine-color',
       '--wallpaper-submit-color',
@@ -361,10 +371,17 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     ].forEach((prop) => root.style.removeProperty(prop));
   }
 
-  function applyWallpaperMottoColor(textColor, inputSurfaceColor, inputAlpha, surfaceBrightness) {
+  function applyWallpaperMottoColor(
+    textColor,
+    inputSurfaceColor,
+    inputAlpha,
+    surfaceBrightness,
+    { readabilityScale = 1, neutralInputAlpha = null } = {},
+  ) {
     const colorApi = window.__willowColor;
     const primaryText = colorApi.parseHex(textColor);
     if (!primaryText) return inputAlpha;
+    const scale = Math.min(1, Math.max(0, Number(readabilityScale) || 0));
     const tone = Math.min(1, Math.max(0, surfaceBrightness)) * 255;
     const wallpaperSurface = { r: tone, g: tone, b: tone };
     const primaryLuminance = colorApi.relativeLuminance(primaryText);
@@ -372,7 +389,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       const surface = colorApi.mix(wallpaperSurface, inputSurfaceColor, alpha);
       return colorApi.contrast(primaryLuminance, colorApi.relativeLuminance(surface));
     };
-    let resolvedInputAlpha = inputAlpha;
+    let boostedInputAlpha = inputAlpha;
     const targetPrimaryContrast = 4.5;
     if (contrastAt(inputAlpha) < targetPrimaryContrast && contrastAt(1) >= targetPrimaryContrast) {
       let low = inputAlpha;
@@ -382,14 +399,16 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         if (contrastAt(middle) >= targetPrimaryContrast) high = middle;
         else low = middle;
       }
-      resolvedInputAlpha = high;
+      boostedInputAlpha = high;
     }
+    const baseInputAlpha = neutralInputAlpha == null ? inputAlpha : neutralInputAlpha;
+    const resolvedInputAlpha = baseInputAlpha + (boostedInputAlpha - baseInputAlpha) * scale;
     const inputSurface = colorApi.mix(wallpaperSurface, inputSurfaceColor, resolvedInputAlpha);
     const useDarkText = primaryLuminance < colorApi.relativeLuminance(inputSurface);
     const minAlpha = useDarkText ? 0.54 : 0.54;
     const maxAlpha = useDarkText ? 0.76 : 0.78;
     const targetMottoContrast = useDarkText ? 3.2 : 3.0;
-    let mottoAlpha = minAlpha;
+    let boostedMottoAlpha = minAlpha;
     const mottoContrastAt = (alpha) => colorApi.contrast(
       colorApi.relativeLuminance(colorApi.mix(inputSurface, primaryText, alpha)),
       colorApi.relativeLuminance(inputSurface),
@@ -402,8 +421,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         if (mottoContrastAt(mid) >= targetMottoContrast) hi = mid;
         else lo = mid;
       }
-      mottoAlpha = hi;
+      boostedMottoAlpha = hi;
     }
+    const mottoAlpha = minAlpha + (boostedMottoAlpha - minAlpha) * scale;
     const motto = `rgba(${primaryText.r}, ${primaryText.g}, ${primaryText.b}, ${mottoAlpha.toFixed(2)})`;
     const root = document.documentElement;
     root.style.setProperty('--wallpaper-motto-text', motto);
@@ -677,40 +697,51 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     document.body.dataset.wallpaperTimeTone = unifiedTone;
     document.body.dataset.wallpaperSearchTone = unifiedTone;
 
+    const readabilityScale = getReadabilityScale();
+    const readabilityActive = readabilityScale > 0;
+    document.body.classList.toggle('wallpaper-readable', readabilityActive);
+    root.style.setProperty('--wallpaper-readability-scale', readabilityScale.toFixed(2));
+    root.style.setProperty('--wallpaper-vignette-alpha', (0.08 * readabilityScale).toFixed(3));
+
     const protectionBoost = Math.min(0.18, Math.max(0, complexity) * 0.18);
     const surfaceComplexity = Math.max(0, surfaceAnalysis ? surfaceAnalysis.complexity : complexity);
     const surfaceBoost = Math.min(0.18, surfaceComplexity * 0.18);
 
     if (unifiedLightSurface) {
       const brightnessReference = Math.max(effective, brightness * 0.82);
-      const protection = Math.min(0.46, Math.max(0.16, 0.1 + (brightnessReference - 0.58) * 0.65 + protectionBoost));
+      const baseProtection = Math.min(0.46, Math.max(0.16, 0.1 + (brightnessReference - 0.58) * 0.65 + protectionBoost));
+      const protection = baseProtection * readabilityScale;
       root.style.setProperty('--wallpaper-protection-bg', `rgba(255,255,255,${protection.toFixed(3)})`);
     } else {
-      const protection = Math.min(
+      const baseProtection = Math.min(
         0.52,
         (effective < 0.34 ? 0.14 : (0.24 + Math.max(0, effective - 0.34) * 0.58)) + protectionBoost,
       );
+      const protection = baseProtection * readabilityScale;
       root.style.setProperty('--wallpaper-protection-bg', `rgba(10,20,34,${protection.toFixed(3)})`);
     }
 
-    const backdropBrightness = unifiedLightSurface
+    const baseBackdropBrightness = unifiedLightSurface
       ? 1.04
       : (surfaceEffective <= 0.34 && surfaceComplexity < 0.25)
         ? 1
         : Math.max(0.56, 1 - Math.max(0, surfaceEffective - 0.32) * 0.96 - Math.max(0, surfaceComplexity - 0.18) * 0.32);
+    const backdropBrightness = 1 + (baseBackdropBrightness - 1) * readabilityScale;
+    const scaledSurfaceBoost = surfaceBoost * readabilityScale;
     const inputAlpha = unifiedLightSurface
       ? Math.min(0.68, Math.max(0.48, 0.46 + surfaceBoost * 0.6))
-      : backdropBrightness < 0.99
-        ? Math.min(0.24, 0.14 + surfaceBoost * 0.3)
-        : Math.min(0.32, 0.18 + surfaceBoost * 0.52);
-    const buttonAlpha = Math.min(0.24, 0.14 + surfaceBoost * 0.32);
-    const buttonHoverAlpha = Math.min(0.28, 0.18 + surfaceBoost * 0.32);
+      : baseBackdropBrightness < 0.99
+        ? Math.min(0.24, 0.14 + scaledSurfaceBoost * 0.3)
+        : Math.min(0.32, 0.18 + scaledSurfaceBoost * 0.52);
+    const buttonAlpha = Math.min(0.24, 0.14 + scaledSurfaceBoost * 0.32);
+    const buttonHoverAlpha = Math.min(0.28, 0.18 + scaledSurfaceBoost * 0.32);
     root.style.setProperty('--wallpaper-search-backdrop-brightness', backdropBrightness.toFixed(3));
     const resolvedInputAlpha = applyWallpaperMottoColor(
       textColor,
       { r: 248, g: 252, b: 255 },
       inputAlpha,
       Math.min(1, surfaceEffective * backdropBrightness),
+      { readabilityScale, neutralInputAlpha: unifiedLightSurface ? 0.22 : null },
     );
     root.style.setProperty('--wallpaper-text-color', textColor);
     root.style.setProperty('--wallpaper-input-bg', `rgba(248,252,255,${resolvedInputAlpha.toFixed(3)})`);
@@ -734,7 +765,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         const parsedTime = colorApi.parseHex(preserved.time);
         if (parsedTime && (colorApi.relativeLuminance(parsedTime) < 0.35) === unifiedLightSurface) {
           root.style.setProperty('--wallpaper-time-color', preserved.time);
-          root.style.setProperty('--wallpaper-time-scrim', preserved.timeScrim);
+          if (readabilityActive && preserved.timeScrim) {
+            root.style.setProperty('--wallpaper-time-scrim', preserved.timeScrim);
+          }
         }
       }
       if (preserved.engine && colorApi?.parseHex) {
@@ -775,6 +808,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     try {
       const styles = getComputedStyle(root);
       const protection = analyzer.normalizeColor(styles.getPropertyValue('--wallpaper-protection-bg'));
+      const readabilityScale = getReadabilityScale();
       const analysis = await analyzer.analyzeTextSurface({
         wallpaperUrl: activeWallpaperData,
         image: activeWallpaperImage,
@@ -783,16 +817,17 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         viewport: getStageViewport(),
         overlayAlpha: settings.overlayStrength / 100,
         backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
-        readability: true,
+        readability: readabilityScale > 0,
         protectionColor: protection,
         protectionAlpha: protection.a,
+        bottomVignetteAlpha: 0.08 * readabilityScale,
         targetContrast: WALLPAPER_TIME_TARGET,
         solverVersion: analyzer.solverVersion,
       });
       if (!isCurrent()) return;
       if (!analysis) return clearTimeProtection();
       const desired = styles.getPropertyValue('--wallpaper-time-color').trim() || (lockedPolarity === 'dark' ? '#132336' : '#f4f8fc');
-      const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity);
+      const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity, readabilityScale);
       if (!result) return clearTimeProtection();
       root.style.setProperty('--wallpaper-time-color', result.color);
       root.style.setProperty('--wallpaper-time-scrim', result.scrim);
@@ -819,6 +854,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const root = document.documentElement;
     const styles = getComputedStyle(root);
     const protection = analyzer.normalizeColor(styles.getPropertyValue('--wallpaper-protection-bg'));
+    const readabilityScale = getReadabilityScale();
     try {
       const analysis = await analyzer.analyzeControlSurface({
         wallpaperUrl: activeWallpaperData,
@@ -827,9 +863,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         viewport: getStageViewport(),
         overlayAlpha: settings.overlayStrength / 100,
         backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
-        readability: true,
+        readability: readabilityScale > 0,
         protectionColor: protection,
         protectionAlpha: protection.a,
+        bottomVignetteAlpha: 0.08 * readabilityScale,
         inputColor: styles.getPropertyValue('--wallpaper-input-bg'),
         hoverColor: styles.getPropertyValue('--wallpaper-button-hover-bg') || styles.getPropertyValue('--wallpaper-button-bg'),
         blurRadius: parseFloat(styles.getPropertyValue('--wallpaper-surface-blur')) || 18,
@@ -892,6 +929,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-menu-selected-text',
     '--wallpaper-surface-border',
     '--wallpaper-protection-bg',
+    '--wallpaper-vignette-alpha',
+    '--wallpaper-readability-scale',
     '--wallpaper-search-control-color',
     '--wallpaper-engine-color',
     '--wallpaper-submit-color',
@@ -962,10 +1001,13 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
   function persistStartupAppearance(active) {
     if (!active?.id || settings.bgMode !== 'wallpaper' || !wallpaperAssets?.saveStartupAppearance) return;
+    const readabilityStrength = getReadabilityStrength();
+    const readabilityActive = readabilityStrength > 0;
     const key = wallpaperAssets.getStartupAppearanceKey?.({
       id: active.id,
       overlayStrength: settings.overlayStrength,
-      readability: true,
+      readability: readabilityActive,
+      readabilityStrength,
       surfaceMode: 'unified-v1',
     });
     if (!key) return;
@@ -978,7 +1020,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const unifiedTone = document.body.dataset.wallpaperTimeTone === 'dark' ? 'dark' : 'light';
     wallpaperAssets.saveStartupAppearance(key, {
       surface: 'light',
-      readable: true,
+      readable: readabilityActive,
       timeTone: unifiedTone,
       searchTone: unifiedTone,
       bgColor: computeAmbientColor(activeWallpaperImage, settings.overlayStrength),
@@ -1021,6 +1063,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     root.style.setProperty('--shadow-scale', scale.toFixed(3));
 
     if (hasWallpaper) {
+      const readabilityScale = getReadabilityScale();
       const isDarkWallpaperTime = document.body.dataset.wallpaperTimeTone === 'dark';
       root.style.setProperty('--input-shadow', scale === 0
         ? 'none'
@@ -1038,19 +1081,21 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         ? 'none'
         : `0 0 0 3px color-mix(in srgb, var(--wallpaper-search-focus-stroke) ${(18 * scale).toFixed(1)}%, transparent), 0 4px 12px rgba(0, 0, 0, ${(0.24 * scale).toFixed(3)}), 0 14px 36px rgba(0, 0, 0, ${(0.22 * scale).toFixed(3)})`);
       if (isDarkWallpaperTime) {
-        const outerWhite = Math.min(0.92, 0.78 * Math.max(0.65, scale));
-        const innerWhite = Math.min(0.85, 0.62 * Math.max(0.65, scale));
+        const effectiveScale = Math.max(0.65 * readabilityScale, scale);
+        const outerWhite = Math.min(0.92, 0.78 * effectiveScale);
+        const innerWhite = Math.min(0.85, 0.62 * effectiveScale);
         root.style.setProperty('--text-shadow-time',
           `0 0 18px rgba(255,255,255,${outerWhite.toFixed(3)}), 0 1px 6px rgba(255,255,255,${innerWhite.toFixed(3)})`);
         root.style.setProperty('--text-shadow-clock-subtle',
           `0 0 12px rgba(255,255,255,${innerWhite.toFixed(3)})`);
       } else {
-        const keyDark = Math.min(0.75, 0.56 * Math.max(0.7, scale));
-        const haloDark = Math.min(0.45, 0.32 * Math.max(0.7, scale));
+        const effectiveScale = Math.max(0.7 * readabilityScale, scale);
+        const keyDark = Math.min(0.75, 0.56 * effectiveScale);
+        const haloDark = Math.min(0.45, 0.32 * effectiveScale);
         root.style.setProperty('--text-shadow-time',
           `0 2px 12px rgba(6,16,30,${keyDark.toFixed(3)}), 0 0 22px rgba(6,16,30,${haloDark.toFixed(3)})`);
         root.style.setProperty('--text-shadow-clock-subtle',
-          `0 1px 8px rgba(6,16,30,${(0.42 * Math.max(0.7, scale)).toFixed(3)})`);
+          `0 1px 8px rgba(6,16,30,${(0.42 * effectiveScale).toFixed(3)})`);
       }
     } else if (isDark) {
       root.style.setProperty('--input-shadow', scale === 0
@@ -1114,7 +1159,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         if (root.dataset.startupWallpaperTimeTone) body.dataset.wallpaperTimeTone = root.dataset.startupWallpaperTimeTone;
         if (root.dataset.startupWallpaperSearchTone) body.dataset.wallpaperSearchTone = root.dataset.startupWallpaperSearchTone;
       }
-      body.classList.add('has-wallpaper', 'wallpaper-readable');
+      body.classList.add('has-wallpaper');
+      body.classList.toggle('wallpaper-readable', getReadabilityScale() > 0);
       root.style.setProperty('--overlay-strength', settings.overlayStrength / 100);
       if (!body.style.getPropertyValue('--wallpaper').trim() && active.id) {
         const seedPreview = wallpaperAssets?.getStartupPreview?.(active.id)
@@ -1254,7 +1300,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       return;
     }
 
-    body.classList.add('wallpaper-readable');
+    body.classList.toggle('wallpaper-readable', getReadabilityScale() > 0);
     root.style.setProperty('--overlay-strength', settings.overlayStrength / 100);
     if (active.brightness == null || active.complexity == null) {
       applyBackground();

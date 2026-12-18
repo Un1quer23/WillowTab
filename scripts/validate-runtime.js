@@ -86,6 +86,11 @@ function assertRuntimeWiring() {
     assert.match(html, /id="go-to-wallpaper-btn"/, `${label} missing #go-to-wallpaper-btn shortcut`);
     assert.match(html, /id="shadow-slider"[^>]*value="20"/, `${label} #shadow-slider default must be 20`);
     assert.match(html, /id="overlay-slider"[^>]*value="5"/, `${label} #overlay-slider default must be 5`);
+    assert.match(
+      html,
+      /id="readability-slider"[^>]*min="0"[^>]*max="100"[^>]*value="100"[^>]*step="5"/,
+      `${label} #readability-slider must exist with range 0-100, default 100, step 5`,
+    );
     assert.match(html, /id="settings-pane-general"[\s\S]*?id="search-motto-mode-options"/, `${label} #search-motto-mode-options must live inside General pane`);
     assert.doesNotMatch(
       html.match(/id="settings-pane-clock"[\s\S]*?<section id="settings-pane-general"/)?.[0] || '',
@@ -151,6 +156,10 @@ function assertRuntimeWiring() {
     assert.match(theme, /const DEFAULT_DARK_PALETTE = 'midnight-aero'/);
     assert.match(theme, /const DEFAULT_SEARCH_GLASS_STYLE = 'minimal'/);
     assert.match(theme, /wallpaperAssets\?\.readStartupLibrary\(\)/);
+
+    const preferencesSource = fs.readFileSync(path.join(root, prefix, 'js', 'preferences.js'), 'utf8');
+    assert.match(preferencesSource, /const READABILITY_STEP = 5;/);
+    assert.match(preferencesSource, /'readabilityStrength'/, `${label} js/preferences.js must persist readabilityStrength`);
     assert.match(theme, /setSearchGlassStyle\(/);
     assert.doesNotMatch(theme, /setThemeAtmosphere|setGlassStyle|setSettingsButtonPosition|defaultRadius|--radius-ui/);
     assert.match(theme, /syncPalette\(/);
@@ -876,6 +885,64 @@ function assertWallpaperHoverPolarityLock() {
   assert.strictEqual(lockedText.color, '#f4f8fc');
 }
 
+function assertReadabilityStrengthNormalization() {
+  const themeSource = fs.readFileSync(path.join(root, 'js', 'theme.js'), 'utf8');
+  const storage = new Map();
+  const styleMap = new Map();
+  const sandbox = {
+    document: {
+      documentElement: {
+        dataset: {},
+        style: {
+          setProperty(k, v) { styleMap.set(k, String(v)); },
+          removeProperty(k) { styleMap.delete(k); },
+        },
+        setAttribute() {},
+        removeAttribute() {},
+        getAttribute() { return 'light'; },
+        hasAttribute() { return false; },
+      },
+      getElementById() { return null; },
+      addEventListener() {},
+    },
+    window: {
+      matchMedia() { return { matches: false, addEventListener() {} }; },
+      addEventListener() {},
+      __wallpaperAssets: { readStartupLibrary() { return {}; } },
+    },
+    crypto: { randomUUID: () => 'test' },
+    localStorage: {
+      getItem(key) { return storage.get(key) ?? null; },
+      setItem(key, value) { storage.set(key, value); },
+    },
+  };
+  sandbox.window.window = sandbox.window;
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'js', 'preferences.js'), 'utf8'), sandbox);
+  vm.runInNewContext(themeSource, sandbox, { filename: 'js/theme.js' });
+  const theme = sandbox.window.__theme;
+  assert.strictEqual(theme.defaultReadabilityStrength, 100);
+  assert.strictEqual(theme.normalizeReadabilityStrength(undefined), 100);
+  assert.strictEqual(theme.normalizeReadabilityStrength(null), 100);
+  assert.strictEqual(theme.normalizeReadabilityStrength(''), 100);
+  assert.strictEqual(theme.normalizeReadabilityStrength('bad'), 100);
+  assert.strictEqual(theme.normalizeReadabilityStrength(NaN), 100);
+  assert.strictEqual(theme.normalizeReadabilityStrength(0), 0);
+  assert.strictEqual(theme.normalizeReadabilityStrength('0'), 0);
+  assert.strictEqual(theme.normalizeReadabilityStrength(-15), 0);
+  assert.strictEqual(theme.normalizeReadabilityStrength(47.4), 45);
+  assert.strictEqual(theme.normalizeReadabilityStrength(47.5), 50);
+  assert.strictEqual(theme.normalizeReadabilityStrength('48'), 50);
+  assert.strictEqual(theme.normalizeReadabilityStrength(2), 0);
+  assert.strictEqual(theme.normalizeReadabilityStrength(100), 100);
+  assert.strictEqual(theme.normalizeReadabilityStrength(180), 100);
+  const prefs = sandbox.window.__willowPreferences;
+  storage.set('newtab-settings', JSON.stringify({ readabilityStrength: 47 }));
+  assert.strictEqual(prefs.read().readabilityStrength, 45);
+  prefs.write('readabilityStrength', 48);
+  assert.strictEqual(JSON.parse(storage.get('newtab-setting:readabilityStrength')).value, 50);
+  assert.strictEqual(prefs.readEntry('readabilityStrength').value, 50);
+}
+
 async function assertBingLibraryRotation() {
   const assetsSource = fs.readFileSync(path.join(root, 'js', 'assets.js'), 'utf8');
   const localStore = new Map();
@@ -1123,11 +1190,11 @@ async function assertStartupPreviewAndPreload() {
         };
       },
     },
-    window: {
-      __willowPreferences: { readLegacy() { return {}; }, clearMigratedWallpaperData() {} },
-    },
+    window: { addEventListener() {} },
   };
 
+  sandbox.document.documentElement = { dataset: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'js', 'preferences.js'), 'utf8'), sandbox);
   vm.runInNewContext(assetsSource, sandbox, { filename: 'js/assets.js' });
   const assets = sandbox.window.__wallpaperAssets;
 
@@ -1197,6 +1264,27 @@ async function assertStartupPreviewAndPreload() {
     surfaceMode: 'light',
   });
   assert.strictEqual(appKey, 'wall-hd-1|25|1|light');
+  assert.strictEqual(assets.getStartupAppearanceKey({ id: 'wall-hd-1', readabilityStrength: 48 }), 'wall-hd-1|5|r50|unified-v1');
+  assert.strictEqual(
+    assets.getStartupAppearanceKey({ id: 'wall-hd-1', overlayStrength: 5, readability: true, readabilityStrength: 100, surfaceMode: 'unified-v1' }),
+    'wall-hd-1|5|r100|unified-v1',
+  );
+  assert.strictEqual(
+    assets.getStartupAppearanceKey({ id: 'wall-hd-1', overlayStrength: 5, readability: true, readabilityStrength: 50, surfaceMode: 'unified-v1' }),
+    'wall-hd-1|5|r50|unified-v1',
+  );
+  assert.strictEqual(
+    assets.getStartupAppearanceKey({ id: 'wall-hd-1', overlayStrength: 5, readability: false, readabilityStrength: 0, surfaceMode: 'unified-v1' }),
+    'wall-hd-1|5|r0|unified-v1',
+  );
+  assert.strictEqual(
+    assets.getStartupAppearanceKey({ id: 'wall-hd-1', overlayStrength: 5, readability: true, readabilityStrength: 150, surfaceMode: 'unified-v1' }),
+    'wall-hd-1|5|r100|unified-v1',
+  );
+  assert.strictEqual(
+    assets.getStartupAppearanceKey({ id: 'wall-hd-1', overlayStrength: 5, readability: true, readabilityStrength: -10, surfaceMode: 'unified-v1' }),
+    'wall-hd-1|5|r0|unified-v1',
+  );
   assets.saveStartupAppearance(appKey, {
     surface: 'light',
     readable: true,
@@ -1239,6 +1327,7 @@ async function main() {
   await assertStartupPreviewAndPreload();
   assertOnboardingLogic();
   assertWallpaperHoverPolarityLock();
+  assertReadabilityStrengthNormalization();
   console.log('Runtime validation passed.');
 }
 
