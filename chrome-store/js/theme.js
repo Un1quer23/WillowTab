@@ -8,7 +8,7 @@
   const DEFAULT_CLOCK_SIZE = 'normal';
   const CLOCK_RENDER_SCHEMA_VERSION = 2;
   const DEFAULT_OVERLAY_STRENGTH = 5;
-  const DEFAULT_READABILITY_STRENGTH = 100;
+  const { defaultReadabilityStrength, normalizeReadabilityStrength } = window.__willowPreferences;
   const DEFAULT_SHADOW_STRENGTH = 20;
   const DOT_GLYPHS = {
     0: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
@@ -779,13 +779,6 @@
     html.style.setProperty('--font-body', FONT_STACKS[resolved]);
   }
 
-  function normalizeReadabilityStrength(value) {
-    if (value === null || value === undefined || value === '') return DEFAULT_READABILITY_STRENGTH;
-    const numeric = Number(value);
-    if (!Number.isFinite(numeric)) return DEFAULT_READABILITY_STRENGTH;
-    return Math.min(100, Math.max(0, Math.round(numeric)));
-  }
-
   function isLightWallpaperSurface(brightness, effective) {
     return effective >= 0.78 || (brightness >= 0.86 && effective >= 0.74);
   }
@@ -832,16 +825,15 @@
       const readabilityActive = readabilityStrength > 0;
       html.style.setProperty('--wallpaper-readability-scale', readabilityScale.toFixed(2));
       html.style.setProperty('--wallpaper-vignette-alpha', (0.08 * readabilityScale).toFixed(3));
-      const appearanceKey = active?.id
-        ? window.__wallpaperAssets?.getStartupAppearanceKey?.({
-          id: active.id,
-          overlayStrength,
-          readability: readabilityActive,
-          readabilityStrength,
-          surfaceMode: 'unified-v1',
-        })
-        : '';
-      const appearance = appearanceKey ? window.__wallpaperAssets?.getStartupAppearance?.(appearanceKey) : null;
+      const assets = window.__wallpaperAssets;
+      const appearanceOptions = { id: active?.id, overlayStrength, surfaceMode: 'unified-v1' };
+      const appearanceKey = assets?.getStartupAppearanceKey?.({ ...appearanceOptions, readabilityStrength });
+      let appearance = appearanceKey ? assets.getStartupAppearance?.(appearanceKey) : null;
+      // Older snapshots used the boolean "on" key for full protection only.
+      if (!appearance && appearanceKey && readabilityStrength === 100) {
+        const legacyKey = assets.getStartupAppearanceKey({ ...appearanceOptions, readability: true });
+        appearance = assets.getStartupAppearance?.(legacyKey);
+      }
       if (appearance) {
         if (/^#[0-9a-f]{6}$/i.test(appearance.bgColor || '')) {
           html.style.setProperty('--startup-background-color', appearance.bgColor);
@@ -899,7 +891,7 @@
     clockSizes: CLOCK_SIZES,
     defaultClockSize: DEFAULT_CLOCK_SIZE,
     defaultOverlayStrength: DEFAULT_OVERLAY_STRENGTH,
-    defaultReadabilityStrength: DEFAULT_READABILITY_STRENGTH,
+    defaultReadabilityStrength,
     defaultShadowStrength: DEFAULT_SHADOW_STRENGTH,
     normalizeReadabilityStrength,
     setClockStyle,

@@ -704,7 +704,7 @@
     };
   }
 
-  function solveTextStyle(analysis, desiredColor, target = 6.0, lockedPolarity = null) {
+  function solveTextStyle(analysis, desiredColor, target = 6.0, lockedPolarity = null, readabilityScale = 1) {
     if (!analysis?.surfaces?.length) return null;
     const color = colorApi();
     const darkEndpoint = color.parseHex(CONTROL_DARK_ENDPOINT);
@@ -742,7 +742,7 @@
     let surfaces = analysis.surfaces;
     let scrim = 'rgba(0, 0, 0, 0.0000)';
     let scrimAlpha = 0;
-    if (enforcedPolarity && resolved.ratio < target) {
+    if (enforcedPolarity && resolved.ratio < target && readabilityScale > 0) {
       const tint = enforcedPolarity === 'light' ? darkEndpoint : lightEndpoint;
       const ink = color.parseHex(resolved.color);
       const tinted = (a) => analysis.surfaces.map((base) => composite(base, { ...tint, a }));
@@ -753,7 +753,8 @@
         if (minimumContrast(ink, tinted(mid)) < target) low = mid;
         else high = mid;
       }
-      scrimAlpha = Math.min(1, high + 0.025); // allow for sampling and compositing rounding
+      // Apply the chosen strength before calculating contrast on the rendered surfaces.
+      scrimAlpha = Math.min(1, high + 0.025) * clamp(readabilityScale);
       surfaces = tinted(scrimAlpha);
       scrim = `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${scrimAlpha})`;
       resolved.ratio = minimumContrast(ink, surfaces);

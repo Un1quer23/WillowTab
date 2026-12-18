@@ -320,6 +320,29 @@ async function checkWallpaperTransitions(page) {
     && document.documentElement.style.getPropertyValue('--wallpaper-time-analysis-min'));
   await protectedClock();
 
+  // Issue #23. Measure the applied scrim on the stripe, including a disabled scrim.
+  for (const strength of [50, 0, 100]) {
+    await page.evaluate((n) => window.__willowPreferences.write('readabilityStrength', n), strength);
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--wallpaper-time-analysis-min'));
+    const state = await page.evaluate(() => {
+      const { analysis, result } = window.__willowWallpaperColor.lastTextResult;
+      const style = document.documentElement.style;
+      const scrim = window.__willowWallpaperColor.normalizeColor(style.getPropertyValue('--wallpaper-time-scrim'));
+      const color = window.__willowColor;
+      const applied = analysis.surfaces.map((base) => color.composite(scrim, base, scrim.a));
+      return {
+        alpha: scrim.a,
+        reportedAlpha: result.scrimAlpha,
+        minimum: color.minimumContrast(color.parseHex(result.color), applied),
+        reported: Number(style.getPropertyValue('--wallpaper-time-analysis-min')),
+        meetsTarget: result.meetsTarget,
+      };
+    });
+    assert.strictEqual(state.alpha, state.reportedAlpha);
+    assert(Math.abs(state.minimum - state.reported) < 0.001);
+    assert.strictEqual(state.meetsTarget, strength === 100);
+  }
+
   // Inspect the first mounted frame, before a fast transition can finish.
   async function activate(id) {
     return page.evaluate(async (next) => {
@@ -455,8 +478,74 @@ async function checkMissingBrightnessOnEngineChange(browser, url, errors) {
   }
 }
 
+async function checkReadabilityUpgrade(browser, url) {
+  const context = await setupContext(browser);
+  try {
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'networkidle' });
+    // Model an old snapshot whose local tone differs from the whole-image estimate.
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 200;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fafafa';
+      ctx.fillRect(0, 0, 320, 200);
+      ctx.fillStyle = '#20262a';
+      ctx.fillRect(80, 80, 160, 44);
+      await window.__wallpaperAssets.addWallpaper({
+        id: 'mixed', data: canvas.toDataURL(), brightness: 0.88, complexity: 0.2,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const waitForSnapshot = (key) => page.waitForFunction((expected) =>
+      JSON.parse(localStorage.getItem('wallpaper-startup-appearance'))?.key === expected, key);
+    await waitForSnapshot('mixed|5|r100|unified-v1');
+    const legacySnapshot = await page.evaluate(() => {
+      const snapshot = JSON.parse(localStorage.getItem('wallpaper-startup-appearance'));
+      snapshot.key = 'mixed|5|1|unified-v1';
+      delete snapshot.vars['--wallpaper-readability-scale'];
+      delete snapshot.vars['--wallpaper-vignette-alpha'];
+      localStorage.setItem('wallpaper-startup-appearance', JSON.stringify(snapshot));
+      return snapshot;
+    });
+    const preview = await context.newPage();
+    // Keep the pre-module state observable regardless of how quickly IndexedDB responds.
+    await preview.route('**/js/main.js', (route) => route.fulfill({ contentType: 'application/javascript', body: '' }));
+    await preview.goto(url);
+    const startup = () => preview.evaluate(() => [
+      document.documentElement.dataset.startupWallpaperTimeTone,
+      document.documentElement.dataset.startupWallpaperSearchTone,
+      document.documentElement.style.getPropertyValue('--wallpaper-readability-scale'),
+    ]);
+    assert.deepStrictEqual(await startup(), ['light', 'light', '1.00']);
+    await preview.evaluate(() => localStorage.setItem('newtab-setting:readabilityStrength', JSON.stringify({ value: 48 })));
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--wallpaper-readability-scale') !== '1.00');
+    await openSettings(page);
+    await page.click('#settings-tab-wallpaper');
+    await page.click('#wallpaper-preferences-tab');
+    assert.deepStrictEqual(await page.$eval('#readability-slider', (el) => [
+      el.value, el.getAttribute('aria-valuetext'), document.getElementById('readability-value').textContent,
+    ]), ['50', '50%', '50%']);
+    await waitForSnapshot('mixed|5|r50|unified-v1');
+    await preview.reload();
+    assert.deepStrictEqual(await startup(), ['light', 'light', '0.50']);
+    // An old "on" snapshot must not override a custom or disabled strength.
+    await page.close();
+    await preview.evaluate((snapshot) => localStorage.setItem('wallpaper-startup-appearance', JSON.stringify(snapshot)), legacySnapshot);
+    await preview.reload();
+    assert.deepStrictEqual(await startup(), ['dark', 'dark', '0.50']);
+    await preview.evaluate(() => window.__willowPreferences.write('readabilityStrength', 0));
+    await preview.reload();
+    assert.deepStrictEqual(await startup(), ['dark', 'dark', '0.00']);
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkClockReview(browser, baseUrl, errors) {
   for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
+    await checkReadabilityUpgrade(browser, `${baseUrl}/${variant}`);
     await checkMissingBrightnessOnEngineChange(browser, `${baseUrl}/${variant}`, errors);
   }
   const context = await setupContext(browser, { locale: 'en-US' });

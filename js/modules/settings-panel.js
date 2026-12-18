@@ -150,11 +150,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     if (!['default', 'custom', 'none'].includes(settings.searchMottoMode)) {
       settings.searchMottoMode = 'default';
     }
-    settings.readabilityStrength = themeApi?.normalizeReadabilityStrength
-      ? themeApi.normalizeReadabilityStrength(settings.readabilityStrength)
-      : (Number.isFinite(Number(settings.readabilityStrength))
-        ? Math.min(100, Math.max(0, Math.round(Number(settings.readabilityStrength))))
-        : DEFAULTS.readabilityStrength);
     settings.searchMottoText = String(settings.searchMottoText ?? '').trim().slice(0, 60);
     paletteMigrationNotice = migrateLegacyPalette(settings, writeImmediatePreference);
     themeApi?.syncPalette(settings);
@@ -405,10 +400,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     let changed = false;
     for (const field of fields) {
       if (!Object.hasOwn(preferenceEffects, field) || pendingSettings.has(field)) continue;
-      let value = Object.hasOwn(saved, field) ? saved[field] : DEFAULTS[field];
-      if (field === 'readabilityStrength' && themeApi?.normalizeReadabilityStrength) {
-        value = themeApi.normalizeReadabilityStrength(value);
-      }
+      const value = Object.hasOwn(saved, field) ? saved[field] : DEFAULTS[field];
       if (settings[field] === value) continue;
       settings[field] = value;
       preferenceEffects[field]();
@@ -653,10 +645,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
 
   if (readabilitySlider && readabilityValue) {
     readabilitySlider.addEventListener('input', () => {
-      const parsed = parseInt(readabilitySlider.value, 10);
-      settings.readabilityStrength = themeApi?.normalizeReadabilityStrength
-        ? themeApi.normalizeReadabilityStrength(parsed)
-        : parsed;
+      settings.readabilityStrength = preferences.normalizeReadabilityStrength(readabilitySlider.valueAsNumber);
       readabilitySlider.setAttribute('aria-valuetext', `${settings.readabilityStrength}%`);
       readabilityValue.textContent = `${settings.readabilityStrength}%`;
       syncSliderProgress(readabilitySlider);

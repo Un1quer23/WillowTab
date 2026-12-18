@@ -398,6 +398,18 @@ for (const [tone, ink, patch] of [
   assert.strictEqual(result.color, ink);
   assert(result.scrimAlpha > 0 && result.scrimAlpha < 1, 'Protect only the low-contrast clock area');
   assert(result.minimumContrast >= WALLPAPER_TIME_TARGET);
+  for (const scale of [0, 0.5]) {
+    const base = wallpaperColor.normalizeColor(patch);
+    const scaled = wallpaperColor.solveTextStyle({ surfaces: [base] }, ink, WALLPAPER_TIME_TARGET, tone, scale);
+    const applied = wallpaperColor.normalizeColor(scaled.scrim);
+    assert.strictEqual(applied.a, scaled.scrimAlpha);
+    assert(Math.abs(applied.a - result.scrimAlpha * scale) < 0.0001);
+    const surface = color.composite(applied, base, applied.a);
+    const ratio = color.contrast(color.parseHex(ink), surface);
+    assert(Math.abs(scaled.minimumContrast - ratio) < 1e-6);
+    assert.strictEqual(scaled.meetsTarget, false);
+    assert.strictEqual(scaled.fallback, scale > 0);
+  }
   const clear = wallpaperColor.solveTextStyle({ surfaces: result.surfaces }, ink, WALLPAPER_TIME_TARGET, tone);
   assert.strictEqual(clear.scrimAlpha, 0, 'Do not add extra protection on a readable surface');
 }

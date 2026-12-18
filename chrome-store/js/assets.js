@@ -106,7 +106,7 @@
     const hasExplicitStrength = readabilityStrength !== undefined && readabilityStrength !== null && readabilityStrength !== '';
     const numericStrength = Number(readabilityStrength);
     const readabilityToken = hasExplicitStrength && Number.isFinite(numericStrength)
-      ? `r${Math.min(100, Math.max(0, Math.round(numericStrength)))}`
+      ? `r${window.__willowPreferences.normalizeReadabilityStrength(numericStrength)}`
       : (readability ? 1 : 0);
     return `${id}|${Number(overlayStrength) || 0}|${readabilityToken}|${surfaceMode || 'unified-v1'}`;
   }

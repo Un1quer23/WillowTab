@@ -235,13 +235,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   }
 
   function getReadabilityStrength() {
-    if (window.__theme?.normalizeReadabilityStrength) {
-      return window.__theme.normalizeReadabilityStrength(settings.readabilityStrength);
-    }
-    const raw = settings.readabilityStrength;
-    if (raw === null || raw === undefined || raw === '') return 100;
-    const numeric = Number(raw);
-    return Number.isFinite(numeric) ? Math.min(100, Math.max(0, Math.round(numeric))) : 100;
+    return window.__willowPreferences.normalizeReadabilityStrength(settings.readabilityStrength);
   }
 
   function getReadabilityScale() {
@@ -833,18 +827,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       if (!isCurrent()) return;
       if (!analysis) return clearTimeProtection();
       const desired = styles.getPropertyValue('--wallpaper-time-color').trim() || (lockedPolarity === 'dark' ? '#132336' : '#f4f8fc');
-      const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity);
+      const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity, readabilityScale);
       if (!result) return clearTimeProtection();
-      let timeScrim = result.scrim;
-      if (result.scrimAlpha > 0 && readabilityScale < 1) {
-        const parsedScrim = analyzer.normalizeColor(result.scrim);
-        const scaledAlpha = parsedScrim.a * readabilityScale;
-        timeScrim = scaledAlpha > 0
-          ? `rgba(${Math.round(parsedScrim.r)}, ${Math.round(parsedScrim.g)}, ${Math.round(parsedScrim.b)}, ${scaledAlpha.toFixed(4)})`
-          : 'rgba(0, 0, 0, 0.0000)';
-      }
       root.style.setProperty('--wallpaper-time-color', result.color);
-      root.style.setProperty('--wallpaper-time-scrim', timeScrim);
+      root.style.setProperty('--wallpaper-time-scrim', result.scrim);
       document.body.dataset.wallpaperTimeTone = lockedPolarity;
       root.style.setProperty('--wallpaper-time-analysis-min', result.minimumContrast.toFixed(3));
       root.style.setProperty('--wallpaper-time-analysis-target', WALLPAPER_TIME_TARGET.toFixed(1));
