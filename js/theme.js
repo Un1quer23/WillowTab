@@ -785,9 +785,12 @@
 
   // Use the same slider and cached wallpaper tone before and after image decode.
   function applyWallpaperClockShadow(strength = DEFAULT_SHADOW_STRENGTH) {
-    const scale = strength / 25;
+    const raw = strength == null || strength === '' ? DEFAULT_SHADOW_STRENGTH : Number(strength);
+    const scale = (Number.isFinite(raw) ? Math.max(0, raw) : DEFAULT_SHADOW_STRENGTH) / 25;
+    const isDarkTime = html.dataset.startupWallpaperTimeTone === 'dark'
+      || document.body?.dataset?.wallpaperTimeTone === 'dark';
     const rgb = html.style.getPropertyValue('--wallpaper-protection-rgb').trim()
-      || (html.dataset.startupWallpaperTimeTone === 'dark' ? '255,255,255' : '16,20,24');
+      || (isDarkTime ? '255,255,255' : '16,20,24');
     const white = rgb === '255,255,255';
     const alpha = (factor, limit) => Math.min(limit, factor * scale).toFixed(3);
     const key = white ? `0 0 18px rgba(255,255,255,${alpha(0.78, 0.92)})`

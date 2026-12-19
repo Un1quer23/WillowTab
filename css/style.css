@@ -5547,10 +5547,10 @@
     color: var(--wallpaper-text-color);
   }
 
-  /* Keep the bar's filter and shrink the reflection to the rim as the list opens. */
+  /* Keep the bar's filter and collapse the reflection cleanly as the list opens. */
   body.has-wallpaper .search-input-wrapper.has-suggestions::before {
-    background-color: var(--wallpaper-suggest-bg, rgba(14, 22, 34, 0.92));
-    background-size: 100% 12px;
+    background-color: var(--wallpaper-suggest-bg, rgba(14, 22, 34, 0.84));
+    background-size: 100% 0%;
   }
 
   body.has-wallpaper:not([data-wallpaper-search-tone="dark"]) .search-input-wrapper.has-suggestions::after {
@@ -5580,7 +5580,7 @@
   }
 
   body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-input-wrapper.has-suggestions::before {
-    background-color: var(--wallpaper-suggest-bg, rgba(246, 250, 255, 0.94));
+    background-color: var(--wallpaper-suggest-bg, rgba(246, 250, 255, 0.84));
   }
 
   body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-input-wrapper.has-suggestions::after {
@@ -6504,7 +6504,7 @@
       background-image: none;
     }
 
-    body.has-wallpaper .search-input-wrapper :is(.search-input, .suggestions-dropdown) {
+    :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .search-input-wrapper :is(.search-input, .suggestions-dropdown) {
       background: transparent;
     }
 

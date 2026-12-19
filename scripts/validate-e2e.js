@@ -1188,13 +1188,31 @@ async function checkWallpaperSuggestionsAndClock(page) {
       await page.hover('#suggestion-6');
       const ratios = await measureSuggestionRows(page, id + '/' + style);
       for (const [key, value] of Object.entries(ratios)) minima[key] = Math.min(minima[key] ?? Infinity, value);
+      const sheenSize = await page.$eval('.search-input-wrapper', el => getComputedStyle(el, '::before').backgroundSize);
+      assert.strictEqual(sheenSize, '100% 0%', `${id}/${style} expanded sheen must collapse cleanly without a cut edge`);
       if (style === 'classic') {
         await session.send('Emulation.setEmulatedMedia', { features: [
           { name: 'prefers-reduced-transparency', value: 'reduce' },
           { name: 'prefers-reduced-motion', value: 'reduce' },
         ] });
-        const fill = await page.$eval('.search-input-wrapper', el => getComputedStyle(el, '::before').backgroundColor);
-        assert.strictEqual(fill, warm ? 'rgb(19, 31, 46)' : 'rgb(244, 248, 252)', 'Reduced transparency');
+        const rt = await page.evaluate(() => {
+          const wrap = document.querySelector('.search-input-wrapper');
+          const input = document.querySelector('#search-input');
+          const list = document.querySelector('#suggestions-dropdown');
+          const beforeBg = getComputedStyle(wrap, '::before').backgroundColor;
+          const inputBg = getComputedStyle(input).backgroundColor;
+          const listBg = getComputedStyle(list).backgroundColor;
+          document.documentElement.dataset.startupBackground = 'wallpaper';
+          document.body.classList.remove('has-wallpaper');
+          const startupInputBg = getComputedStyle(input).backgroundColor;
+          document.body.classList.add('has-wallpaper');
+          delete document.documentElement.dataset.startupBackground;
+          return { beforeBg, inputBg, listBg, startupInputBg };
+        });
+        assert.strictEqual(rt.beforeBg, warm ? 'rgb(19, 31, 46)' : 'rgb(244, 248, 252)', 'Reduced transparency');
+        assert.strictEqual(rt.inputBg, 'rgba(0, 0, 0, 0)', 'Reduced transparency expanded input must remain transparent');
+        assert.strictEqual(rt.listBg, 'rgba(0, 0, 0, 0)', 'Reduced transparency expanded list must remain transparent');
+        assert.strictEqual(rt.startupInputBg, 'rgba(0, 0, 0, 0)', 'Reduced transparency startup first frame input must remain transparent');
         await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       }
       await page.keyboard.press('Escape');
