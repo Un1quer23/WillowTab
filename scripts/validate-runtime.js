@@ -894,6 +894,7 @@ function assertReadabilityStrengthNormalization() {
       documentElement: {
         dataset: {},
         style: {
+          getPropertyValue(k) { return styleMap.get(k) || ''; },
           setProperty(k, v) { styleMap.set(k, String(v)); },
           removeProperty(k) { styleMap.delete(k); },
         },
@@ -902,6 +903,7 @@ function assertReadabilityStrengthNormalization() {
         getAttribute() { return 'light'; },
         hasAttribute() { return false; },
       },
+      body: { dataset: {} },
       getElementById() { return null; },
       addEventListener() {},
     },
@@ -941,6 +943,22 @@ function assertReadabilityStrengthNormalization() {
   prefs.write('readabilityStrength', 48);
   assert.strictEqual(JSON.parse(storage.get('newtab-setting:readabilityStrength')).value, 50);
   assert.strictEqual(prefs.readEntry('readabilityStrength').value, 50);
+
+  // Wallpaper clock shadow must normalize invalid/negative strengths and honor runtime body tone fallback.
+  theme.applyWallpaperClockShadow(0);
+  assert.strictEqual(styleMap.get('--text-shadow-time'), 'none');
+  assert.strictEqual(styleMap.get('--wallpaper-clock-filter'), 'none');
+  theme.applyWallpaperClockShadow(-10);
+  assert.strictEqual(styleMap.get('--text-shadow-time'), 'none');
+  theme.applyWallpaperClockShadow(null);
+  assert(styleMap.get('--text-shadow-time').includes('rgba(16,20,24,0.448)'), 'null strength should fall back to default');
+  theme.applyWallpaperClockShadow('');
+  assert(styleMap.get('--text-shadow-time').includes('rgba(16,20,24,0.448)'), 'empty strength should fall back to default');
+  theme.applyWallpaperClockShadow(NaN);
+  assert(styleMap.get('--text-shadow-time').includes('rgba(16,20,24,0.448)'), 'NaN strength should fall back to default');
+  sandbox.document.body.dataset.wallpaperTimeTone = 'dark';
+  theme.applyWallpaperClockShadow(25);
+  assert(styleMap.get('--text-shadow-time').includes('rgba(255,255,255,0.780)'), 'runtime dark tone fallback must use white shadow');
 }
 
 async function assertBingLibraryRotation() {

@@ -125,7 +125,7 @@
     const vars = {};
     for (const prop of [
       '--wallpaper-text-color', '--wallpaper-time-color', '--wallpaper-time-scrim',
-      '--wallpaper-protection-bg', '--wallpaper-search-backdrop-brightness',
+      '--wallpaper-protection-rgb', '--wallpaper-protection-bg', '--wallpaper-search-backdrop-brightness',
       '--wallpaper-surface-border', '--wallpaper-button-bg', '--wallpaper-button-hover-bg',
     ]) vars[prop] = saved.vars[prop];
     for (const prop of ['--wallpaper-input-bg', '--wallpaper-motto-text']) {
