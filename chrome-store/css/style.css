@@ -1829,13 +1829,14 @@
   }
 
   .engine-dropdown {
+    --engine-menu-padding: 7px;
     position: absolute;
     top: 100%;
     left: 0;
     z-index: 50;
     min-width: 212px;
     margin-top: 6px;
-    padding: 6px;
+    padding: var(--engine-menu-padding);
     list-style: none;
     border: 1px solid color-mix(in srgb, var(--search-glass-border) 62%, var(--border));
     border-radius: var(--radius-ui);
@@ -1888,7 +1889,7 @@
     min-height: 40px;
     padding: 10px 14px;
     border: 0;
-    border-radius: calc(var(--radius-ui) - 6px);
+    border-radius: calc(var(--radius-ui) - var(--engine-menu-padding) - 1px);
     background: transparent;
     cursor: pointer;
     color: var(--engine-menu-text);
@@ -4895,6 +4896,17 @@
       --suggestions-cap: 360px;
     }
 
+    .engine-dropdown {
+      --engine-menu-padding: 8px;
+      min-width: 224px;
+    }
+
+    .engine-dropdown-item {
+      min-height: 44px;
+      padding: 11px 16px;
+      font-size: 0.94rem;
+    }
+
     .suggest-item {
       gap: 16px;
       padding: 10px 16px 10px 18px;
@@ -5648,7 +5660,6 @@
   }
 
   body.has-wallpaper .engine-dropdown-item {
-    border-radius: min(16px, calc(var(--radius-ui) - 6px));
     color: var(--wallpaper-text-color);
     font-weight: 400;
     opacity: 1;

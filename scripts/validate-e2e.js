@@ -3371,18 +3371,34 @@ async function main() {
     const dropdownHarmony = await skyPage.evaluate(() => {
       const dd = document.getElementById('engine-dropdown');
       const input = document.getElementById('search-input');
+      const activeItem = dd.querySelector('.engine-dropdown-item.active');
       const ddStyle = getComputedStyle(dd);
       const inputStyle = getComputedStyle(input);
+      const itemStyle = getComputedStyle(activeItem);
       return {
         ddRadius: ddStyle.borderTopLeftRadius,
         inputRadius: inputStyle.borderTopLeftRadius,
         ddBg: ddStyle.backgroundColor,
+        ddRadiusNum: parseFloat(ddStyle.borderTopLeftRadius),
+        ddPadding: parseFloat(ddStyle.paddingTop),
+        ddBorder: parseFloat(ddStyle.borderTopWidth),
+        itemRadius: parseFloat(itemStyle.borderTopLeftRadius),
+        itemHeight: activeItem.getBoundingClientRect().height,
       };
     });
     assert.strictEqual(
       dropdownHarmony.ddRadius,
       dropdownHarmony.inputRadius,
       `Engine dropdown radius (${dropdownHarmony.ddRadius}) must match search input (${dropdownHarmony.inputRadius})`,
+    );
+    const expectedItemRadius = dropdownHarmony.ddRadiusNum - dropdownHarmony.ddBorder - dropdownHarmony.ddPadding;
+    assert(
+      Math.abs(dropdownHarmony.itemRadius - expectedItemRadius) <= 0.5,
+      `Active engine item radius (${dropdownHarmony.itemRadius}px) must stay concentric with outer menu (${expectedItemRadius}px)`,
+    );
+    assert(
+      dropdownHarmony.itemRadius * 2 <= dropdownHarmony.itemHeight + 0.5,
+      `Active engine item radius (${dropdownHarmony.itemRadius}px) must not be clamped by item height (${dropdownHarmony.itemHeight}px)`,
     );
     const ddBgRgb = parseRgb(dropdownHarmony.ddBg);
     assert(ddBgRgb && ddBgRgb.a < 0.7, `Wallpaper engine dropdown must stay translucent glass (<0.7), got ${dropdownHarmony.ddBg}`);
