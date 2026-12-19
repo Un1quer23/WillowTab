@@ -350,6 +350,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-menu-selected-bg',
       '--wallpaper-menu-selected-text',
       '--wallpaper-surface-border',
+      '--wallpaper-protection-rgb',
+      '--wallpaper-clock-filter',
       '--wallpaper-protection-bg',
       '--wallpaper-vignette-alpha',
       '--wallpaper-readability-scale',
@@ -774,21 +776,20 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const surfaceComplexity = Math.max(0, surfaceAnalysis ? surfaceAnalysis.complexity : complexity);
     const surfaceBoost = Math.min(0.18, surfaceComplexity * 0.18);
 
+    const protectionTint = unifiedLightSurface ? '255,255,255'
+      : rgbChannels(window.__willowColor.wallpaperTint(activeWallpaperDominantColor, 0.18, 0.22, 0.02));
+    root.style.setProperty('--wallpaper-protection-rgb', protectionTint);
     if (unifiedLightSurface) {
       const brightnessReference = Math.max(effective, brightness * 0.82);
-      const baseProtection = Math.min(0.46, Math.max(0.16, 0.1 + (brightnessReference - 0.58) * 0.65 + protectionBoost));
-      fullProtection = baseProtection;
-      const protection = baseProtection * readabilityScale;
-      root.style.setProperty('--wallpaper-protection-bg', `rgba(255,255,255,${protection.toFixed(3)})`);
+      fullProtection = Math.min(0.46, Math.max(0.16, 0.1 + (brightnessReference - 0.58) * 0.65 + protectionBoost));
     } else {
-      const baseProtection = Math.min(
+      fullProtection = Math.min(
         0.52,
         (effective < 0.34 ? 0.14 : (0.24 + Math.max(0, effective - 0.34) * 0.58)) + protectionBoost,
       );
-      fullProtection = baseProtection;
-      const protection = baseProtection * readabilityScale;
-      root.style.setProperty('--wallpaper-protection-bg', `rgba(10,20,34,${protection.toFixed(3)})`);
     }
+    const protection = fullProtection * readabilityScale;
+    root.style.setProperty('--wallpaper-protection-bg', `rgba(${protectionTint},${protection.toFixed(3)})`);
 
     const api = window.__willowColor;
     const lightTheme = root.dataset.colorScheme === 'light';
@@ -892,13 +893,15 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         protectionColor: protection,
         protectionAlpha: protection.a,
         bottomVignetteAlpha: 0.08 * readabilityScale,
+        searchLayers: true,
+        readabilityScale,
         targetContrast: WALLPAPER_TIME_TARGET,
         solverVersion: analyzer.solverVersion,
       });
       if (!isCurrent()) return;
       if (!analysis) return clearTimeProtection();
       const desired = styles.getPropertyValue('--wallpaper-time-color').trim() || (lockedPolarity === 'dark' ? '#132336' : '#f4f8fc');
-      const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity, readabilityScale);
+      const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity, readabilityScale, protection);
       if (!result) return clearTimeProtection();
       root.style.setProperty('--wallpaper-time-color', result.color);
       root.style.setProperty('--wallpaper-time-scrim', result.scrim);
@@ -1040,6 +1043,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-menu-selected-bg',
     '--wallpaper-menu-selected-text',
     '--wallpaper-surface-border',
+    '--wallpaper-protection-rgb',
     '--wallpaper-protection-bg',
     '--wallpaper-vignette-alpha',
     '--wallpaper-readability-scale',
@@ -1176,8 +1180,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     root.style.setProperty('--shadow-scale', scale.toFixed(3));
 
     if (hasWallpaper) {
-      const readabilityScale = getReadabilityScale();
-      const isDarkWallpaperTime = document.body.dataset.wallpaperTimeTone === 'dark';
       root.style.setProperty('--input-shadow', scale === 0
         ? 'none'
         : `0 2px 6px rgba(0, 0, 0, ${(0.22 * scale).toFixed(3)}), 0 10px 28px rgba(0, 0, 0, ${(0.18 * scale).toFixed(3)})`);
@@ -1193,23 +1195,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       root.style.setProperty('--input-shadow-focus', scale === 0
         ? 'none'
         : `0 0 0 3px color-mix(in srgb, var(--wallpaper-search-focus-stroke) ${(18 * scale).toFixed(1)}%, transparent), 0 4px 12px rgba(0, 0, 0, ${(0.24 * scale).toFixed(3)}), 0 14px 36px rgba(0, 0, 0, ${(0.22 * scale).toFixed(3)})`);
-      if (isDarkWallpaperTime) {
-        const effectiveScale = Math.max(0.65 * readabilityScale, scale);
-        const outerWhite = Math.min(0.92, 0.78 * effectiveScale);
-        const innerWhite = Math.min(0.85, 0.62 * effectiveScale);
-        root.style.setProperty('--text-shadow-time',
-          `0 0 18px rgba(255,255,255,${outerWhite.toFixed(3)}), 0 1px 6px rgba(255,255,255,${innerWhite.toFixed(3)})`);
-        root.style.setProperty('--text-shadow-clock-subtle',
-          `0 0 12px rgba(255,255,255,${innerWhite.toFixed(3)})`);
-      } else {
-        const effectiveScale = Math.max(0.7 * readabilityScale, scale);
-        const keyDark = Math.min(0.75, 0.56 * effectiveScale);
-        const haloDark = Math.min(0.45, 0.32 * effectiveScale);
-        root.style.setProperty('--text-shadow-time',
-          `0 2px 12px rgba(6,16,30,${keyDark.toFixed(3)}), 0 0 22px rgba(6,16,30,${haloDark.toFixed(3)})`);
-        root.style.setProperty('--text-shadow-clock-subtle',
-          `0 1px 8px rgba(6,16,30,${(0.42 * effectiveScale).toFixed(3)})`);
-      }
+      window.__theme.applyWallpaperClockShadow(settings.shadowStrength);
     } else if (isDark) {
       root.style.setProperty('--input-shadow', scale === 0
         ? 'none'

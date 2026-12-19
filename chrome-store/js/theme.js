@@ -783,6 +783,22 @@
     return effective >= 0.78 || (brightness >= 0.86 && effective >= 0.74);
   }
 
+  // Use the same slider and cached wallpaper tone before and after image decode.
+  function applyWallpaperClockShadow(strength = DEFAULT_SHADOW_STRENGTH) {
+    const scale = strength / 25;
+    const rgb = html.style.getPropertyValue('--wallpaper-protection-rgb').trim()
+      || (html.dataset.startupWallpaperTimeTone === 'dark' ? '255,255,255' : '16,20,24');
+    const white = rgb === '255,255,255';
+    const alpha = (factor, limit) => Math.min(limit, factor * scale).toFixed(3);
+    const key = white ? `0 0 18px rgba(255,255,255,${alpha(0.78, 0.92)})`
+      : `0 2px 12px rgba(${rgb},${alpha(0.56, 0.75)})`;
+    const halo = white ? `0 1px 6px rgba(255,255,255,${alpha(0.62, 0.85)})`
+      : `0 0 22px rgba(${rgb},${alpha(0.32, 0.45)})`;
+    html.style.setProperty('--text-shadow-time', scale ? `${key}, ${halo}` : 'none');
+    html.style.setProperty('--text-shadow-clock-subtle', scale ? halo : 'none');
+    html.style.setProperty('--wallpaper-clock-filter', scale ? `drop-shadow(${key}) drop-shadow(${halo})` : 'none');
+  }
+
   function prepareStartupBackground() {
     const prefs = window.__willowPreferences?.read() || {};
     const library = window.__wallpaperAssets?.readStartupLibrary() || {};
@@ -861,6 +877,7 @@
         html.dataset.startupWallpaperSearchTone = unifiedTone;
         html.style.setProperty('--startup-wallpaper-text-color', lightSurface ? '#132336' : '#f4f8fc');
       }
+      applyWallpaperClockShadow(settings.shadowStrength);
     }
   }
 
@@ -894,6 +911,7 @@
     defaultOverlayStrength: DEFAULT_OVERLAY_STRENGTH,
     defaultReadabilityStrength,
     defaultShadowStrength: DEFAULT_SHADOW_STRENGTH,
+    applyWallpaperClockShadow,
     normalizeReadabilityStrength,
     setClockStyle,
     setClockSize,

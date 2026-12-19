@@ -1090,7 +1090,132 @@ async function menuContrast(page, scene) {
   return Math.min(...ratios);
 }
 
-async function checkSearchGlass(page) {
+// Inspect the composited wallpaper and glass under each glyph box, including
+// hover/selection fills. Hide only the foreground so that it can't bias the sample.
+async function measureSuggestionRows(page, label) {
+  await page.locator('.search-input-wrapper').evaluate(async el => {
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map(a => a.finished));
+  });
+  const clip = await page.locator('#suggestions-dropdown').boundingBox();
+  const png = await page.screenshot({ clip, style: '.suggest-text,.suggest-icon { visibility: hidden !important }' });
+  const samples = await page.evaluate(async (src) => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+    const list = document.querySelector('#suggestions-dropdown').getBoundingClientRect();
+    return Array.from(document.querySelectorAll('.suggest-match,.suggest-completion,.suggest-icon'), el => {
+      const rect = el.getBoundingClientRect();
+      const row = el.closest('li');
+      const css = getComputedStyle(el);
+      const colors = new Set();
+      for (let y = Math.ceil(rect.top - list.top); y < Math.floor(rect.bottom - list.top); y++) {
+        for (let x = Math.ceil(rect.left - list.left); x < Math.floor(rect.right - list.left); x++) {
+          if (x < 0 || y < 0 || x >= image.width || y >= image.height) throw Error('Clipped ' + row.id);
+          const i = (y * image.width + x) * 4;
+          colors.add((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]);
+        }
+      }
+      const state = row.classList.contains('active') ? 'active' : row.matches(':hover') ? 'hover' : 'normal';
+      return { row: row.id, state, kind: el.classList[0], color: css.color, opacity: Number(css.opacity), colors: [...colors] };
+    });
+  }, 'data:image/png;base64,' + png.toString('base64'));
+  const minima = {};
+  for (const sample of samples) {
+    const fg = parseRgb(sample.color);
+    fg.a *= sample.opacity;
+    assert(sample.colors.length, label + ' empty ' + sample.kind);
+    for (const rgb of sample.colors) {
+      const bg = { r: rgb >> 16, g: (rgb >> 8) & 255, b: rgb & 255 };
+      const ratio = contrastRatio(compositeOver(fg, bg), bg);
+      assert(ratio >= (sample.kind === 'suggest-icon' ? 3 : 4.5),
+        `${label} ${sample.row} ${sample.state} ${sample.kind} contrast ${ratio}`);
+      minima[sample.kind] = Math.min(minima[sample.kind] ?? Infinity, ratio);
+    }
+  }
+  for (const kind of ['suggest-match', 'suggest-completion', 'suggest-icon']) {
+    const items = samples.filter(sample => sample.kind === kind);
+    assert.strictEqual(new Set(items.map(s => s.row)).size, 8, label + ' ' + kind);
+    assert.strictEqual(new Set(items.map(s => s.state)).size, 3, label + ' missing interaction state');
+  }
+  return minima;
+}
+
+async function checkWallpaperSuggestionsAndClock(page) {
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await prepareWallpaperSuggestions(page);
+  await page.route('https://suggestqueries.google.com/**', route => route.fulfill({
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify(['contrast', Array.from({ length: 8 }, (_, i) => 'contrast test ' + (i + 1))]),
+  }));
+  const set = (key, value) => page.evaluate(([k, v]) => window.__willowPreferences.write(k, v), [key, value]);
+  await set('overlayStrength', 0);
+  await set('readabilityStrength', 0);
+  await set('enableSuggestions', true);
+  if (page.url().includes('/chrome-store/')) {
+    await openSearchMenu(page);
+    await page.click('.engine-dropdown-item[data-index="1"]');
+  }
+  const clockShadow = () => page.$eval('.time-display', el => getComputedStyle(el).textShadow);
+  const session = await page.context().newCDPSession(page);
+  const minima = {};
+  for (const warm of [true, false]) {
+    const id = warm ? 'warm-white' : 'white-black';
+    const png = encodePng(1280, 960, (_, y, w, h) => {
+      if (warm) return y < h * 0.58 ? [164, 106, 44, 255] : [255, 255, 255, 255];
+      return y < h * 0.82 ? [255, 255, 255, 255] : [0, 0, 0, 255];
+    });
+    await page.evaluate(async asset => {
+      await window.__wallpaperAssets.addWallpaper(asset, null, true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, { id, data: 'data:image/png;base64,' + png.toString('base64') });
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith(key + '|'), id);
+    await page.waitForSelector('.wallpaper-image.is-ready');
+    assert.strictEqual(await page.evaluate(() => document.body.dataset.wallpaperSearchTone), warm ? 'light' : 'dark');
+    for (const style of ['minimal', 'classic', 'crystal']) {
+      await set('searchGlassStyle', style);
+      await page.mouse.move(0, 0);
+      await page.fill('#search-input', '');
+      await page.fill('#search-input', 'contrast');
+      await page.waitForSelector('#suggestion-7');
+      for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+      await page.hover('#suggestion-6');
+      const ratios = await measureSuggestionRows(page, id + '/' + style);
+      for (const [key, value] of Object.entries(ratios)) minima[key] = Math.min(minima[key] ?? Infinity, value);
+      if (style === 'classic') {
+        await session.send('Emulation.setEmulatedMedia', { features: [
+          { name: 'prefers-reduced-transparency', value: 'reduce' },
+          { name: 'prefers-reduced-motion', value: 'reduce' },
+        ] });
+        const fill = await page.$eval('.search-input-wrapper', el => getComputedStyle(el, '::before').backgroundColor);
+        assert.strictEqual(fill, warm ? 'rgb(19, 31, 46)' : 'rgb(244, 248, 252)', 'Reduced transparency');
+        await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      }
+      await page.keyboard.press('Escape');
+    }
+    await set('readabilityStrength', 100);
+    await set('shadowStrength', 0);
+    assert.strictEqual(await clockShadow(), 'none', 'Clock shadow at zero strength');
+    await set('shadowStrength', 40);
+    const shadow = await clockShadow();
+    const rgb = parseRgb(shadow);
+    assert(rgb && (warm ? rgb.r > rgb.b : rgb.r === 255 && rgb.b === 255), id + ' clock shadow ' + shadow);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.wallpaper-image.is-ready');
+    assert.strictEqual(await clockShadow(), shadow, id + ' clock shadow after reload');
+    await set('readabilityStrength', 0);
+  }
+  await session.detach();
+  console.log('#24 suggestion minima', Object.entries(minima).map(([k, v]) => k + ' ' + v.toFixed(2)).join(', '));
+}
+
+async function prepareWallpaperSuggestions(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   if (page.url().includes('/chrome-store/')) {
     await page.addInitScript(() => {
@@ -1099,6 +1224,10 @@ async function checkSearchGlass(page) {
     });
     await page.reload({ waitUntil: 'networkidle' });
   }
+}
+
+async function checkSearchGlass(page) {
+  await prepareWallpaperSuggestions(page);
   const set = (key, value) => page.evaluate(([k, v]) => window.__willowPreferences.write(k, v), [key, value]);
   await set('overlayStrength', 0);
   await set('enableSuggestions', true);
@@ -1456,6 +1585,7 @@ async function checkFollowup(browser, baseUrl, errors) {
       await checkOverlayReadability(page);
     });
     await runIsolated(checkSearchGlass);
+    await runIsolated(checkWallpaperSuggestionsAndClock);
     await runIsolated(checkLightWallpaperGlass);
     await runIsolated(checkWallpaperInteractionContrast);
     await runIsolated(checkWallpaperPanels);
@@ -3586,7 +3716,7 @@ async function main() {
     });
     const sand0SuggestBg = parseRgb(sand0SuggestContrast.bg);
     const sand0SuggestFg = parseRgb(sand0SuggestContrast.fg);
-    assert(sand0SuggestBg.a >= 0.9, `Expanded suggestions must remain opaque frosted at 0% readability, got ${sand0SuggestContrast.bg}`);
+    assert(Math.abs(sand0SuggestBg.a - 0.84) < 0.005, `Expanded suggestions must keep 0.84 opacity at 0% readability, got ${sand0SuggestContrast.bg}`);
     assert(
       contrastRatio(sand0SuggestFg, compositeOver(sand0SuggestBg, { r: 255, g: 255, b: 255 })) >= 4.5,
       'Expanded suggestions must maintain >= 4.5:1 contrast even at 0% readability',
@@ -4076,7 +4206,7 @@ async function main() {
 
         for (const entry of itemsContrast) {
           const surfaceRgb = parseRgb(entry.surfaceBg);
-          assert(surfaceRgb && surfaceRgb.a >= 0.9, `${surfaceMode}/${glassStyle}: suggestion ::before alpha must be >= 0.9, got ${entry.surfaceBg}`);
+          assert(surfaceRgb && Math.abs(surfaceRgb.a - 0.84) < 0.005, `${surfaceMode}/${glassStyle}: suggestion ::before alpha must be 0.84, got ${entry.surfaceBg}`);
           let effectiveBg = compositeOver(surfaceRgb, entry.backing);
           const itemBgRgb = parseRgb(entry.itemBg);
           if (itemBgRgb && itemBgRgb.a > 0) {

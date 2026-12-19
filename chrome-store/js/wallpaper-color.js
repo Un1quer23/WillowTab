@@ -560,7 +560,7 @@
 
   function textCacheKey(context, rect) {
     return JSON.stringify([
-      'text',
+      'text', context.searchLayers, context.readabilityScale,
       context.wallpaperId || context.wallpaperUrl,
       context.viewport,
       context.backgroundColor,
@@ -825,7 +825,7 @@
     };
   }
 
-  function solveTextStyle(analysis, desiredColor, target = 6.0, lockedPolarity = null, readabilityScale = 1) {
+  function solveTextStyle(analysis, desiredColor, target = 6.0, lockedPolarity = null, readabilityScale = 1, protectionTint = null) {
     if (!analysis?.surfaces?.length) return null;
     const color = colorApi();
     const darkEndpoint = color.parseHex(CONTROL_DARK_ENDPOINT);
@@ -864,7 +864,7 @@
     let scrim = 'rgba(0, 0, 0, 0.0000)';
     let scrimAlpha = 0;
     if (enforcedPolarity && resolved.ratio < target && readabilityScale > 0) {
-      const tint = enforcedPolarity === 'light' ? darkEndpoint : lightEndpoint;
+      const tint = protectionTint || (enforcedPolarity === 'light' ? darkEndpoint : lightEndpoint);
       const ink = color.parseHex(resolved.color);
       const tinted = (a) => analysis.surfaces.map((base) => composite(base, { ...tint, a }));
       let low = 0;

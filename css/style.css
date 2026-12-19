@@ -841,14 +841,21 @@
     max-width: 100%;
   }
 
-  /* Keep the entire clock inside the solid center, feather only outside it. */
+  /* The clock corners are at 60.4% of the ellipse. Keep the solver's safety margin there. */
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-section::before {
     content: '';
     position: absolute;
     inset: -85% -55%;
     z-index: -1;
     pointer-events: none;
-    background: radial-gradient(ellipse 50% 50%, var(--wallpaper-time-scrim, transparent) 61%, transparent);
+    --scrim: var(--wallpaper-time-scrim, transparent);
+    background: radial-gradient(ellipse 50% 50%,
+      var(--scrim) 0%,
+      color-mix(in srgb, var(--scrim) 98%, transparent) 61%,
+      color-mix(in srgb, var(--scrim) 84%, transparent) 70%,
+      color-mix(in srgb, var(--scrim) 45%, transparent) 80%,
+      color-mix(in srgb, var(--scrim) 10%, transparent) 92%,
+      transparent 100%);
   }
 
   .clock-stage {
@@ -5348,6 +5355,8 @@
     border-radius: var(--radius-ui);
     background-color: var(--wallpaper-input-bg);
     background-image: var(--search-glass-sheen);
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
     backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-search-backdrop-brightness, 1));
     -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(var(--wallpaper-search-saturation, 1.68)) brightness(var(--wallpaper-search-backdrop-brightness, 1));
   }
@@ -5359,8 +5368,12 @@
     box-shadow: var(--search-glass-inner-shadow), var(--input-shadow);
   }
 
-  html:not([data-startup-background]) body.has-wallpaper .search-input-wrapper::before {
-    transition: background-color var(--duration-fast) ease;
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-startup-background]) body.has-wallpaper .search-input-wrapper::before {
+      transition:
+        background-color var(--duration-popover) var(--ease-out-expo),
+        background-size var(--duration-fast) var(--ease-out-expo);
+    }
   }
 
   html:not([data-startup-background]) body.has-wallpaper .search-input-wrapper::after {
@@ -5534,11 +5547,10 @@
     color: var(--wallpaper-text-color);
   }
 
-  body.has-wallpaper:not([data-wallpaper-search-tone="dark"]) .search-input-wrapper.has-suggestions::before {
+  /* Keep the bar's filter and shrink the reflection to the rim as the list opens. */
+  body.has-wallpaper .search-input-wrapper.has-suggestions::before {
     background-color: var(--wallpaper-suggest-bg, rgba(14, 22, 34, 0.92));
-    background-image: none;
-    backdrop-filter: blur(var(--search-glass-blur)) saturate(145%);
-    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(145%);
+    background-size: 100% 12px;
   }
 
   body.has-wallpaper:not([data-wallpaper-search-tone="dark"]) .search-input-wrapper.has-suggestions::after {
@@ -5569,9 +5581,6 @@
 
   body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-input-wrapper.has-suggestions::before {
     background-color: var(--wallpaper-suggest-bg, rgba(246, 250, 255, 0.94));
-    background-image: none;
-    backdrop-filter: blur(var(--search-glass-blur)) saturate(145%);
-    -webkit-backdrop-filter: blur(var(--search-glass-blur)) saturate(145%);
   }
 
   body.has-wallpaper[data-wallpaper-search-tone="dark"] .search-input-wrapper.has-suggestions::after {
@@ -5710,7 +5719,7 @@
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.time-display, .clock-period, .clock-flip-sep) {
-    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22);
+    text-shadow: var(--text-shadow-time);
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.clock-analog-svg, .clock-swiss-svg, .clock-dotmatrix-svg) {
@@ -5718,25 +5727,7 @@
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.clock-analog, .clock-swiss, .clock-dotmatrix) {
-    filter: drop-shadow(0 2px 14px rgba(0, 0, 0, 0.38)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.22));
-  }
-
-  :is(
-    html[data-startup-background="wallpaper"][data-startup-wallpaper-readable="true"],
-    body.has-wallpaper.wallpaper-readable
-  ) :is(.time-display, .clock-period, .clock-flip-sep) {
-    text-shadow:
-      0 calc(2px + 1px * var(--wallpaper-readability-scale, 1)) calc(14px + 6px * var(--wallpaper-readability-scale, 1)) rgb(0 0 0 / calc(0.38 + 0.10 * var(--wallpaper-readability-scale, 1))),
-      0 1px calc(3px + 1px * var(--wallpaper-readability-scale, 1)) rgb(0 0 0 / calc(0.22 + 0.12 * var(--wallpaper-readability-scale, 1)));
-  }
-
-  :is(
-    html[data-startup-background="wallpaper"][data-startup-wallpaper-readable="true"],
-    body.has-wallpaper.wallpaper-readable
-  ) :is(.clock-analog, .clock-swiss, .clock-dotmatrix) {
-    filter:
-      drop-shadow(0 calc(2px + 1px * var(--wallpaper-readability-scale, 1)) calc(14px + 4px * var(--wallpaper-readability-scale, 1)) rgb(0 0 0 / calc(0.38 + 0.08 * var(--wallpaper-readability-scale, 1))))
-      drop-shadow(0 1px calc(3px + 1px * var(--wallpaper-readability-scale, 1)) rgb(0 0 0 / calc(0.22 + 0.10 * var(--wallpaper-readability-scale, 1))));
+    filter: var(--wallpaper-clock-filter, none);
   }
 
   html[data-color-scheme="dark"]:not([data-startup-background="wallpaper"]) body:not(.has-wallpaper) .time-display--sans {
@@ -5749,32 +5740,6 @@
     body.has-wallpaper:not([data-wallpaper-time-tone="dark"])
   ) .time-display--sans {
     color: #ffffff;
-    text-shadow: 0 0 0.9px rgba(255, 255, 255, 0.72), 0 0 5px rgba(255, 255, 255, 0.16), 0 2px 14px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.24);
-  }
-
-  :is(
-    html[data-startup-background="wallpaper"][data-startup-wallpaper-readable="true"]:not([data-startup-wallpaper-time-tone="dark"]),
-    body.has-wallpaper.wallpaper-readable:not([data-wallpaper-time-tone="dark"])
-  ) .time-display--sans {
-    text-shadow:
-      0 0 0.9px rgba(255, 255, 255, 0.72),
-      0 0 5px rgba(255, 255, 255, 0.16),
-      0 calc(2px + 1px * var(--wallpaper-readability-scale, 1)) calc(14px + 6px * var(--wallpaper-readability-scale, 1)) rgb(0 0 0 / calc(0.40 + 0.10 * var(--wallpaper-readability-scale, 1))),
-      0 1px calc(3px + 1px * var(--wallpaper-readability-scale, 1)) rgb(0 0 0 / calc(0.24 + 0.12 * var(--wallpaper-readability-scale, 1)));
-  }
-
-  :is(
-    html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"],
-    body.has-wallpaper[data-wallpaper-time-tone="dark"]
-  ) :is(.time-display, .clock-period, .clock-flip-sep) {
-    text-shadow: 0 1px 12px rgb(255 255 255 / calc(0.56 * var(--wallpaper-readability-scale, 1)));
-  }
-
-  :is(
-    html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"],
-    body.has-wallpaper[data-wallpaper-time-tone="dark"]
-  ) :is(.clock-analog, .clock-swiss, .clock-dotmatrix) {
-    filter: drop-shadow(0 1px 12px rgb(255 255 255 / calc(0.56 * var(--wallpaper-readability-scale, 1))));
   }
 
   :is(
@@ -6539,6 +6504,10 @@
       background-image: none;
     }
 
+    body.has-wallpaper .search-input-wrapper :is(.search-input, .suggestions-dropdown) {
+      background: transparent;
+    }
+
     .settings-panel,
     .wallpaper-confirm-dialog,
     .onboarding-card {
@@ -6564,20 +6533,14 @@
     body.has-wallpaper .engine-dropdown,
     body.has-wallpaper .wallpaper-attribution-link {
       background-image: none;
-    }
-
-    :is(
-      html[data-startup-background="wallpaper"]:not([data-startup-wallpaper-search-tone="dark"]),
-      body.has-wallpaper:not([data-wallpaper-search-tone="dark"])
-    ) :is(.search-input-wrapper::before, .engine-dropdown, .wallpaper-attribution-link) {
-      background-color: #131f2e;
+      background-color: var(--wallpaper-opaque-surface, #131f2e);
     }
 
     :is(
       html[data-startup-background="wallpaper"][data-startup-wallpaper-search-tone="dark"],
       body.has-wallpaper[data-wallpaper-search-tone="dark"]
-    ) :is(.search-input-wrapper::before, .engine-dropdown, .wallpaper-attribution-link) {
-      background-color: #f4f8fc;
+    ) {
+      --wallpaper-opaque-surface: #f4f8fc;
     }
 
     .clock-flip-card {

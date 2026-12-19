@@ -484,12 +484,20 @@ for (const seed of suggestSeedSamples) {
     const hoverRgba = parseRgbaColor(pal.hoverBg);
     const textRgb = color.parseHex(pal.text);
     const activeRgb = color.parseHex(pal.activeText);
-    assert(surfaceRgba.a >= 0.9, `Wallpaper suggestions (${seed}/${tone}) alpha must stay >= 0.9`);
+    assert.strictEqual(surfaceRgba.a, 0.84, 'Expanded glass opacity');
+    assert.strictEqual(surfaceRgba.a, pal.surfaceAlpha);
+    const icon = parseRgbaColor(pal.icon);
     for (const worstBg of [{ r: 0, g: 0, b: 0 }, { r: 255, g: 255, b: 255 }]) {
       const effectiveBase = compositeOver(surfaceRgba, worstBg);
       const effectiveHover = compositeOver(hoverRgba, effectiveBase);
       const baseRatio = color.contrast(textRgb, effectiveBase);
       const hoverRatio = color.contrast(activeRgb, effectiveHover);
+      for (const [bg, text, opacity] of [[effectiveBase, textRgb, 0.76], [effectiveHover, activeRgb, 1]]) {
+        const matched = compositeOver({ ...text, a: 0.82 }, bg);
+        const glyph = compositeOver({ ...icon, a: icon.a * opacity }, bg);
+        assert(color.contrast(matched, bg) >= 4.5, 'Suggestion match contrast ' + seed + '/' + tone);
+        assert(color.contrast(glyph, bg) >= 3, 'Suggestion icon contrast ' + seed + '/' + tone);
+      }
       assert(baseRatio >= 4.5, `Wallpaper suggestions (${seed}/${tone}) base contrast ${baseRatio.toFixed(2)} < 4.5`);
       assert(hoverRatio >= 4.5, `Wallpaper suggestions (${seed}/${tone}) hover contrast ${hoverRatio.toFixed(2)} < 4.5`);
     }
@@ -503,6 +511,17 @@ assert(warmDarkSuggest.r > warmDarkSuggest.b + 8, `Warm dark suggestions surface
 assert(coolDarkSuggest.b > coolDarkSuggest.r + 8, `Cool dark suggestions surface must lean cool: ${JSON.stringify(coolDarkSuggest)}`);
 assert(warmLightSuggest.r > warmLightSuggest.b + 4, `Warm light suggestions surface must lean warm: ${JSON.stringify(warmLightSuggest)}`);
 assert(coolLightSuggest.b > coolLightSuggest.r + 4, `Cool light suggestions surface must lean cool: ${JSON.stringify(coolLightSuggest)}`);
+
+// The clock solver must use the same neutralized hue that is painted by CSS.
+for (const seed of suggestSeedSamples) {
+  const tint = color.wallpaperTint(seed, 0.18, 0.22, 0.02);
+  const base = color.parseHex('#ffffff');
+  const result = wallpaperColor.solveTextStyle({ surfaces: [base] }, '#f4f8fc', 4.5, 'light', 1, tint);
+  assert(color.rgbToOklch(tint).c <= 0.021);
+  assert(result.scrimAlpha > 0 && result.meetsTarget);
+  const edge = color.composite(tint, base, result.scrimAlpha * 0.98);
+  assert(color.contrast(color.parseHex(result.color), edge) >= 4.5, 'Clock feather margin ' + seed);
+}
 
 // Validate wallpaper-tinted menu selection palette
 const warmLightMenu = color.deriveWallpaperMenuSelectionPalette('#a86c2c', false);

@@ -285,6 +285,8 @@
     const baseChroma = hasChroma ? sourceOklch.c : 0.014;
     const rgbaStr = (rgb, alpha) => `rgba(${Math.round(clamp(rgb.r, 0, 255))}, ${Math.round(clamp(rgb.g, 0, 255))}, ${Math.round(clamp(rgb.b, 0, 255))}, ${alpha})`;
 
+    // Tested against black and white including dimmed match text and translucent icons.
+    const surfaceAlpha = 0.84;
     if (tone === 'dark') {
       const surfaceRgb = gamutMappedOklch({ l: 0.962, c: Math.min(baseChroma * 0.28, 0.032), h: hue });
       const borderRgb = gamutMappedOklch({ l: 0.30, c: Math.min(baseChroma * 0.36, 0.042), h: hue });
@@ -295,8 +297,8 @@
       return {
         tone: 'dark',
         surfaceRgb,
-        surfaceAlpha: 0.94,
-        surface: rgbaStr(surfaceRgb, 0.94),
+        surfaceAlpha,
+        surface: rgbaStr(surfaceRgb, surfaceAlpha),
         border: rgbaStr(borderRgb, 0.24),
         text: toHex(textRgb),
         activeText: toHex(activeTextRgb),
@@ -308,7 +310,7 @@
       };
     }
 
-    const surfaceRgb = gamutMappedOklch({ l: 0.215, c: Math.min(baseChroma * 0.44, 0.052), h: hue });
+    const surfaceRgb = gamutMappedOklch({ l: 0.215, c: Math.min(baseChroma * 0.32, 0.032), h: hue });
     const borderRgb = gamutMappedOklch({ l: 0.86, c: Math.min(baseChroma * 0.35, 0.042), h: hue });
     const textRgb = gamutMappedOklch({ l: 0.975, c: Math.min(baseChroma * 0.14, 0.008), h: hue });
     const iconRgb = gamutMappedOklch({ l: 0.92, c: Math.min(baseChroma * 0.18, 0.014), h: hue });
@@ -316,8 +318,8 @@
     return {
       tone: 'light',
       surfaceRgb,
-      surfaceAlpha: 0.92,
-      surface: rgbaStr(surfaceRgb, 0.92),
+      surfaceAlpha,
+      surface: rgbaStr(surfaceRgb, surfaceAlpha),
       border: rgbaStr(borderRgb, 0.32),
       text: toHex(textRgb),
       activeText: '#ffffff',
