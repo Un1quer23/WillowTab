@@ -1732,7 +1732,130 @@ async function checkContrastComplianceRegressions(page) {
   assert(submitRing.id === 'search-submit' && submitRing.outlineStyle === 'solid' && submitRing.outline === '2px' && submitRing.shadow.includes('rgb(19, 35, 54)'),
     'wallpaper search submit must render double focus ring: ' + JSON.stringify(submitRing));
 
-  // 4. Smoked Dark placeholder contrast over white wallpaper & persistence after reload.
+  // 4. Review follow-up regressions: classic sheen upper band, light-surface clear slot, stacked seconds, and cross-theme snapshot hygiene.
+  async function boxMinContrast(selector, insetX = 2, insetY = 2) {
+    const info = await page.locator(selector).first().evaluate((el, { ix, iy }) => {
+      const css = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      let op = 1;
+      for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) op *= Number(getComputedStyle(cur).opacity);
+      const isSvg = el.tagName.toLowerCase() === 'svg' || el.namespaceURI === 'http://www.w3.org/2000/svg';
+      return {
+        x: Math.max(0, Math.floor(r.left + ix)),
+        y: Math.max(0, Math.floor(r.top + iy)),
+        w: Math.max(1, Math.floor(r.width - ix * 2)),
+        h: Math.max(1, Math.floor(r.height - iy * 2)),
+        color: css.color,
+        op,
+        isSvg,
+      };
+    }, { ix: insetX, iy: insetY });
+    const hideCss = info.isSvg
+      ? `${selector} { visibility: hidden !important; }`
+      : `${selector}, ${selector} * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }`;
+    const shot = await page.screenshot({ clip: { x: info.x, y: info.y, width: info.w, height: info.h }, style: hideCss });
+    return page.evaluate(async ({ src, colorStr, op }) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + src;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, img.width, img.height).data;
+      const fgRaw = window.__willowWallpaperColor.normalizeColor(colorStr);
+      const a = fgRaw.a * op;
+      let min = Infinity;
+      for (let i = 0; i < data.length; i += 4) {
+        const bg = { r: data[i], g: data[i + 1], b: data[i + 2] };
+        const fg = { r: fgRaw.r * a + bg.r * (1 - a), g: fgRaw.g * a + bg.g * (1 - a), b: fgRaw.b * a + bg.b * (1 - a) };
+        min = Math.min(min, window.__willowColor.contrast(fg, bg));
+      }
+      return min;
+    }, { src: shot.toString('base64'), colorStr: info.color, op: info.op });
+  }
+
+  // 4a. Classic dark-theme glass reflection over white corner attribution & white-patch submit button.
+  await page.evaluate(() => window.__willowPreferences.write('searchGlassStyle', 'classic'));
+  await page.waitForFunction(() => document.documentElement.dataset.searchGlass === 'classic');
+  await setBingScene('20260103', 'Classic Glass Corner Attribution', true, (x, y) => (x >= 960 && y >= 710 ? 255 : 0));
+  const classicAttrMin = await boxMinContrast('#wallpaper-attribution-text', 2, 1);
+  assert(classicAttrMin >= 4.5, 'classic dark attribution top sheen ' + classicAttrMin.toFixed(2));
+  const altSnapUndefined = await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || 'null');
+    const alt = raw ? window.__wallpaperAssets.getStartupAppearance(raw.key, 'light') : null;
+    return alt ? Object.entries(alt.vars || {}).filter(([, v]) => v === undefined).map(([k]) => k) : ['missing'];
+  });
+  assert.deepStrictEqual(altSnapUndefined, [], 'cross-theme startup appearance must not contain undefined values');
+
+  const classicSubmitPng = encodePng(1280, 800, (x, y) => {
+    const hit = Math.abs(x - submitBox.x - submitBox.width / 2) < 65 && Math.abs(y - submitBox.y - submitBox.height / 2) < 95;
+    const v = hit ? 255 : 0;
+    return [v, v, v, 255];
+  });
+  await page.evaluate(async (asset) => {
+    await window.__wallpaperAssets.addWallpaper(asset, null, true);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, { id: 'classic-submit-sheen', data: 'data:image/png;base64,' + classicSubmitPng.toString('base64') });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith('classic-submit-sheen|'));
+  await page.waitForSelector('.wallpaper-image.is-ready');
+  const classicSubmitMin = await boxMinContrast('#search-submit svg', 2, 2);
+  assert(classicSubmitMin >= 3, 'classic dark submit top sheen ' + classicSubmitMin.toFixed(2));
+  await page.evaluate(() => window.__willowPreferences.write('searchGlassStyle', 'minimal'));
+  await page.waitForFunction(() => document.documentElement.dataset.searchGlass === 'minimal');
+
+  // 4b. Light-surface wallpaper with narrow 40px dark patch isolated behind the clear button.
+  await page.fill(input, 'x');
+  const clearSlotBox = await page.locator('#search-clear-btn').boundingBox();
+  await page.fill(input, '');
+  const clearLightPng = encodePng(1280, 800, (x, y) => {
+    const hit = Math.abs(x - clearSlotBox.x - clearSlotBox.width / 2) < 20 && Math.abs(y - clearSlotBox.y - clearSlotBox.height / 2) < 70;
+    const v = hit ? 0 : 255;
+    return [v, v, v, 255];
+  });
+  await page.evaluate(async (asset) => {
+    await window.__wallpaperAssets.addWallpaper(asset, null, true);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, { id: 'clear-slot-light', data: 'data:image/png;base64,' + clearLightPng.toString('base64') });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith('clear-slot-light|'));
+  await page.waitForSelector('.wallpaper-image.is-ready');
+  await page.fill(input, 'x');
+  const clearLightMin = await boxMinContrast('#search-clear-btn svg', 1, 1);
+  assert(clearLightMin >= 3, 'light-surface narrow dark clear slot ' + clearLightMin.toFixed(2));
+  await page.fill(input, '');
+
+  // 4c. Stacked clock with seconds must stay inside the clock protection scrim and meet 4.5:1 over white.
+  const stackedWhitePng = encodePng(1280, 800, (x, y) => {
+    const hit = x >= 240 && x <= 1040 && y >= 40 && y <= 360;
+    const v = hit ? 255 : 0;
+    return [v, v, v, 255];
+  });
+  await page.evaluate(async (asset) => {
+    window.__willowPreferences.write('clockStyle', 'stacked');
+    window.__willowPreferences.write('clockFormat', '12h');
+    window.__willowPreferences.write('showSeconds', true);
+    await window.__wallpaperAssets.addWallpaper(asset, null, true);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, { id: 'stacked-seconds-white', data: 'data:image/png;base64,' + stackedWhitePng.toString('base64') });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith('stacked-seconds-white|'));
+  await page.waitForSelector('.clock-stacked-seconds');
+  await page.waitForTimeout(120);
+  const stackedInside = await page.evaluate(() => {
+    const stage = document.getElementById('clock-stage').getBoundingClientRect();
+    const sec = document.querySelector('.clock-stacked-seconds').getBoundingClientRect();
+    return sec.left >= stage.left - 1 && sec.right <= stage.right + 1;
+  });
+  assert.strictEqual(stackedInside, true, 'stacked seconds must remain inside #clock-stage protection bounds');
+  const stackedSecMin = await boxMinContrast('.clock-stacked-seconds', 2, 2);
+  assert(stackedSecMin >= 4.5, 'stacked seconds over white clock patch ' + stackedSecMin.toFixed(2));
+  await page.evaluate(() => {
+    window.__willowPreferences.write('clockStyle', 'sans');
+    window.__willowPreferences.write('clockFormat', '24h');
+    window.__willowPreferences.write('showSeconds', false);
+  });
+
+  // 5. Smoked Dark placeholder contrast over white wallpaper & persistence after reload.
   await searchScene(page, 'fresh-snow', 'smoked-placeholder');
   await openSettings(page);
   await page.click('#settings-tab-general');
@@ -1745,11 +1868,13 @@ async function checkContrastComplianceRegressions(page) {
   await page.click('#settings-close');
   await page.waitForSelector('#settings-panel', { state: 'hidden' });
 
-  // 5. Persistence after reload for readability/theme state.
+  // 6. Persistence after reload for readability/theme state.
   await page.reload({ waitUntil: 'networkidle' });
   assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.colorScheme), 'dark');
   console.log('#contrast-compliance regressions passed',
     'bar', barContrast.ratio.toFixed(2), 'attr', attrContrast.ratio.toFixed(2),
+    'classicAttr', classicAttrMin.toFixed(2), 'clearLight', clearLightMin.toFixed(2),
+    'stackedSec', stackedSecMin.toFixed(2),
     'darkOffSwitch', darkOffKnobR.toFixed(2) + '/' + darkOffTrackR.toFixed(2));
 }
 

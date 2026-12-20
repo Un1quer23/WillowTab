@@ -535,7 +535,36 @@ assert(darkFlipRatio >= 3.0, `Dark wallpaper flip card contrast ${darkFlipRatio.
     target: 4.5,
   });
   assert(boostedSearchFromLightTint.boosted);
-  for (const result of [boostedFlip, boostedSearch, boostedSearchFromLightTint]) {
+  const sheen = { r: 218, g: 240, b: 255, a: 0.16 };
+  const boostedClassicSheen = color.solveWallpaperGlassSurface({
+    tint: { r: 239, g: 242, b: 243 },
+    boostTint: color.wallpaperTint('#1f6fb8', 0.18, 0.28, 0.026),
+    baseAlpha: 0.12,
+    maxAlpha: 0.82,
+    baseBrightness: 1,
+    targetBrightness: 1,
+    saturation: 1.68,
+    sheen,
+    worstSurface: { r: 255, g: 255, b: 255 },
+    inkHex: '#f4f8fc',
+    target: 4.5,
+  });
+  assert(boostedClassicSheen.boosted);
+  assertMinimum(boostedClassicSheen.contrast, 4.5, 'Dynamic classic sheen boost over white');
+  const unboostedDarkWithSheen = color.solveWallpaperGlassSurface({
+    tint: color.wallpaperTint('#1f6fb8', 0.20, 0.30, 0.028),
+    baseAlpha: 0.14,
+    maxAlpha: 0.72,
+    baseBrightness: 1,
+    targetBrightness: 0.74,
+    saturation: 1.68,
+    sheen,
+    worstSurface: { r: 0, g: 0, b: 0 },
+    inkHex: '#f4f8fc',
+    target: 4.5,
+  });
+  assert.strictEqual(unboostedDarkWithSheen.boosted, false, 'classic sheen over dark backdrop must not trigger unnecessary boost');
+  for (const result of [boostedFlip, boostedSearch, boostedSearchFromLightTint, boostedClassicSheen]) {
     const target = result === boostedFlip ? 3 : 4.5;
     assert(result.contrast <= target + 0.01, 'solver continued boosting after reaching its target');
   }

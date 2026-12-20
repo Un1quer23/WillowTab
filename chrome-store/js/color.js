@@ -382,6 +382,7 @@
     baseBrightness = 1,
     targetBrightness = null,
     saturation = 1.68,
+    sheen = null,
     worstSurface,
     inkHex,
     target = 4.5,
@@ -394,7 +395,8 @@
       const alpha = baseAlpha + (maxAlpha - baseAlpha) * t;
       const brightness = baseBrightness + (endBrightness - baseBrightness) * t;
       const filtered = filterWallpaperGlass(worstSurface, brightness, saturation);
-      const surface = composite(curTint, filtered, alpha);
+      const baseSurface = composite(curTint, filtered, alpha);
+      const surface = sheen?.a ? composite(sheen, baseSurface, sheen.a) : baseSurface;
       return { tint: curTint, alpha, brightness, surface, contrast: contrast(ink, surface) };
     };
     const initial = evalAt(0);

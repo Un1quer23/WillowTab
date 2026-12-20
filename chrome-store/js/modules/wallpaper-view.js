@@ -833,10 +833,11 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       { readabilityScale, neutralInputAlpha: unifiedLightSurface ? 0.22 : 0.14, boostInput: unifiedLightSurface },
     );
     const colors = colorsFor(glass);
+    const altBackdropBrightness = 1 + (altGlassSpec.brightness - 1) * readabilityScale;
     // The system theme can change between tabs, before the wallpaper is decoded.
     alternateGlass = {
       ...(unifiedLightSurface ? colors : colorsFor(altGlassSpec)),
-      '--wallpaper-search-backdrop-brightness': backdropBrightness.toFixed(3),
+      '--wallpaper-search-backdrop-brightness': altBackdropBrightness.toFixed(3),
     };
     searchBarState = {
       lightTheme,
@@ -1040,8 +1041,23 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       const attr = document.getElementById('wallpaper-attribution-link');
       const attrSurface = attr && !attr.closest('[hidden]') ? sample(analyzer.getStageRect(attr)) : null;
 
+      const glassStyle = root.dataset.searchGlass || 'minimal';
+      // Upper-edge reflection on white-ink dark glass (evaluated near the top of text/icons).
+      const darkGlassSheen = (isLight) => {
+        if (!isDarkGlass) return null;
+        if (isLight) {
+          if (glassStyle === 'classic') return { r: 237, g: 248, b: 255, a: 0.12 };
+          if (glassStyle === 'crystal') return { r: 242, g: 251, b: 255, a: 0.09 };
+          return { r: 255, g: 255, b: 255, a: 0.05 };
+        }
+        if (glassStyle === 'classic') return { r: 218, g: 240, b: 255, a: 0.16 };
+        if (glassStyle === 'crystal') return { r: 214, g: 238, b: 255, a: 0.12 };
+        return { r: 255, g: 255, b: 255, a: 0.04 };
+      };
+
       const solveForTheme = (spec, isLight) => {
         const saturation = isLight && isDarkGlass ? 0.82 : 1.68;
+        const sheen = darkGlassSheen(isLight);
         const solve = (worstSurface, target) => api.solveWallpaperGlassSurface({
           tint: spec.tint,
           boostTint: protectiveTint,
@@ -1049,7 +1065,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           maxAlpha: isDarkGlass ? 0.72 : 0.76,
           baseBrightness: spec.brightness,
           targetBrightness: isDarkGlass ? 0.74 : 1.06,
-          saturation, worstSurface, inkHex, target,
+          saturation, sheen, worstSurface, inkHex, target,
         });
         // All three solutions use the same interpolation path. Apply the smallest
         // common boost that satisfies the text and both icons, including rounding.
@@ -1067,7 +1083,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         const current = resolve(bar);
         const brightness = 1 + (bar.brightness - 1) * scale;
         const filtered = api.filterWallpaperGlass(textSurface, brightness, saturation);
-        const surface = api.composite(current.tint, filtered, current.alpha);
+        const baseSurface = api.composite(current.tint, filtered, current.alpha);
+        const surface = sheen?.a ? api.composite(sheen, baseSurface, sheen.a) : baseSurface;
         const vars = {
           '--wallpaper-input-bg': rgba(current),
           '--wallpaper-search-backdrop-brightness': brightness.toFixed(3),
@@ -1077,7 +1094,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           const pill = api.solveWallpaperGlassSurface({
             tint: bar.tint, boostTint: protectiveTint,
             baseAlpha: bar.alpha, maxAlpha: 0.82,
-            baseBrightness: bar.brightness, saturation,
+            baseBrightness: bar.brightness, saturation, sheen,
             worstSurface: attrSurface, inkHex, target: WALLPAPER_TEXT_TARGET,
           });
           if (pill.boosted) vars['--wallpaper-attribution-bg'] = rgba(resolve(pill));

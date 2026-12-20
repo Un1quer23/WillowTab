@@ -348,8 +348,11 @@
       return { pixels, fallback };
     }
     const result = crop(context.blurRadius || 16);
-    // Canvas blur attenuates small highlights more than Chromium's compositor.
-    if (includeTextPeak) result.textPixels = crop(12).pixels;
+    // Canvas blur attenuates small highlights/shadows more than Chromium's compositor.
+    if (includeTextPeak) {
+      const peakRadius = typeof includeTextPeak === 'number' ? includeTextPeak : 12;
+      result.textPixels = crop(peakRadius).pixels;
+    }
     return result;
   }
 
@@ -457,7 +460,7 @@
       r, g, b, context.protectionAlpha, context.inputColor, context.backdropBrightness, context.saturation, darkInk,
     ]);
     if (analysisCache.has(key)) return analysisCache.get(key);
-    const { pixels, textPixels } = sampleBackdrop(context.image, rect, { ...context, readabilityScale: 1 }, true);
+    const { pixels, textPixels } = sampleBackdrop(context.image, rect, { ...context, readabilityScale: 1 }, 8);
     const surface = worstRegionSurface([pixels, textPixels], darkInk, context);
     analysisCache.set(key, surface);
     if (analysisCache.size > ANALYSIS_CACHE_LIMIT) analysisCache.delete(analysisCache.keys().next().value);
@@ -493,7 +496,7 @@
     const key = JSON.stringify([
       'region', context.wallpaperId, context.viewport, context.overlayAlpha, context.backgroundColor, context.blurRadius,
       context.settingsPreviewOpen, Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height),
-      r, g, b, context.protectionAlpha, context.readabilityScale, darkInk,
+      r, g, b, context.protectionAlpha, context.readability, context.searchLayers, context.bottomVignetteAlpha, context.readabilityScale, darkInk,
     ]);
     if (analysisCache.has(key)) return analysisCache.get(key);
     const { pixels, textPixels } = sampleBackdrop(context.image, rect, context, true);

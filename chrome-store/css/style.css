@@ -560,7 +560,7 @@
     --text-tertiary: #94a4b6;
     --search-input-text: #edf4fc;
     --search-placeholder-color: #93a6b8;
-    --motto-text: #9da4ae;
+    --motto-text: #a2a9b3;
     --clock-swiss-accent: #d1605a;
     --search-control-color: #7cc8ff;
     --search-control-hover-color: #a6dbff;
@@ -595,7 +595,7 @@
     --text-tertiary: #8fafab;
     --search-input-text: #eafaf8;
     --search-placeholder-color: #8baeaa;
-    --motto-text: #9daaab;
+    --motto-text: #a1aeaf;
     --clock-swiss-accent: #d46762;
     --search-control-color: #67dfd3;
     --search-control-hover-color: #94f0e6;
@@ -630,7 +630,7 @@
     --text-tertiary: #999ebc;
     --search-input-text: #f0f2ff;
     --search-placeholder-color: #9ba0be;
-    --motto-text: #9fa1ac;
+    --motto-text: #a4a6b1;
     --clock-swiss-accent: #d05c56;
     --search-control-color: #a8b3ff;
     --search-control-hover-color: #c5cdff;
@@ -665,7 +665,7 @@
     --text-tertiary: #909ca9;
     --search-input-text: #eef3f8;
     --search-placeholder-color: #93a0ad;
-    --motto-text: #9b9fa4;
+    --motto-text: #a0a4a9;
     --clock-swiss-accent: #cd5651;
     --search-control-color: #8ac4f7;
     --search-control-hover-color: #b0d9fc;
@@ -1027,6 +1027,11 @@
     line-height: 0.9;
     letter-spacing: -0.03em;
     font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  /* Keep the hanging seconds badge inside #clock-stage / .clock-section::before while preserving centered HH/MM. */
+  .time-display--stacked[data-has-seconds="true"] {
+    padding-inline: 0.72em;
   }
 
   .clock-stacked-bottom {
@@ -1955,7 +1960,7 @@
     border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
     background: color-mix(in srgb, currentColor 6%, transparent);
     color: inherit;
-    opacity: 0.7;
+    opacity: 0.74;
     font-family: var(--font-ui);
     font-size: 0.72rem;
     font-weight: 500;
@@ -1969,7 +1974,7 @@
   }
 
   html[data-color-scheme="dark"] .engine-dropdown-kbd {
-    opacity: 0.57;
+    opacity: 0.62;
   }
 
   html[data-color-scheme="dark"] .engine-dropdown-item.active .engine-dropdown-kbd {
