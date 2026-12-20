@@ -1,5 +1,9 @@
-const WALLPAPER_CONTROL_TARGET = 4.5;
-const WALLPAPER_TIME_TARGET = 4.5;
+const WALLPAPER_CONTROL_TARGET = 3.0;
+const WALLPAPER_TIME_LARGE_TARGET = 3.0;
+const WALLPAPER_TIME_SMALL_TARGET = 4.5;
+// Allow for the glass reflection and 8-bit alpha rounding on the rendered surface.
+const WALLPAPER_TEXT_TARGET = 5.1;
+const WALLPAPER_MOTTO_TARGET = 5.05;
 // Stay safely below Chromium's 2 MiB (2,097,152 B) CSS custom property limit (CSSVariableData::kMaxVariableBytes).
 const MAX_CSS_WALLPAPER_VAR_CHARS = 1_500_000;
 
@@ -131,6 +135,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let wallpaperSurfaceAnalysisToken = 0;
   let engineMenuToken = 0;
   let clearBackdrop = null;
+  let searchBarState = null;
   let alternateGlass = null;
   let resizeSyncTimer = null;
   let finishWallpaperFade = null;
@@ -342,7 +347,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-motto-text',
       '--wallpaper-time-color',
       '--wallpaper-time-scrim',
+      '--wallpaper-flip-bg',
+      '--wallpaper-swiss-accent',
       '--wallpaper-input-bg',
+      '--wallpaper-attribution-bg',
       '--wallpaper-button-bg',
       '--wallpaper-button-hover-bg',
       '--wallpaper-clear-scrim-alpha',
@@ -383,8 +391,40 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-menu-bg-alpha',
       '--wallpaper-menu-backdrop-brightness',
       '--wallpaper-menu-hover-alpha',
+      '--wallpaper-menu-text',
+      '--wallpaper-menu-hover-text',
       '--overlay-brightest',
     ].forEach((prop) => engineMenu?.style.removeProperty(prop));
+  }
+
+  function solveMottoRgba(primaryText, inputSurface, targetContrast = WALLPAPER_MOTTO_TARGET, readabilityScale = 1) {
+    const colorApi = window.__willowColor;
+    const scale = Math.min(1, Math.max(0, Number(readabilityScale) || 0));
+    const neutralAlpha = 0.54;
+    const minAlpha = 0.22;
+    const maxAlpha = 1;
+    const surfaceLum = colorApi.relativeLuminance(inputSurface);
+    const mottoContrastAt = (alpha) => colorApi.contrast(
+      colorApi.relativeLuminance(colorApi.mix(inputSurface, primaryText, alpha)),
+      surfaceLum,
+    );
+    let targetAlpha = neutralAlpha;
+    if (mottoContrastAt(maxAlpha) <= targetContrast) {
+      targetAlpha = maxAlpha;
+    } else if (mottoContrastAt(minAlpha) >= targetContrast) {
+      targetAlpha = minAlpha;
+    } else {
+      let lo = minAlpha;
+      let hi = maxAlpha;
+      for (let i = 0; i < 16; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (mottoContrastAt(mid) >= targetContrast) hi = mid;
+        else lo = mid;
+      }
+      targetAlpha = hi;
+    }
+    const resolvedAlpha = neutralAlpha + (targetAlpha - neutralAlpha) * scale;
+    return `rgba(${primaryText.r}, ${primaryText.g}, ${primaryText.b}, ${resolvedAlpha.toFixed(3)})`;
   }
 
   function resolveWallpaperGlassColors(
@@ -405,7 +445,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       return colorApi.contrast(primaryLuminance, colorApi.relativeLuminance(surface));
     };
     let boostedInputAlpha = inputAlpha;
-    const targetPrimaryContrast = 4.5;
+    const targetPrimaryContrast = WALLPAPER_TEXT_TARGET;
     if (boostInput && contrastAt(inputAlpha) < targetPrimaryContrast && contrastAt(1) >= targetPrimaryContrast) {
       let low = inputAlpha;
       let high = 1;
@@ -419,27 +459,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const baseInputAlpha = neutralInputAlpha == null ? inputAlpha : neutralInputAlpha;
     const resolvedInputAlpha = baseInputAlpha + (boostedInputAlpha - baseInputAlpha) * scale;
     const inputSurface = colorApi.mix(wallpaperSurface, inputSurfaceColor, resolvedInputAlpha);
-    const useDarkText = primaryLuminance < colorApi.relativeLuminance(inputSurface);
-    const minAlpha = useDarkText ? 0.54 : 0.54;
-    const maxAlpha = useDarkText ? 0.76 : 0.78;
-    const targetMottoContrast = useDarkText ? 3.2 : 3.0;
-    let boostedMottoAlpha = minAlpha;
-    const mottoContrastAt = (alpha) => colorApi.contrast(
-      colorApi.relativeLuminance(colorApi.mix(inputSurface, primaryText, alpha)),
-      colorApi.relativeLuminance(inputSurface),
-    );
-    if (mottoContrastAt(minAlpha) < targetMottoContrast) {
-      let lo = minAlpha;
-      let hi = maxAlpha;
-      for (let i = 0; i < 16; i += 1) {
-        const mid = (lo + hi) / 2;
-        if (mottoContrastAt(mid) >= targetMottoContrast) hi = mid;
-        else lo = mid;
-      }
-      boostedMottoAlpha = hi;
-    }
-    const mottoAlpha = minAlpha + (boostedMottoAlpha - minAlpha) * scale;
-    const motto = `rgba(${primaryText.r}, ${primaryText.g}, ${primaryText.b}, ${mottoAlpha.toFixed(2)})`;
+    const motto = solveMottoRgba(primaryText, inputSurface, WALLPAPER_MOTTO_TARGET, scale);
     return {
       '--wallpaper-input-bg': `rgba(${rgbChannels(inputSurfaceColor)},${resolvedInputAlpha.toFixed(3)})`,
       '--wallpaper-motto-text': motto,
@@ -472,6 +492,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     style.setProperty('--wallpaper-menu-bg-alpha', result.alpha.toFixed(5));
     style.setProperty('--wallpaper-menu-backdrop-brightness', result.brightness.toFixed(5));
     style.setProperty('--wallpaper-menu-hover-alpha', result.hoverAlpha.toFixed(5));
+    style.setProperty('--wallpaper-menu-text', result.idleText);
+    style.setProperty('--wallpaper-menu-hover-text', result.hoverText);
     // Retain the legacy diagnostic for #21. No menu style consumes the panel's grid.
     if (sample && isDarkMenu) style.setProperty('--overlay-brightest', sample.percentile.toFixed(3));
     else style.removeProperty('--overlay-brightest');
@@ -794,11 +816,13 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const api = window.__willowColor;
     const lightTheme = root.dataset.colorScheme === 'light';
     const barGlass = light => api.wallpaperBarGlass(activeWallpaperDominantColor, surfaceEffective, surfaceComplexity, light);
-    const glass = unifiedLightSurface ? {
+    const lightSurfaceGlass = {
       tint: api.parseHex('#f8fcff'),
-      alpha: Math.min(0.68, Math.max(0.48, 0.46 + surfaceBoost * 0.6)),
+      alpha: Math.min(0.34, Math.max(0.24, 0.24 + surfaceBoost * 0.4)),
       brightness: 1.04,
-    } : barGlass(lightTheme);
+    };
+    const glass = unifiedLightSurface ? lightSurfaceGlass : barGlass(lightTheme);
+    const altGlassSpec = unifiedLightSurface ? lightSurfaceGlass : barGlass(!lightTheme);
     const backdropBrightness = 1 + (glass.brightness - 1) * readabilityScale;
     const scaledSurfaceBoost = surfaceBoost * readabilityScale;
     const buttonAlpha = Math.min(0.24, 0.14 + scaledSurfaceBoost * 0.32);
@@ -809,15 +833,27 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       { readabilityScale, neutralInputAlpha: unifiedLightSurface ? 0.22 : 0.14, boostInput: unifiedLightSurface },
     );
     const colors = colorsFor(glass);
+    const altBackdropBrightness = 1 + (altGlassSpec.brightness - 1) * readabilityScale;
     // The system theme can change between tabs, before the wallpaper is decoded.
-    alternateGlass = unifiedLightSurface ? colors : colorsFor(barGlass(!lightTheme));
+    alternateGlass = {
+      ...(unifiedLightSurface ? colors : colorsFor(altGlassSpec)),
+      '--wallpaper-search-backdrop-brightness': altBackdropBrightness.toFixed(3),
+    };
+    searchBarState = {
+      lightTheme,
+      textColor,
+      readabilityScale,
+      glass,
+      altGlassSpec,
+      fullProtection,
+    };
     for (const [prop, value] of Object.entries(colors)) root.style.setProperty(prop, value);
     root.style.setProperty('--wallpaper-text-color', textColor);
     root.style.setProperty('--wallpaper-search-control-color', textColor);
     root.style.setProperty('--wallpaper-search-focus-stroke', textColor);
     root.style.setProperty('--wallpaper-action-border', textColor);
     root.style.setProperty('--wallpaper-button-bg', `rgba(248,252,255,${buttonAlpha.toFixed(3)})`);
-    root.style.setProperty('--wallpaper-button-hover-bg', `rgba(248,252,255,${buttonHoverAlpha.toFixed(3)})`);
+    root.style.setProperty('--wallpaper-button-hover-bg', `rgba(${unifiedLightSurface ? '248,252,255' : protectionTint},${buttonHoverAlpha.toFixed(3)})`);
     // Solve once against the 100% layers, then scale the badge linearly with the slider.
     clearBackdrop = {
       inputColor: { ...glass.tint, a: glass.alpha },
@@ -863,14 +899,23 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     };
   }
 
+  function getWallpaperTimeTarget() {
+    return settings.showSeconds === true || settings.clockFormat === '12h'
+      ? WALLPAPER_TIME_SMALL_TARGET
+      : WALLPAPER_TIME_LARGE_TARGET;
+  }
+
   async function syncWallpaperTimeStyle(token, applyToken, lockedPolarity = 'light') {
     const analyzer = window.__willowWallpaperColor;
+    const colorApi = window.__willowColor;
     const time = document.getElementById('clock-stage') || document.querySelector('.time-display');
     const root = document.documentElement;
     const isCurrent = () => token === wallpaperSurfaceAnalysisToken && applyToken === wallpaperApplyToken;
     const clearTimeProtection = () => {
       if (!isCurrent()) return;
       root.style.removeProperty('--wallpaper-time-scrim');
+      root.style.removeProperty('--wallpaper-flip-bg');
+      root.style.removeProperty('--wallpaper-swiss-accent');
       root.style.removeProperty('--wallpaper-time-analysis-min');
       root.style.removeProperty('--wallpaper-time-analysis-target');
       if (analyzer) analyzer.lastTextResult = null;
@@ -881,6 +926,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       const styles = getComputedStyle(root);
       const protection = analyzer.normalizeColor(styles.getPropertyValue('--wallpaper-protection-bg'));
       const readabilityScale = getReadabilityScale();
+      const timeTarget = getWallpaperTimeTarget();
       const analysis = await analyzer.analyzeTextSurface({
         wallpaperUrl: activeWallpaperData,
         image: activeWallpaperImage,
@@ -895,23 +941,179 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         bottomVignetteAlpha: 0.08 * readabilityScale,
         searchLayers: true,
         readabilityScale,
-        targetContrast: WALLPAPER_TIME_TARGET,
+        targetContrast: timeTarget,
         solverVersion: analyzer.solverVersion,
       });
       if (!isCurrent()) return;
       if (!analysis) return clearTimeProtection();
       const desired = styles.getPropertyValue('--wallpaper-time-color').trim() || (lockedPolarity === 'dark' ? '#132336' : '#f4f8fc');
-      const result = analyzer.solveTextStyle(analysis, desired, WALLPAPER_TIME_TARGET, lockedPolarity, readabilityScale, protection);
+      const result = analyzer.solveTextStyle(analysis, desired, timeTarget, lockedPolarity, readabilityScale, protection);
       if (!result) return clearTimeProtection();
       root.style.setProperty('--wallpaper-time-color', result.color);
       root.style.setProperty('--wallpaper-time-scrim', result.scrim);
       document.body.dataset.wallpaperTimeTone = lockedPolarity;
       root.style.setProperty('--wallpaper-time-analysis-min', result.minimumContrast.toFixed(3));
-      root.style.setProperty('--wallpaper-time-analysis-target', WALLPAPER_TIME_TARGET.toFixed(1));
+      root.style.setProperty('--wallpaper-time-analysis-target', timeTarget.toFixed(1));
+      if (settings.clockStyle === 'flip' && colorApi?.solveWallpaperGlassSurface) {
+        const isDarkInk = lockedPolarity === 'dark';
+        const worstBg = analysis.surfaces[isDarkInk ? 0 : 1];
+        const baseFlipTint = isDarkInk ? { r: 248, g: 252, b: 255 } : { r: 18, g: 30, b: 46 };
+        const baseFlipAlpha = isDarkInk ? 0.38 : 0.22;
+        const flipBrightness = isDarkInk ? 1.04 : 0.84;
+        const solvedFlip = colorApi.solveWallpaperGlassSurface({
+          tint: baseFlipTint,
+          baseAlpha: baseFlipAlpha,
+          maxAlpha: isDarkInk ? 0.65 : 0.60,
+          baseBrightness: flipBrightness,
+          targetBrightness: flipBrightness,
+          saturation: isDarkInk ? 1.60 : 1.65,
+          worstSurface: worstBg,
+          inkHex: result.color,
+          target: WALLPAPER_TIME_LARGE_TARGET,
+        });
+        const resolvedFlipAlpha = baseFlipAlpha + (solvedFlip.alpha - baseFlipAlpha) * readabilityScale;
+        if (resolvedFlipAlpha > baseFlipAlpha + 0.002) {
+          root.style.setProperty('--wallpaper-flip-bg', `rgba(${rgbChannels(baseFlipTint)}, ${resolvedFlipAlpha.toFixed(3)})`);
+        } else {
+          root.style.removeProperty('--wallpaper-flip-bg');
+        }
+      } else {
+        root.style.removeProperty('--wallpaper-flip-bg');
+      }
+      if (settings.clockStyle === 'swiss' && settings.showSeconds && colorApi?.readableColor) {
+        const desiredRed = lockedPolarity === 'dark' ? '#e04334' : '#c32e27';
+        const endpoint = lockedPolarity === 'dark' ? '#132336' : '#f4f8fc';
+        const swissColor = colorApi.readableColor(result.surfaces, desiredRed, endpoint, WALLPAPER_CONTROL_TARGET);
+        root.style.setProperty('--wallpaper-swiss-accent', swissColor.hex);
+      } else {
+        root.style.removeProperty('--wallpaper-swiss-accent');
+      }
       analyzer.lastTextResult = { analysis, result };
     } catch (_) {
       // Retain the base text color, but discard any unverified protection.
       clearTimeProtection();
+    }
+  }
+
+  function syncWallpaperSearchBarAndAttribution(analyzer, darkInk) {
+    const api = window.__willowColor;
+    const root = document.documentElement;
+    if (!analyzer?.analyzeRegionSurface || !api?.solveWallpaperGlassSurface || !activeWallpaperImage || !searchBarState) return;
+    const scale = searchBarState.readabilityScale;
+    const isDarkGlass = !darkInk;
+    const inkHex = searchBarState.textColor;
+    const primaryText = api.parseHex(inkHex);
+    const input = document.getElementById('search-input');
+    const rect = input && analyzer.getStageRect(input);
+    if (!rect?.width || !rect.height) return;
+    const css = getComputedStyle(input);
+    const left = parseFloat(css.paddingLeft);
+    const right = parseFloat(css.paddingRight);
+    const textRect = {
+      left: rect.left + left,
+      top: rect.top + parseFloat(css.paddingTop),
+      width: rect.width - left - right,
+      height: rect.height - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom),
+    };
+    const fullBackdrop = {
+      ...searchBackdrop(),
+      protectionAlpha: searchBarState.fullProtection,
+      bottomVignetteAlpha: 0.08,
+      readability: true,
+      readabilityScale: 1,
+    };
+    const protectiveTint = isDarkGlass
+      ? api.wallpaperTint(activeWallpaperDominantColor, 0.18, 0.28, 0.026)
+      : api.parseHex('#f8fcff');
+
+    // The backdrop is already blurred. A narrow highlight may cover an entire glyph.
+    // Sample each control separately so it can protect the bar without darkening it
+    // to the higher text threshold at both ends.
+    const sample = (box) => box?.width > 0 && box.height > 0
+      ? analyzer.analyzeRegionSurface(fullBackdrop, box, darkInk)?.worstSurface
+      : null;
+    root.style.removeProperty('--wallpaper-attribution-bg');
+    try {
+      const textSurface = sample(textRect);
+      if (!textSurface) return;
+      const controls = Array.from(document.querySelectorAll('.search-input-wrapper .search-control-visual svg'))
+        .map(svg => sample(analyzer.getStageRect(svg))).filter(Boolean);
+      const attr = document.getElementById('wallpaper-attribution-link');
+      const attrSurface = attr && !attr.closest('[hidden]') ? sample(analyzer.getStageRect(attr)) : null;
+
+      const glassStyle = root.dataset.searchGlass || 'minimal';
+      // Upper-edge reflection on white-ink dark glass (evaluated near the top of text/icons).
+      const darkGlassSheen = (isLight) => {
+        if (!isDarkGlass) return null;
+        if (isLight) {
+          if (glassStyle === 'classic') return { r: 237, g: 248, b: 255, a: 0.12 };
+          if (glassStyle === 'crystal') return { r: 242, g: 251, b: 255, a: 0.09 };
+          return { r: 255, g: 255, b: 255, a: 0.05 };
+        }
+        if (glassStyle === 'classic') return { r: 218, g: 240, b: 255, a: 0.16 };
+        if (glassStyle === 'crystal') return { r: 214, g: 238, b: 255, a: 0.12 };
+        return { r: 255, g: 255, b: 255, a: 0.04 };
+      };
+
+      const solveForTheme = (spec, isLight) => {
+        const saturation = isLight && isDarkGlass ? 0.82 : 1.68;
+        const sheen = darkGlassSheen(isLight);
+        const solve = (worstSurface, target) => api.solveWallpaperGlassSurface({
+          tint: spec.tint,
+          boostTint: protectiveTint,
+          baseAlpha: spec.alpha,
+          maxAlpha: isDarkGlass ? 0.72 : 0.76,
+          baseBrightness: spec.brightness,
+          targetBrightness: isDarkGlass ? 0.74 : 1.06,
+          saturation, sheen, worstSurface, inkHex, target,
+        });
+        // All three solutions use the same interpolation path. Apply the smallest
+        // common boost that satisfies the text and both icons, including rounding.
+        let bar = solve(textSurface, WALLPAPER_TEXT_TARGET);
+        for (const surface of controls) {
+          const control = solve(surface, 3.4);
+          if (control.alpha > bar.alpha) bar = control;
+        }
+        const neutralAlpha = darkInk ? 0.22 : 0.14;
+        const resolve = (solution) => ({
+          tint: api.mix(spec.tint, solution.tint, scale),
+          alpha: neutralAlpha + (solution.alpha - neutralAlpha) * scale,
+        });
+        const rgba = ({ tint, alpha }) => `rgba(${rgbChannels(tint)},${alpha.toFixed(3)})`;
+        const current = resolve(bar);
+        const brightness = 1 + (bar.brightness - 1) * scale;
+        const filtered = api.filterWallpaperGlass(textSurface, brightness, saturation);
+        const baseSurface = api.composite(current.tint, filtered, current.alpha);
+        const surface = sheen?.a ? api.composite(sheen, baseSurface, sheen.a) : baseSurface;
+        const vars = {
+          '--wallpaper-input-bg': rgba(current),
+          '--wallpaper-search-backdrop-brightness': brightness.toFixed(3),
+          '--wallpaper-motto-text': solveMottoRgba(primaryText, surface, WALLPAPER_MOTTO_TARGET, scale),
+        };
+        if (attrSurface) {
+          const pill = api.solveWallpaperGlassSurface({
+            tint: bar.tint, boostTint: protectiveTint,
+            baseAlpha: bar.alpha, maxAlpha: 0.82,
+            baseBrightness: bar.brightness, saturation, sheen,
+            worstSurface: attrSurface, inkHex, target: WALLPAPER_TEXT_TARGET,
+          });
+          if (pill.boosted) vars['--wallpaper-attribution-bg'] = rgba(resolve(pill));
+        }
+        return { bar, vars };
+      };
+      const { glass, lightTheme, altGlassSpec, fullProtection } = searchBarState;
+      const { bar, vars } = solveForTheme(glass, lightTheme);
+      alternateGlass = solveForTheme(altGlassSpec, !lightTheme).vars;
+      for (const [prop, val] of Object.entries(vars)) root.style.setProperty(prop, val);
+      clearBackdrop = {
+        inputColor: { ...bar.tint, a: bar.alpha },
+        backdropBrightness: bar.brightness,
+        protectionAlpha: fullProtection,
+        bottomVignetteAlpha: 0.08,
+        readability: true,
+      };
+    } catch (_) {
+      // Keep the theme glass if the image cannot be sampled.
     }
   }
 
@@ -960,6 +1162,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const engineSvg = engineVisual?.querySelector('svg');
     const submitSvg = submitVisual?.querySelector('svg');
     if (token !== wallpaperSurfaceAnalysisToken || applyToken !== wallpaperApplyToken) return;
+    if (analyzer) syncWallpaperSearchBarAndAttribution(analyzer, lockedPolarity === 'dark');
     if (analyzer && submit) syncClearScrim(analyzer, submit, lockedPolarity === 'dark');
     if (!analyzer || !engineVisual || !submitVisual || !engineSvg || !submitSvg) return;
 
@@ -1035,7 +1238,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-motto-text',
     '--wallpaper-time-color',
     '--wallpaper-time-scrim',
+    '--wallpaper-flip-bg',
+    '--wallpaper-swiss-accent',
     '--wallpaper-input-bg',
+    '--wallpaper-attribution-bg',
     '--wallpaper-button-bg',
     '--wallpaper-button-hover-bg',
     '--wallpaper-clear-scrim-alpha',
@@ -1476,7 +1682,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   return {
     applyBackground,
     updateWallpaperPresentation,
-    syncAttribution,
     applyShadowStrength,
     hasEnoughWallpapersForRotation,
     rotateWallpaperIfDue,

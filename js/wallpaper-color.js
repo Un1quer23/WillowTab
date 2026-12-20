@@ -1,6 +1,6 @@
 (() => {
   const ANALYSIS_CACHE_LIMIT = 32;
-  const SOLVER_VERSION = 'paired-4.5-unified-white-first-v14';
+  const SOLVER_VERSION = 'paired-wcag-tight-v15';
   const CONTROL_DARK_ENDPOINT = '#132336';
   const CONTROL_LIGHT_ENDPOINT = '#f4f8fc';
   const analysisCache = new Map();
@@ -348,8 +348,11 @@
       return { pixels, fallback };
     }
     const result = crop(context.blurRadius || 16);
-    // Canvas blur attenuates small highlights more than Chromium's compositor.
-    if (includeTextPeak) result.textPixels = crop(12).pixels;
+    // Canvas blur attenuates small highlights/shadows more than Chromium's compositor.
+    if (includeTextPeak) {
+      const peakRadius = typeof includeTextPeak === 'number' ? includeTextPeak : 12;
+      result.textPixels = crop(peakRadius).pixels;
+    }
     return result;
   }
 
@@ -457,12 +460,50 @@
       r, g, b, context.protectionAlpha, context.inputColor, context.backdropBrightness, context.saturation, darkInk,
     ]);
     if (analysisCache.has(key)) return analysisCache.get(key);
-    const { pixels } = sampleBackdrop(context.image, rect, { ...context, readabilityScale: 1 });
-    filterGlassPixels(pixels, context.backdropBrightness, context.saturation);
-    const surface = surfaceLimits(pixels, null, [context.inputColor]).surfaces[darkInk ? 0 : 1];
+    const { pixels, textPixels } = sampleBackdrop(context.image, rect, { ...context, readabilityScale: 1 }, 8);
+    const surface = worstRegionSurface([pixels, textPixels], darkInk, context);
     analysisCache.set(key, surface);
     if (analysisCache.size > ANALYSIS_CACHE_LIMIT) analysisCache.delete(analysisCache.keys().next().value);
     return surface;
+  }
+
+  // Keep narrow highlights that a canvas blur can attenuate more than the CSS filter.
+  // Only extrema are needed here. Avoid sorting every pixel on each slider update.
+  function worstRegionSurface(samples, darkInk, glass = null) {
+    const api = colorApi();
+    let worst = null;
+    let limit = darkInk ? Infinity : -Infinity;
+    for (const { data } of samples) {
+      for (let i = 0; i < data.length; i += 4) {
+        let pixel = { r: data[i], g: data[i + 1], b: data[i + 2] };
+        if (glass) {
+          const filtered = api.filterWallpaperGlass(pixel, glass.backdropBrightness, glass.saturation);
+          pixel = composite(filtered, glass.inputColor);
+        }
+        const lum = api.relativeLuminance(pixel);
+        if (darkInk ? lum < limit : lum > limit) {
+          limit = lum;
+          worst = pixel;
+        }
+      }
+    }
+    return worst;
+  }
+
+  function analyzeRegionSurface(context, rect, darkInk) {
+    if (!context?.image?.naturalWidth || !rect || !rect.width || !rect.height) return null;
+    const { r, g, b } = context.protectionColor || { r: 0, g: 0, b: 0 };
+    const key = JSON.stringify([
+      'region', context.wallpaperId, context.viewport, context.overlayAlpha, context.backgroundColor, context.blurRadius,
+      context.settingsPreviewOpen, Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height),
+      r, g, b, context.protectionAlpha, context.readability, context.searchLayers, context.bottomVignetteAlpha, context.readabilityScale, darkInk,
+    ]);
+    if (analysisCache.has(key)) return analysisCache.get(key);
+    const { pixels, textPixels } = sampleBackdrop(context.image, rect, context, true);
+    const result = { worstSurface: worstRegionSurface([pixels, textPixels], darkInk) };
+    analysisCache.set(key, result);
+    if (analysisCache.size > ANALYSIS_CACHE_LIMIT) analysisCache.delete(analysisCache.keys().next().value);
+    return result;
   }
 
   function cacheKey(context) {
@@ -786,7 +827,7 @@
     };
   }
 
-  function solveControlPair(engineAnalysis, submitAnalysis, desiredColor, target = 4.5, lockedPolarity = null) {
+  function solveControlPair(engineAnalysis, submitAnalysis, desiredColor, target = 3.0, lockedPolarity = null) {
     if (!engineAnalysis?.normal || !engineAnalysis?.hover
       || !submitAnalysis?.normal || !submitAnalysis?.hover) return null;
     const enforcedPolarity = lockedPolarity === 'light' || lockedPolarity === 'dark' ? lockedPolarity : null;
@@ -816,7 +857,7 @@
     };
   }
 
-  function solveControlStyle(analysis, desiredColor, target = 4.5, lockedPolarity = null) {
+  function solveControlStyle(analysis, desiredColor, target = 3.0, lockedPolarity = null) {
     if (!analysis?.normal || !analysis?.hover) return null;
     const enforcedPolarity = lockedPolarity === 'light' || lockedPolarity === 'dark' ? lockedPolarity : null;
     return {
@@ -825,7 +866,7 @@
     };
   }
 
-  function solveTextStyle(analysis, desiredColor, target = 6.0, lockedPolarity = null, readabilityScale = 1, protectionTint = null) {
+  function solveTextStyle(analysis, desiredColor, target = 3.0, lockedPolarity = null, readabilityScale = 1, protectionTint = null) {
     if (!analysis?.surfaces?.length) return null;
     const color = colorApi();
     const darkEndpoint = color.parseHex(CONTROL_DARK_ENDPOINT);
@@ -859,7 +900,7 @@
       resolved = { color: endpointHex, ratio: endpointRatio };
     }
     // A locked foreground cannot switch polarity over a local patch of sky or shadow.
-    // Find the smallest local overlay that restores contrast without dimming the page.
+    // At the clock corners the CSS gradient retains 98% of the center opacity. Solve for that edge.
     let surfaces = analysis.surfaces;
     let scrim = 'rgba(0, 0, 0, 0.0000)';
     let scrimAlpha = 0;
@@ -869,13 +910,13 @@
       const tinted = (a) => analysis.surfaces.map((base) => composite(base, { ...tint, a }));
       let low = 0;
       let high = 1;
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 14; i++) {
         const mid = (low + high) / 2;
-        if (minimumContrast(ink, tinted(mid)) < target) low = mid;
+        if (minimumContrast(ink, tinted(mid * 0.98)) < target) low = mid;
         else high = mid;
       }
       // Apply the chosen strength before calculating contrast on the rendered surfaces.
-      scrimAlpha = Math.min(1, high + 0.025) * clamp(readabilityScale);
+      scrimAlpha = Math.min(1, high) * clamp(readabilityScale);
       surfaces = tinted(scrimAlpha);
       scrim = `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${scrimAlpha})`;
       resolved.ratio = minimumContrast(ink, surfaces);
@@ -895,6 +936,7 @@
     getStageRect,
     analyzeMenuSurface,
     analyzeClearSurface,
+    analyzeRegionSurface,
     analyzeControlSurface,
     analyzeTextSurface,
     solveControlPair,

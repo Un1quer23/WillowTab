@@ -125,11 +125,14 @@
     const vars = {};
     for (const prop of [
       '--wallpaper-text-color', '--wallpaper-time-color', '--wallpaper-time-scrim',
+      '--wallpaper-flip-bg', '--wallpaper-swiss-accent',
       '--wallpaper-protection-rgb', '--wallpaper-protection-bg', '--wallpaper-search-backdrop-brightness',
       '--wallpaper-surface-border', '--wallpaper-button-bg', '--wallpaper-button-hover-bg',
-    ]) vars[prop] = saved.vars[prop];
-    for (const prop of ['--wallpaper-input-bg', '--wallpaper-motto-text']) {
-      vars[prop] = saved.alternateGlass[prop];
+    ]) {
+      if (saved.vars[prop]) vars[prop] = saved.vars[prop];
+    }
+    for (const prop of ['--wallpaper-input-bg', '--wallpaper-motto-text', '--wallpaper-search-backdrop-brightness', '--wallpaper-attribution-bg']) {
+      if (saved.alternateGlass[prop]) vars[prop] = saved.alternateGlass[prop];
     }
     return { ...saved, colorScheme, vars };
   }

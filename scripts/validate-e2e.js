@@ -982,10 +982,12 @@ async function checkWallpaperPanels(page) {
       const toggle = '#clock-seconds-toggle:not(:checked)';
       await page.locator(toggle).scrollIntoViewIfNeeded();
       const [card, knob, track] = await sampleRow(page, toggle, [-6, 12, 34], 12);
-      assert(contrastRatio(knob, track) >= 3.2 && contrastRatio(track, card) >= 3,
-        'off switch: ' + JSON.stringify({ scene, card, knob, track }));
-      knobRatios.push(contrastRatio(knob, track));
-      cardRatios.push(contrastRatio(track, card));
+      const kr = contrastRatio(knob, track);
+      const tr = contrastRatio(track, card);
+      assert(kr >= 3 && tr >= 3,
+        'off switch below 3:1: ' + JSON.stringify({ scene, card, knob, track, kr, tr }));
+      knobRatios.push(kr);
+      cardRatios.push(tr);
       await page.click('#settings-tab-appearance');
     }
     console.log('#24 panel', width, 'min text', Math.min(...ratios).toFixed(2),
@@ -1019,7 +1021,8 @@ async function searchScene(page, scene, wallpaperId = scene) {
     if (id === 'bright-edge') {
       ctx.fillRect(0, 0, innerWidth * 0.24, innerHeight);
     } else if (id === 'clear-slot') {
-      ctx.fillRect(submit.left - 82, submit.top + submit.height / 2 - 70, 130, 140);
+      // Isolate the clear slot. A patch behind the input or submit now protects the entire bar.
+      ctx.fillRect(submit.left - 37, submit.top + submit.height / 2 - 70, 40, 140);
     } else if (id === 'split') {
       ctx.fillRect(0, submit.bottom + 14, innerWidth, innerHeight);
     } else if (id === 'snow') {
@@ -1450,7 +1453,7 @@ async function checkSearchGlass(page) {
   assert((await controlContrast(page, '.engine-dropdown-settings:focus-visible')).ratio >= 4.5);
   const vars = () => menu.evaluate(el => Array.from(el.style).filter(name =>
     name.startsWith('--wallpaper-menu-') || name === '--overlay-brightest'));
-  assert.strictEqual((await vars()).length, 5);
+  assert.strictEqual((await vars()).length, 7);
   await page.keyboard.press('Escape');
   await page.evaluate(async () => {
     await window.__wallpaperAssets.setMode('color');
@@ -1583,6 +1586,298 @@ async function checkLightWallpaperGlass(page) {
   assert((await read()).filter.includes('saturate(1.68)'), 'dark ink should retain the original frost');
 }
 
+async function checkContrastComplianceRegressions(page) {
+  await prepareWallpaperSuggestions(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+  await page.evaluate(() => {
+    window.__theme.set('dark');
+    window.__willowPreferences.write('overlayStrength', 0);
+    window.__willowPreferences.write('readabilityStrength', 100);
+  });
+  await page.waitForSelector('html[data-color-scheme="dark"]');
+
+  // 1. Static Dark switches (off & on) must meet 3:1.
+  await openSettings(page);
+  await page.click('#settings-tab-clock');
+  const darkOffToggle = '#clock-seconds-toggle:not(:checked)';
+  await page.locator(darkOffToggle).scrollIntoViewIfNeeded();
+  const [offCard, offKnob, offTrack] = await sampleRow(page, darkOffToggle, [-6, 12, 34], 12);
+  const darkOffKnobR = contrastRatio(offKnob, offTrack);
+  const darkOffTrackR = contrastRatio(offTrack, offCard);
+  assert(darkOffKnobR >= 3, `dark static off switch knob/track ${darkOffKnobR.toFixed(2)}`);
+  assert(darkOffTrackR >= 3, `dark static off switch track/card ${darkOffTrackR.toFixed(2)}`);
+  await page.click('#clock-seconds-toggle');
+  await page.waitForSelector('#clock-seconds-toggle:checked');
+  const [onCard, onTrack, onKnob] = await sampleRow(page, '#clock-seconds-toggle:checked', [-6, 12, 34], 12);
+  const darkOnKnobR = contrastRatio(onKnob, onTrack);
+  const darkOnTrackR = contrastRatio(onTrack, onCard);
+  assert(darkOnKnobR >= 3, `dark static on switch knob/track ${darkOnKnobR.toFixed(2)}`);
+  assert(darkOnTrackR >= 3, `dark static on switch track/card ${darkOnTrackR.toFixed(2)}`);
+  await page.click('#clock-seconds-toggle');
+  await page.click('#settings-close');
+  await page.waitForSelector('#settings-panel', { state: 'hidden' });
+
+  // Reflections affect the final color of the small motto text.
+  await searchScene(page, 'dark', 'motto-reflection');
+  for (const style of ['classic', 'crystal', 'minimal']) {
+    await page.evaluate(value => window.__willowPreferences.write('searchGlassStyle', value), style);
+    await page.waitForFunction(value => document.documentElement.dataset.searchGlass === value, style);
+    const motto = await controlContrast(page, '#search-motto');
+    assert(motto.ratio >= 4.5, style + ' wallpaper motto ' + motto.ratio);
+  }
+
+  // A narrow patch must not disappear in a percentile over the full search bar.
+  await page.evaluate(() => window.__willowPreferences.write('enableSuggestions', false));
+  const input = '#search-input';
+  await page.fill(input, 'WillowTab contrast check across the entire search field');
+  const field = await page.locator(input).boundingBox();
+  const submit = '#search-submit .search-control-visual';
+  const submitBox = await page.locator(submit).boundingBox();
+  const engine = '#engine-toggle .search-control-visual';
+  const engineBox = await page.locator(engine).boundingBox();
+  for (const [id, selector, box, width, base] of [
+    ['shadow', input, field, 88, 255],
+    ['highlight', input, field, 60, 0],
+    ['submit', submit, submitBox, 130, 0],
+    ['engine', engine, engineBox, 130, 0],
+  ]) {
+    const png = encodePng(1280, 800, (x, y) => {
+      const patch = Math.abs(x - box.x - box.width / 2) < width / 2 && Math.abs(y - box.y - box.height / 2) < 95;
+      const v = patch ? 255 - base : base;
+      return [v, v, v, 255];
+    });
+    await page.evaluate(async asset => {
+      await window.__wallpaperAssets.addWallpaper(asset, null, true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, { id, data: 'data:image/png;base64,' + png.toString('base64') });
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith(key + '|'), id);
+    await page.waitForSelector('.wallpaper-image.is-ready');
+    await page.waitForSelector('.has-suggestions', { state: 'detached' });
+    const idle = await controlContrast(page, selector);
+    assert(idle.ratio >= (selector === input ? 4.5 : 3), id + ' idle ' + idle.ratio);
+    if (selector !== input) {
+      await page.hover(selector);
+      const hover = await controlContrast(page, selector);
+      assert(hover.ratio >= 3, id + ' hover ' + hover.ratio);
+      await page.mouse.move(0, 0);
+    }
+  }
+
+  // Use cached Bing records so normal layout and cross-tab library updates run.
+  await page.evaluate(() => window.__willowPreferences.write('bingEnabled', true));
+  const link = '#wallpaper-attribution-link';
+  async function setBingScene(dateKey, title, visible, pixel) {
+    const png = encodePng(1280, 800, (x, y) => {
+      const v = pixel(x, y);
+      return [v, v, v, 255];
+    });
+    await page.evaluate(async ({ dateKey, title, visible, data }) => {
+      const assets = window.__wallpaperAssets;
+      const id = 'bing:' + dateKey;
+      await assets.upsertOnlineWallpapers([{ id, dateKey, title }], { activateDateKey: dateKey });
+      await assets.setOnlineWallpaperAsset(id, { data, thumbnail: data });
+      await assets.setBingConfig({
+        bingEnabled: true, wallpaperSource: 'bing', bgMode: 'wallpaper',
+        activeBingDateKey: dateKey, showWallpaperAttribution: visible,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, { dateKey, title, visible, data: 'data:image/png;base64,' + png.toString('base64') });
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith('bing:' + key + '|'), dateKey);
+    await page.waitForSelector('.wallpaper-image.is-ready');
+  }
+  await setBingScene('20260101', 'Bing Wallpaper Photo', true, (x, y) => {
+    if (x >= 1020 && y >= 710) return 210;
+    return x > 290 && x < 1000 && y >= 350 && y <= 510 ? 255 : 0;
+  });
+  const barContrast = await controlContrast(page, input);
+  assert(barContrast.ratio >= 4.5, 'bright-patch search bar ' + barContrast.ratio);
+  const attrContrast = await controlContrast(page, link);
+  assert(attrContrast.ratio >= 4.5, 'bright-corner attribution ' + attrContrast.ratio);
+  await page.hover(link);
+  assert((await controlContrast(page, link + ':hover')).ratio >= 4.5, 'attribution hover');
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Tab');
+  await page.focus(link);
+  assert((await controlContrast(page, link + ':focus-visible')).ratio >= 4.5, 'attribution focus');
+
+  await setBingScene('20260102', 'Bing Wallpaper Photo Day in the mountains with a very long caption and credits for the photographer',
+    false, (x, y) => x >= 720 && x < 1020 && y >= 710 ? 255 : 0);
+  await page.waitForSelector(link, { state: 'hidden' });
+  const other = await page.context().newPage();
+  try {
+    await other.addInitScript(() => {
+      window.chrome ||= {};
+      window.chrome.permissions = { async contains() { return true; } };
+    });
+    await other.goto(page.url(), { waitUntil: 'networkidle' });
+    await other.evaluate(() => window.__wallpaperAssets.setBingConfig({ showWallpaperAttribution: true }));
+    await page.bringToFront();
+    await page.waitForSelector(link);
+    assert((await controlContrast(page, link)).ratio >= 4.5, 'newly visible long attribution');
+  } finally {
+    await other.close();
+  }
+
+  // 3. Double focus ring on wallpaper search controls.
+  await page.fill('#search-input', '');
+  await page.focus('#search-input');
+  await page.keyboard.press('Tab');
+  const submitRing = await page.evaluate(() => {
+    const el = document.activeElement;
+    const visual = el?.querySelector('.search-control-visual') || el;
+    const css = getComputedStyle(visual);
+    return { id: el?.id, outlineStyle: css.outlineStyle, outline: css.outlineWidth, shadow: css.boxShadow };
+  });
+  assert(submitRing.id === 'search-submit' && submitRing.outlineStyle === 'solid' && submitRing.outline === '2px' && submitRing.shadow.includes('rgb(19, 35, 54)'),
+    'wallpaper search submit must render double focus ring: ' + JSON.stringify(submitRing));
+
+  // 4. Review follow-up regressions: classic sheen upper band, light-surface clear slot, stacked seconds, and cross-theme snapshot hygiene.
+  async function boxMinContrast(selector, insetX = 2, insetY = 2) {
+    const info = await page.locator(selector).first().evaluate((el, { ix, iy }) => {
+      const css = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      let op = 1;
+      for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) op *= Number(getComputedStyle(cur).opacity);
+      const isSvg = el.tagName.toLowerCase() === 'svg' || el.namespaceURI === 'http://www.w3.org/2000/svg';
+      return {
+        x: Math.max(0, Math.floor(r.left + ix)),
+        y: Math.max(0, Math.floor(r.top + iy)),
+        w: Math.max(1, Math.floor(r.width - ix * 2)),
+        h: Math.max(1, Math.floor(r.height - iy * 2)),
+        color: css.color,
+        op,
+        isSvg,
+      };
+    }, { ix: insetX, iy: insetY });
+    const hideCss = info.isSvg
+      ? `${selector} { visibility: hidden !important; }`
+      : `${selector}, ${selector} * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }`;
+    const shot = await page.screenshot({ clip: { x: info.x, y: info.y, width: info.w, height: info.h }, style: hideCss });
+    return page.evaluate(async ({ src, colorStr, op }) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + src;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, img.width, img.height).data;
+      const fgRaw = window.__willowWallpaperColor.normalizeColor(colorStr);
+      const a = fgRaw.a * op;
+      let min = Infinity;
+      for (let i = 0; i < data.length; i += 4) {
+        const bg = { r: data[i], g: data[i + 1], b: data[i + 2] };
+        const fg = { r: fgRaw.r * a + bg.r * (1 - a), g: fgRaw.g * a + bg.g * (1 - a), b: fgRaw.b * a + bg.b * (1 - a) };
+        min = Math.min(min, window.__willowColor.contrast(fg, bg));
+      }
+      return min;
+    }, { src: shot.toString('base64'), colorStr: info.color, op: info.op });
+  }
+
+  // 4a. Classic dark-theme glass reflection over white corner attribution & white-patch submit button.
+  await page.evaluate(() => window.__willowPreferences.write('searchGlassStyle', 'classic'));
+  await page.waitForFunction(() => document.documentElement.dataset.searchGlass === 'classic');
+  await setBingScene('20260103', 'Classic Glass Corner Attribution', true, (x, y) => (x >= 960 && y >= 710 ? 255 : 0));
+  const classicAttrMin = await boxMinContrast('#wallpaper-attribution-text', 2, 1);
+  assert(classicAttrMin >= 4.5, 'classic dark attribution top sheen ' + classicAttrMin.toFixed(2));
+  const altSnapUndefined = await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || 'null');
+    const alt = raw ? window.__wallpaperAssets.getStartupAppearance(raw.key, 'light') : null;
+    return alt ? Object.entries(alt.vars || {}).filter(([, v]) => v === undefined).map(([k]) => k) : ['missing'];
+  });
+  assert.deepStrictEqual(altSnapUndefined, [], 'cross-theme startup appearance must not contain undefined values');
+
+  const classicSubmitPng = encodePng(1280, 800, (x, y) => {
+    const hit = Math.abs(x - submitBox.x - submitBox.width / 2) < 65 && Math.abs(y - submitBox.y - submitBox.height / 2) < 95;
+    const v = hit ? 255 : 0;
+    return [v, v, v, 255];
+  });
+  await page.evaluate(async (asset) => {
+    await window.__wallpaperAssets.addWallpaper(asset, null, true);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, { id: 'classic-submit-sheen', data: 'data:image/png;base64,' + classicSubmitPng.toString('base64') });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith('classic-submit-sheen|'));
+  await page.waitForSelector('.wallpaper-image.is-ready');
+  const classicSubmitMin = await boxMinContrast('#search-submit svg', 2, 2);
+  assert(classicSubmitMin >= 3, 'classic dark submit top sheen ' + classicSubmitMin.toFixed(2));
+  await page.evaluate(() => window.__willowPreferences.write('searchGlassStyle', 'minimal'));
+  await page.waitForFunction(() => document.documentElement.dataset.searchGlass === 'minimal');
+
+  // 4b. Light-surface wallpaper with narrow 40px dark patch isolated behind the clear button.
+  await page.fill(input, 'x');
+  const clearSlotBox = await page.locator('#search-clear-btn').boundingBox();
+  await page.fill(input, '');
+  const clearLightPng = encodePng(1280, 800, (x, y) => {
+    const hit = Math.abs(x - clearSlotBox.x - clearSlotBox.width / 2) < 20 && Math.abs(y - clearSlotBox.y - clearSlotBox.height / 2) < 70;
+    const v = hit ? 0 : 255;
+    return [v, v, v, 255];
+  });
+  await page.evaluate(async (asset) => {
+    await window.__wallpaperAssets.addWallpaper(asset, null, true);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, { id: 'clear-slot-light', data: 'data:image/png;base64,' + clearLightPng.toString('base64') });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith('clear-slot-light|'));
+  await page.waitForSelector('.wallpaper-image.is-ready');
+  await page.fill(input, 'x');
+  const clearLightMin = await boxMinContrast('#search-clear-btn svg', 1, 1);
+  assert(clearLightMin >= 3, 'light-surface narrow dark clear slot ' + clearLightMin.toFixed(2));
+  await page.fill(input, '');
+
+  // 4c. Stacked clock with seconds must stay inside the clock protection scrim and meet 4.5:1 over white.
+  const stackedWhitePng = encodePng(1280, 800, (x, y) => {
+    const hit = x >= 240 && x <= 1040 && y >= 40 && y <= 360;
+    const v = hit ? 255 : 0;
+    return [v, v, v, 255];
+  });
+  await page.evaluate(async (asset) => {
+    window.__willowPreferences.write('clockStyle', 'stacked');
+    window.__willowPreferences.write('clockFormat', '12h');
+    window.__willowPreferences.write('showSeconds', true);
+    await window.__wallpaperAssets.addWallpaper(asset, null, true);
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, { id: 'stacked-seconds-white', data: 'data:image/png;base64,' + stackedWhitePng.toString('base64') });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wallpaper-startup-appearance') || '{}').key?.startsWith('stacked-seconds-white|'));
+  await page.waitForSelector('.clock-stacked-seconds');
+  await page.waitForTimeout(120);
+  const stackedInside = await page.evaluate(() => {
+    const stage = document.getElementById('clock-stage').getBoundingClientRect();
+    const sec = document.querySelector('.clock-stacked-seconds').getBoundingClientRect();
+    return sec.left >= stage.left - 1 && sec.right <= stage.right + 1;
+  });
+  assert.strictEqual(stackedInside, true, 'stacked seconds must remain inside #clock-stage protection bounds');
+  const stackedSecMin = await boxMinContrast('.clock-stacked-seconds', 2, 2);
+  assert(stackedSecMin >= 4.5, 'stacked seconds over white clock patch ' + stackedSecMin.toFixed(2));
+  await page.evaluate(() => {
+    window.__willowPreferences.write('clockStyle', 'sans');
+    window.__willowPreferences.write('clockFormat', '24h');
+    window.__willowPreferences.write('showSeconds', false);
+  });
+
+  // 5. Smoked Dark placeholder contrast over white wallpaper & persistence after reload.
+  await searchScene(page, 'fresh-snow', 'smoked-placeholder');
+  await openSettings(page);
+  await page.click('#settings-tab-general');
+  const titleInput = page.locator('#tab-title-input');
+  await titleInput.scrollIntoViewIfNeeded();
+  const ph = parseRgb(await titleInput.evaluate(el => getComputedStyle(el, '::placeholder').color));
+  const [bg] = await sampleRow(page, '#tab-title-input', [175, 180], 12);
+  const placeholderRatio = contrastRatio(compositeOver(ph, bg), bg);
+  assert(placeholderRatio >= 4.5, 'Smoked Dark placeholder ' + placeholderRatio);
+  await page.click('#settings-close');
+  await page.waitForSelector('#settings-panel', { state: 'hidden' });
+
+  // 6. Persistence after reload for readability/theme state.
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.colorScheme), 'dark');
+  console.log('#contrast-compliance regressions passed',
+    'bar', barContrast.ratio.toFixed(2), 'attr', attrContrast.ratio.toFixed(2),
+    'classicAttr', classicAttrMin.toFixed(2), 'clearLight', clearLightMin.toFixed(2),
+    'stackedSec', stackedSecMin.toFixed(2),
+    'darkOffSwitch', darkOffKnobR.toFixed(2) + '/' + darkOffTrackR.toFixed(2));
+}
+
 async function checkFollowup(browser, baseUrl, errors) {
   for (const variant of ['newtab.html', 'chrome-store/newtab.html']) {
     async function runIsolated(check) {
@@ -1607,6 +1902,7 @@ async function checkFollowup(browser, baseUrl, errors) {
     await runIsolated(checkLightWallpaperGlass);
     await runIsolated(checkWallpaperInteractionContrast);
     await runIsolated(checkWallpaperPanels);
+    await runIsolated(checkContrastComplianceRegressions);
   }
 }
 
@@ -2464,7 +2760,7 @@ async function main() {
     await delBtn.hover();
     await page.waitForTimeout(200);
     const enabledDangerColor = await delBtn.evaluate((el) => getComputedStyle(el).color);
-    assert.strictEqual(enabledDangerColor, 'rgb(255, 148, 140)', `Enabled danger button must apply dark danger red, got ${enabledDangerColor}`);
+    assert.strictEqual(enabledDangerColor, 'rgb(219, 121, 115)', `Enabled danger button must apply calibrated dark danger red, got ${enabledDangerColor}`);
 
     await delBtn.click();
     await page.waitForSelector('#wallpaper-confirm-dialog.is-open');
@@ -2522,7 +2818,11 @@ async function main() {
       assert.strictEqual(lightWallFlip.bg, 'rgba(248, 252, 255, 0.38)');
       assert.strictEqual(lightWallFlip.fg, 'rgb(19, 35, 54)');
     } else {
-      assert.strictEqual(lightWallFlip.bg, 'rgba(18, 30, 46, 0.22)');
+      const flipRgb = parseRgb(lightWallFlip.bg);
+      assert(
+        flipRgb && flipRgb.r === 18 && flipRgb.g === 30 && flipRgb.b === 46 && flipRgb.a >= 0.22 && flipRgb.a <= 0.60,
+        `Wallpaper light-ink flip card must use dark glass (dynamically boosted over bright top half), got ${lightWallFlip.bg}`,
+      );
       assert.strictEqual(lightWallFlip.fg, 'rgb(244, 248, 252)');
     }
 
@@ -3750,10 +4050,11 @@ async function main() {
     });
     const sand0SuggestBg = parseRgb(sand0SuggestContrast.bg);
     const sand0SuggestFg = parseRgb(sand0SuggestContrast.fg);
-    assert(Math.abs(sand0SuggestBg.a - 0.84) < 0.005, `Expanded suggestions must keep 0.84 opacity at 0% readability, got ${sand0SuggestContrast.bg}`);
+    assert(Math.abs(sand0SuggestBg.a - 0.605) < 0.005, `Expanded suggestions must keep 0.605 opacity at 0% readability, got ${sand0SuggestContrast.bg}`);
+    const sand0SuggestRatio = contrastRatio(sand0SuggestFg, compositeOver(sand0SuggestBg, { r: 255, g: 255, b: 255 }));
     assert(
-      contrastRatio(sand0SuggestFg, compositeOver(sand0SuggestBg, { r: 255, g: 255, b: 255 })) >= 4.5,
-      'Expanded suggestions must maintain >= 4.5:1 contrast even at 0% readability',
+      sand0SuggestRatio >= 4.5,
+      `Expanded suggestions must reach 4.5:1 over white at 0% readability, got ${sand0SuggestRatio.toFixed(3)}`,
     );
     await sandstonePage.fill('#search-input', '');
     await sandstonePage.keyboard.press('Escape');
@@ -3807,7 +4108,7 @@ async function main() {
     const snow100 = await readProtectionMetrics();
     assert.strictEqual(snow100.hasReadableClass, true, 'Snow restored to 100% must re-enable .wallpaper-readable');
     assert(Math.abs(snow100.backdropBrightness - 1.04) <= 0.005, `Snow at 100% must restore 1.04 backdrop brightness, got ${snow100.backdropBrightness}`);
-    assert((parseRgb(snow100.inputBg)?.a ?? 0) >= 0.48, `Snow at 100% must restore frosted glass alpha >= 0.48, got ${snow100.inputBg}`);
+    assert((parseRgb(snow100.inputBg)?.a ?? 0) >= 0.24 && (parseRgb(snow100.inputBg)?.a ?? 0) <= 0.36, `Snow at 100% must stay sleek translucent frost glass without bloating naturally high-contrast ink, got ${snow100.inputBg}`);
 
     await sandstoneContext.close();
 
@@ -4240,7 +4541,7 @@ async function main() {
 
         for (const entry of itemsContrast) {
           const surfaceRgb = parseRgb(entry.surfaceBg);
-          assert(surfaceRgb && Math.abs(surfaceRgb.a - 0.84) < 0.005, `${surfaceMode}/${glassStyle}: suggestion ::before alpha must be 0.84, got ${entry.surfaceBg}`);
+          assert(surfaceRgb && Math.abs(surfaceRgb.a - 0.605) < 0.005, `${surfaceMode}/${glassStyle}: suggestion ::before alpha must be 0.605, got ${entry.surfaceBg}`);
           let effectiveBg = compositeOver(surfaceRgb, entry.backing);
           const itemBgRgb = parseRgb(entry.itemBg);
           if (itemBgRgb && itemBgRgb.a > 0) {

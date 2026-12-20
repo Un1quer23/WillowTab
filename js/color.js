@@ -285,15 +285,15 @@
     const baseChroma = hasChroma ? sourceOklch.c : 0.014;
     const rgbaStr = (rgb, alpha) => `rgba(${Math.round(clamp(rgb.r, 0, 255))}, ${Math.round(clamp(rgb.g, 0, 255))}, ${Math.round(clamp(rgb.b, 0, 255))}, ${alpha})`;
 
-    // Tested against black and white including dimmed match text and translucent icons.
-    const surfaceAlpha = 0.84;
+    // Use a translucent surface that preserves 4.5:1 text and 3:1 icons on black or white backdrops.
     if (tone === 'dark') {
-      const surfaceRgb = gamutMappedOklch({ l: 0.962, c: Math.min(baseChroma * 0.28, 0.032), h: hue });
+      const surfaceAlpha = 0.505;
+      const surfaceRgb = gamutMappedOklch({ l: 0.975, c: Math.min(baseChroma * 0.30, 0.030), h: hue });
       const borderRgb = gamutMappedOklch({ l: 0.30, c: Math.min(baseChroma * 0.36, 0.042), h: hue });
-      const textRgb = gamutMappedOklch({ l: 0.22, c: Math.min(baseChroma * 0.32, 0.038), h: hue });
-      const activeTextRgb = gamutMappedOklch({ l: 0.16, c: Math.min(baseChroma * 0.35, 0.04), h: hue });
-      const iconRgb = gamutMappedOklch({ l: 0.32, c: Math.min(baseChroma * 0.30, 0.036), h: hue });
-      const hoverRgb = gamutMappedOklch({ l: 0.26, c: Math.min(baseChroma * 0.34, 0.04), h: hue });
+      const textRgb = gamutMappedOklch({ l: 0.162, c: Math.min(baseChroma * 0.14, 0.008), h: hue });
+      const activeTextRgb = gamutMappedOklch({ l: 0.118, c: Math.min(baseChroma * 0.14, 0.010), h: hue });
+      const iconRgb = gamutMappedOklch({ l: 0.28, c: Math.min(baseChroma * 0.18, 0.014), h: hue });
+      const hoverRgb = gamutMappedOklch({ l: 0.22, c: Math.min(baseChroma * 0.24, 0.022), h: hue });
       return {
         tone: 'dark',
         surfaceRgb,
@@ -302,19 +302,20 @@
         border: rgbaStr(borderRgb, 0.24),
         text: toHex(textRgb),
         activeText: toHex(activeTextRgb),
-        icon: rgbaStr(iconRgb, 0.84),
-        hoverBg: rgbaStr(hoverRgb, 0.11),
-        controlHoverBg: rgbaStr(hoverRgb, 0.10),
+        icon: rgbaStr(iconRgb, 0.94),
+        hoverBg: rgbaStr(hoverRgb, 0.045),
+        controlHoverBg: rgbaStr(hoverRgb, 0.07),
         hoverRgb,
-        hoverAlpha: 0.11,
+        hoverAlpha: 0.045,
       };
     }
 
-    const surfaceRgb = gamutMappedOklch({ l: 0.215, c: Math.min(baseChroma * 0.32, 0.032), h: hue });
+    const surfaceAlpha = 0.605;
+    const surfaceRgb = gamutMappedOklch({ l: 0.16, c: Math.min(baseChroma * 0.30, 0.030), h: hue });
     const borderRgb = gamutMappedOklch({ l: 0.86, c: Math.min(baseChroma * 0.35, 0.042), h: hue });
-    const textRgb = gamutMappedOklch({ l: 0.975, c: Math.min(baseChroma * 0.14, 0.008), h: hue });
-    const iconRgb = gamutMappedOklch({ l: 0.92, c: Math.min(baseChroma * 0.18, 0.014), h: hue });
-    const hoverRgb = gamutMappedOklch({ l: 0.95, c: Math.min(baseChroma * 0.22, 0.02), h: hue });
+    const textRgb = gamutMappedOklch({ l: 0.96, c: Math.min(baseChroma * 0.14, 0.008), h: hue });
+    const iconRgb = gamutMappedOklch({ l: 0.881, c: Math.min(baseChroma * 0.18, 0.014), h: hue });
+    const hoverRgb = gamutMappedOklch({ l: 0.95, c: Math.min(baseChroma * 0.24, 0.022), h: hue });
     return {
       tone: 'light',
       surfaceRgb,
@@ -322,12 +323,12 @@
       surface: rgbaStr(surfaceRgb, surfaceAlpha),
       border: rgbaStr(borderRgb, 0.32),
       text: toHex(textRgb),
-      activeText: '#ffffff',
-      icon: rgbaStr(iconRgb, 0.86),
-      hoverBg: rgbaStr(hoverRgb, 0.16),
-      controlHoverBg: rgbaStr(hoverRgb, 0.14),
+      activeText: '#fcfdfe',
+      icon: rgbaStr(iconRgb, 0.92),
+      hoverBg: rgbaStr(hoverRgb, 0.055),
+      controlHoverBg: rgbaStr(hoverRgb, 0.08),
       hoverRgb,
-      hoverAlpha: 0.16,
+      hoverAlpha: 0.055,
     };
   }
 
@@ -355,13 +356,14 @@
 
   function deriveWallpaperMenuSelectionPalette(dominantColor, isDarkMenu = false) {
     return isDarkMenu ? {
-      surfaceRgb: wallpaperTint(dominantColor, 0.40, 0.56, 0.064),
-      surfaceAlpha: 0.47,
-      textHex: toHex(wallpaperTint(dominantColor, 0.965, 0.16, 0.012)),
+      surfaceRgb: wallpaperTint(dominantColor, 0.42, 0.56, 0.064),
+      surfaceAlpha: 0.36,
+      // Seed slightly soft so readableColor() lands tightly on the 4.5:1 WCAG boundary.
+      textHex: toHex(wallpaperTint(dominantColor, 0.56, 0.16, 0.012)),
     } : {
-      surfaceRgb: wallpaperTint(dominantColor, 0.91, 0.48, 0.042),
-      surfaceAlpha: 0.65,
-      textHex: toHex(wallpaperTint(dominantColor, 0.30, 0.55, 0.065)),
+      surfaceRgb: wallpaperTint(dominantColor, 0.89, 0.48, 0.042),
+      surfaceAlpha: 0.46,
+      textHex: toHex(wallpaperTint(dominantColor, 0.54, 0.55, 0.065)),
     };
   }
 
@@ -372,9 +374,52 @@
     return { r: channel(rgb.r), g: channel(rgb.g), b: channel(rgb.b) };
   }
 
+  function solveWallpaperGlassSurface({
+    tint,
+    boostTint = null,
+    baseAlpha,
+    maxAlpha = 0.82,
+    baseBrightness = 1,
+    targetBrightness = null,
+    saturation = 1.68,
+    sheen = null,
+    worstSurface,
+    inkHex,
+    target = 4.5,
+  }) {
+    const ink = parseHex(inkHex);
+    const endTint = boostTint || tint;
+    const endBrightness = targetBrightness == null ? baseBrightness : targetBrightness;
+    const evalAt = (t) => {
+      const curTint = t === 0 ? tint : mix(tint, endTint, t);
+      const alpha = baseAlpha + (maxAlpha - baseAlpha) * t;
+      const brightness = baseBrightness + (endBrightness - baseBrightness) * t;
+      const filtered = filterWallpaperGlass(worstSurface, brightness, saturation);
+      const baseSurface = composite(curTint, filtered, alpha);
+      const surface = sheen?.a ? composite(sheen, baseSurface, sheen.a) : baseSurface;
+      return { tint: curTint, alpha, brightness, surface, contrast: contrast(ink, surface) };
+    };
+    const initial = evalAt(0);
+    if (initial.contrast >= target || maxAlpha <= baseAlpha) {
+      return { ...initial, boosted: false };
+    }
+    let low = 0;
+    let high = 1;
+    for (let i = 0; i < 14; i += 1) {
+      const mid = (low + high) / 2;
+      if (evalAt(mid).contrast >= target) high = mid;
+      else low = mid;
+    }
+    return { ...evalAt(high), boosted: true };
+  }
+
   function solveWallpaperMenu(dominantColor, isDarkMenu, sample = null, lightTheme = false) {
+    const MENU_TARGET = 4.52;
     const white = parseHex('#ffffff');
-    const ink = parseHex(isDarkMenu ? '#f4f8fc' : '#132336');
+    const idleTextHex = isDarkMenu ? '#e8f1fa' : '#132336';
+    const hoverTextHex = isDarkMenu ? '#ffffff' : '#0f1e30';
+    const idleInk = parseHex(idleTextHex);
+    const hoverInk = parseHex(hoverTextHex);
     const baseTint = isDarkMenu ? wallpaperTint(dominantColor, 0.17, 0.30, 0.028)
       : wallpaperTint(dominantColor, 0.975, 0.22, 0.018);
     const peak = sample?.textExtreme || (isDarkMenu ? white : parseHex('#000000'));
@@ -386,39 +431,54 @@
       const surface = composite(tint, filterWallpaperGlass(peak, brightness, sample?.saturation), alpha);
       // White sheen is strongest at the top. Dark ink is worst at the transparent end.
       const menuSurfaceWorstRgb = isDarkMenu ? composite(white, surface, 0.055) : surface;
-      const hover = composite(isDarkMenu ? white : ink, menuSurfaceWorstRgb, hoverAlpha);
-      return { tint, alpha, brightness, hoverAlpha, menuSurfaceWorstRgb, hoverContrast: contrast(ink, hover) };
+      const hover = composite(isDarkMenu ? white : parseHex('#132336'), menuSurfaceWorstRgb, hoverAlpha);
+      const idleContrast = contrast(idleInk, menuSurfaceWorstRgb);
+      const hoverContrast = contrast(hoverInk, hover);
+      return {
+        tint,
+        alpha,
+        brightness,
+        hoverAlpha,
+        idleText: idleTextHex,
+        hoverText: hoverTextHex,
+        menuSurfaceWorstRgb,
+        idleContrast,
+        hoverContrast,
+        minContrast: Math.min(idleContrast, hoverContrast),
+      };
     }
-    if (!sample) return isDarkMenu ? evaluate(0.56, 0.74, 0.06) : evaluate(0.74, 1.06, 0.06);
+    if (!sample) return isDarkMenu ? evaluate(0.515, 0.75, 0.055) : evaluate(0.56, 1.06, 0.05);
 
     const p = clamp(sample.percentile);
     // Let more of the wallpaper through when the local contrast budget allows it.
-    const a0 = isDarkMenu ? (softGlass ? 0.18 : 0.28) + 0.18 * p : 0.64 - 0.18 * p;
+    const a0 = isDarkMenu ? (softGlass ? 0.16 : 0.24) + 0.16 * p : 0.50 - 0.16 * p;
     const b0 = isDarkMenu ? (softGlass ? 0.99 : 0.92) - 0.14 * p : 1.04;
     const at = (t) => evaluate(
-      a0 + ((isDarkMenu ? 0.62 : 0.76) - a0) * t,
+      a0 + ((isDarkMenu ? 0.62 : 0.74) - a0) * t,
       b0 + ((isDarkMenu ? 0.72 : 1.08) - b0) * t,
-      isDarkMenu ? 0.09 - 0.03 * t : 0.08 - 0.02 * t,
+      isDarkMenu ? 0.055 : 0.05,
     );
     const initial = at(0);
-    if (initial.hoverContrast >= 5.05) return initial;
+    if (initial.minContrast >= MENU_TARGET) return initial;
     let low = 0;
     let high = 1;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 14; i++) {
       const mid = (low + high) / 2;
-      if (at(mid).hoverContrast >= 5.05) high = mid;
+      if (at(mid).minContrast >= MENU_TARGET) high = mid;
       else low = mid;
     }
     return at(high);
   }
 
   function solveClearScrim(surface, ink, tint, maxAlpha) {
-    if (contrast(ink, surface) >= 3.25) return 0;
+    // Leave room for the reflection painted above a narrow highlight.
+    const CLEAR_TARGET = 3.55;
+    if (contrast(ink, surface) >= CLEAR_TARGET) return 0;
     let low = 0;
     let high = maxAlpha;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 14; i++) {
       const mid = (low + high) / 2;
-      if (contrast(ink, composite(tint, surface, mid)) >= 3.25) high = mid;
+      if (contrast(ink, composite(tint, surface, mid)) >= CLEAR_TARGET) high = mid;
       else low = mid;
     }
     return high;
@@ -446,6 +506,7 @@
     wallpaperTint,
     wallpaperBarGlass,
     filterWallpaperGlass,
+    solveWallpaperGlassSurface,
     solveWallpaperMenu,
     solveClearScrim,
     deriveWallpaperMenuSelectionPalette,

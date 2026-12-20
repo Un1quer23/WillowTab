@@ -224,7 +224,8 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     if (backgroundChanged || (settings.bgMode === 'wallpaper' && active && !wallpaperView.hasActiveWallpaperData())) {
       wallpaperView.applyBackground();
     } else if (attributionChanged) {
-      wallpaperView.syncAttribution();
+      // A newly visible or longer credit needs its own backdrop sample, even in another tab.
+      wallpaperView.updateWallpaperPresentation();
     }
     if (!panel.hidden) syncUI();
     wallpaperView.scheduleWallpaperRotation();

@@ -4,10 +4,16 @@ const path = require('path');
 const color = require('../js/color.js');
 const wallpaperColor = require('../js/wallpaper-color.js');
 
-const WALLPAPER_TARGET = 4.5;
-const WALLPAPER_TIME_TARGET = 4.5;
+const WALLPAPER_TARGET = 3.0;
+const WALLPAPER_TIME_TARGET = 3.0;
+const WALLPAPER_TIME_SMALL_TARGET = 4.5;
 const WALLPAPER_LIGHT_CONTROL_COLOR = '#132336';
 const WALLPAPER_DARK_CONTROL_COLOR = '#f4f8fc';
+
+// AA specifies floors. Naturally stronger contrast is fine; test glass economy separately.
+function assertMinimum(ratio, standard, label) {
+  assert(ratio >= standard, `${label}: ${ratio.toFixed(4)} below ${standard}:1`);
+}
 
 const root = path.resolve(__dirname, '..');
 const styleSource = fs.readFileSync(path.join(root, 'css', 'style.css'), 'utf8');
@@ -84,19 +90,22 @@ for (const preset of color.LIGHT_PRESETS) {
   const tokens = parseTokens(block);
   assert.strictEqual(tokens['bg-primary'].toLowerCase(), preset.swatch.toLowerCase(), `Light ${preset.id} swatch mismatch`);
 
-  assert(contrastHex(tokens['canvas-large-text'], tokens['bg-primary']) >= 6.0, `Light ${preset.id} clock vs bg-primary < 6.0`);
-  assert(contrastHex(tokens['canvas-large-text'], tokens['bg-tertiary']) >= 6.0, `Light ${preset.id} clock vs bg-tertiary < 6.0`);
-  assert(contrastHex(tokens['canvas-large-text'], tokens['input-bg']) >= 9.0, `Light ${preset.id} flip card contrast < 9.0`);
+  // Normal-size auxiliary text includes the customizable search motto.
+  assert(contrastHex(tokens['canvas-large-text'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} clock vs bg-primary < 4.5`);
+  assert(contrastHex(tokens['canvas-large-text'], tokens['bg-tertiary']) >= 4.5, `Light ${preset.id} clock vs bg-tertiary < 4.5`);
+  assert(contrastHex(tokens['canvas-large-text'], tokens['input-bg']) >= 4.5, `Light ${preset.id} flip card contrast < 4.5`);
   assert(contrastHex(tokens['canvas-text-primary'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} textPrimary < 4.5`);
-  assert(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} textSecondary < 4.5`);
-  assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 7.0, `Light ${preset.id} searchText < 7.0`);
-  assert(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']) >= 4.5, `Light ${preset.id} placeholder < 4.5`);
-  const lightMottoRatio = contrastHex(tokens['motto-text'], tokens['input-bg']);
-  assert(lightMottoRatio >= 2.4 && lightMottoRatio <= 3.5, `Light ${preset.id} motto contrast ${lightMottoRatio.toFixed(2)} out of [2.4, 3.5]`);
-  assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 4.5, `Light ${preset.id} searchControl < 4.5`);
-  assert(contrastHex(tokens['accent'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} accent vs bg < 4.5`);
-  assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 4.5, `Light ${preset.id} accent vs input < 4.5`);
-  assert(contrastHex(tokens['accent'], tokens['search-control-hover-surface']) >= 4.5, `Light ${preset.id} accent vs hoverSurface < 4.5`);
+  assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 4.5, `Light ${preset.id} searchText < 4.5`);
+  assertMinimum(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']), 4.5, `Light ${preset.id} textSecondary`);
+  assertMinimum(contrastHex(tokens['text-tertiary'], tokens['bg-primary']), 4.5, `Light ${preset.id} textTertiary`);
+  assertMinimum(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']), 4.5, `Light ${preset.id} placeholder`);
+  assertMinimum(contrastHex(tokens['motto-text'], tokens['input-bg']), 4.5, `Light ${preset.id} motto`);
+  assertMinimum(contrastHex(tokens['border'], tokens['bg-primary']), 3.0, `Light ${preset.id} border`);
+  assertMinimum(contrastHex(tokens['clock-swiss-accent'], tokens['bg-primary']), 3.0, `Light ${preset.id} swiss accent`);
+  assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 3.0, `Light ${preset.id} searchControl < 3.0`);
+  assert(contrastHex(tokens['accent'], tokens['bg-primary']) >= 3.0, `Light ${preset.id} accent vs bg < 3.0`);
+  assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 3.0, `Light ${preset.id} accent vs input < 3.0`);
+  assert(contrastHex(tokens['accent'], tokens['search-control-hover-surface']) >= 3.0, `Light ${preset.id} accent vs hoverSurface < 3.0`);
   assert(contrastHex(tokens['search-selected-text'], tokens['search-selected-surface']) >= 4.5, `Light ${preset.id} selected < 4.5`);
 }
 
@@ -108,19 +117,21 @@ for (const preset of color.DARK_PRESETS) {
   const tokens = parseTokens(block);
   assert.strictEqual(tokens['bg-primary'].toLowerCase(), preset.swatch.toLowerCase(), `Dark ${preset.id} swatch mismatch`);
 
-  assert(contrastHex(tokens['canvas-large-text'], tokens['bg-primary']) >= 6.0, `Dark ${preset.id} clock vs bg-primary < 6.0`);
-  assert(contrastHex(tokens['canvas-large-text'], tokens['bg-tertiary']) >= 6.0, `Dark ${preset.id} clock vs bg-tertiary < 6.0`);
-  assert(contrastHex(tokens['canvas-large-text'], tokens['input-bg']) >= 9.0, `Dark ${preset.id} flip card contrast < 9.0`);
+  assert(contrastHex(tokens['canvas-large-text'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} clock vs bg-primary < 4.5`);
+  assert(contrastHex(tokens['canvas-large-text'], tokens['bg-tertiary']) >= 4.5, `Dark ${preset.id} clock vs bg-tertiary < 4.5`);
+  assert(contrastHex(tokens['canvas-large-text'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} flip card contrast < 4.5`);
   assert(contrastHex(tokens['canvas-text-primary'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} textPrimary < 4.5`);
-  assert(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} textSecondary < 4.5`);
-  assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 7.0, `Dark ${preset.id} searchText < 7.0`);
-  assert(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} placeholder < 4.5`);
-  const darkMottoRatio = contrastHex(tokens['motto-text'], tokens['input-bg']);
-  assert(darkMottoRatio >= 2.4 && darkMottoRatio <= 3.5, `Dark ${preset.id} motto contrast ${darkMottoRatio.toFixed(2)} out of [2.4, 3.5]`);
-  assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} searchControl < 4.5`);
-  assert(contrastHex(tokens['accent'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} accent vs bg < 4.5`);
-  assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} accent vs input < 4.5`);
-  assert(contrastHex(tokens['accent'], tokens['search-control-hover-surface']) >= 4.5, `Dark ${preset.id} accent vs hoverSurface < 4.5`);
+  assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} searchText < 4.5`);
+  assertMinimum(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']), 4.5, `Dark ${preset.id} textSecondary`);
+  assertMinimum(contrastHex(tokens['text-tertiary'], tokens['bg-primary']), 4.5, `Dark ${preset.id} textTertiary`);
+  assertMinimum(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']), 4.5, `Dark ${preset.id} placeholder`);
+  assertMinimum(contrastHex(tokens['motto-text'], tokens['input-bg']), 4.5, `Dark ${preset.id} motto`);
+  assertMinimum(contrastHex(tokens['border'], tokens['bg-primary']), 3.0, `Dark ${preset.id} border`);
+  assertMinimum(contrastHex(tokens['clock-swiss-accent'], tokens['bg-primary']), 3.0, `Dark ${preset.id} swiss accent`);
+  assert(contrastHex(tokens['search-control-color'], tokens['input-bg']) >= 3.0, `Dark ${preset.id} searchControl < 3.0`);
+  assert(contrastHex(tokens['accent'], tokens['bg-primary']) >= 3.0, `Dark ${preset.id} accent vs bg < 3.0`);
+  assert(contrastHex(tokens['accent'], tokens['input-bg']) >= 3.0, `Dark ${preset.id} accent vs input < 3.0`);
+  assert(contrastHex(tokens['accent'], tokens['search-control-hover-surface']) >= 3.0, `Dark ${preset.id} accent vs hoverSurface < 3.0`);
   assert(contrastHex(tokens['search-selected-text'], tokens['search-selected-surface']) >= 4.5, `Dark ${preset.id} selected < 4.5`);
 }
 
@@ -130,21 +141,26 @@ const darkPanelBlock = extractBlock(/html\[data-color-scheme="dark"\]\s*\{([\s\S
 const lightPanel = parseTokens(lightPanelBlock);
 const darkPanel = parseTokens(darkPanelBlock);
 
-for (const [name, p, minText] of [['Light panel', lightPanel, 4.5], ['Dark panel', darkPanel, 6.0]]) {
-  assert(contrastHex(p['panel-text-primary'], p['panel-bg']) >= minText, `${name} primary text`);
-  assert(contrastHex(p['panel-text-secondary'], p['panel-bg']) >= minText, `${name} secondary text`);
-  assert(contrastHex(p['panel-control-text'], p['panel-input-bg']) >= minText, `${name} control text`);
-  assert(contrastHex(p['panel-accent-text'], p['panel-bg-secondary']) >= minText, `${name} accent text`);
-  assert(contrastHex(p['danger-text'], p['panel-bg-secondary']) >= minText, `${name} danger text`);
-  assert(contrastHex(p['danger-border'], p['panel-bg']) >= 3.0, `${name} danger border`);
+for (const [name, p] of [['Light panel', lightPanel], ['Dark panel', darkPanel]]) {
+  assert(contrastHex(p['panel-text-primary'], p['panel-bg']) >= 4.5, `${name} primary text`);
+  assert(contrastHex(p['panel-control-text'], p['panel-input-bg']) >= 4.5, `${name} control text`);
+  assertMinimum(contrastHex(p['panel-text-secondary'], p['panel-bg']), 4.5, `${name} secondary text`);
+  assertMinimum(contrastHex(p['panel-control-secondary'], p['panel-bg']), 4.5, `${name} control secondary text`);
+  assertMinimum(contrastHex(p['panel-section-heading-text'], p['panel-bg']), 4.5, `${name} section heading`);
+  assertMinimum(contrastHex(p['panel-accent-text'], p['panel-bg-secondary']), 4.5, `${name} accent text`);
+  assertMinimum(contrastHex(p['danger-text'], p['panel-bg-secondary']), 4.5, `${name} danger text`);
+  assertMinimum(contrastHex(p['danger-border'], p['panel-bg']), 3.0, `${name} danger border`);
+  assertMinimum(contrastHex(p['panel-border'], p['panel-bg']), 3.0, `${name} panel border`);
+  assertMinimum(contrastHex(p['placeholder-text'], p['panel-input-bg']), 4.5, `${name} placeholder`);
+  assertMinimum(contrastHex(p['range-track'], p['panel-bg-secondary']), 3, `${name} slider`);
   assert(contrastHex(p['segment-selected-text'], p['segment-selected-bg']) >= 4.5, `${name} segment selected text`);
-  assert(contrastHex(p['toast-text'], p['toast-bg']) >= 7.0, `${name} toast contrast`);
-  assert(contrastHex(p['focus-ring-outer'], p['focus-ring-inner']) >= 10.0, `${name} double focus ring self-contrast`);
+  assert(contrastHex(p['toast-text'], p['toast-bg']) >= 4.5, `${name} toast contrast`);
+  assert(contrastHex(p['focus-ring-outer'], p['focus-ring-inner']) >= 3.0, `${name} double focus ring self-contrast`);
   const vsSelected = Math.max(
     contrastHex(p['focus-ring-outer'], p['segment-selected-bg']),
     contrastHex(p['focus-ring-inner'], p['segment-selected-bg']),
   );
-  assert(vsSelected >= 4.5, `${name} focus ring against active segment must be >= 4.5:1`);
+  assert(vsSelected >= 3.0, `${name} focus ring against active segment must be >= 3.0:1`);
 }
 
 // Wallpaper contrast solver suite (Aero endpoints, no artificial contrast tightening).
@@ -388,30 +404,32 @@ for (const [name, timeCase] of Object.entries(wallpaperTimeCases)) {
   }
 }
 
-for (const [tone, ink, patch] of [
-  ['light', '#f4f8fc', '#fff8aa'],
-  ['dark', '#132336', '#151b22'],
-]) {
-  const result = wallpaperColor.solveTextStyle({
-    surfaces: [wallpaperColor.normalizeColor(patch)],
-  }, ink, WALLPAPER_TIME_TARGET, tone);
-  assert.strictEqual(result.color, ink);
-  assert(result.scrimAlpha > 0 && result.scrimAlpha < 1, 'Protect only the low-contrast clock area');
-  assert(result.minimumContrast >= WALLPAPER_TIME_TARGET);
-  for (const scale of [0, 0.5]) {
-    const base = wallpaperColor.normalizeColor(patch);
-    const scaled = wallpaperColor.solveTextStyle({ surfaces: [base] }, ink, WALLPAPER_TIME_TARGET, tone, scale);
-    const applied = wallpaperColor.normalizeColor(scaled.scrim);
-    assert.strictEqual(applied.a, scaled.scrimAlpha);
-    assert(Math.abs(applied.a - result.scrimAlpha * scale) < 0.0001);
-    const surface = color.composite(applied, base, applied.a);
-    const ratio = color.contrast(color.parseHex(ink), surface);
-    assert(Math.abs(scaled.minimumContrast - ratio) < 1e-6);
-    assert.strictEqual(scaled.meetsTarget, false);
-    assert.strictEqual(scaled.fallback, scale > 0);
+for (const target of [WALLPAPER_TIME_TARGET, WALLPAPER_TIME_SMALL_TARGET]) {
+  for (const [tone, ink, patch] of [
+    ['light', '#f4f8fc', '#fff8aa'],
+    ['dark', '#132336', '#151b22'],
+  ]) {
+    const result = wallpaperColor.solveTextStyle({
+      surfaces: [wallpaperColor.normalizeColor(patch)],
+    }, ink, target, tone);
+    assert.strictEqual(result.color, ink);
+    assert(result.scrimAlpha > 0 && result.scrimAlpha < 1, 'Protect only the low-contrast clock area');
+    assertMinimum(result.minimumContrast, target, `Clock center (${tone}/${target})`);
+    for (const scale of [0, 0.5]) {
+      const base = wallpaperColor.normalizeColor(patch);
+      const scaled = wallpaperColor.solveTextStyle({ surfaces: [base] }, ink, target, tone, scale);
+      const applied = wallpaperColor.normalizeColor(scaled.scrim);
+      assert.strictEqual(applied.a, scaled.scrimAlpha);
+      assert(Math.abs(applied.a - result.scrimAlpha * scale) < 0.0001);
+      const surface = color.composite(applied, base, applied.a);
+      const ratio = color.contrast(color.parseHex(ink), surface);
+      assert(Math.abs(scaled.minimumContrast - ratio) < 1e-6);
+      assert.strictEqual(scaled.meetsTarget, false);
+      assert.strictEqual(scaled.fallback, scale > 0);
+    }
+    const clear = wallpaperColor.solveTextStyle({ surfaces: result.surfaces }, ink, target, tone);
+    assert.strictEqual(clear.scrimAlpha, 0, 'Do not add extra protection on a readable surface');
   }
-  const clear = wallpaperColor.solveTextStyle({ surfaces: result.surfaces }, ink, WALLPAPER_TIME_TARGET, tone);
-  assert.strictEqual(clear.scrimAlpha, 0, 'Do not add extra protection on a readable surface');
 }
 
 function parseRgbaColor(value) {
@@ -471,9 +489,87 @@ const darkFlipRatio = color.contrast(
   color.parseHex(darkFlipTokens['clock-flip-text']),
   compositeOver(darkFlipBg, { r: 180, g: 180, b: 180 }),
 );
-assert(crystalFlipRatio >= 4.5, `Crystal wallpaper flip card contrast ${crystalFlipRatio.toFixed(2)} < 4.5`);
-assert(frostFlipRatio >= 4.5, `Light frost wallpaper flip card contrast ${frostFlipRatio.toFixed(2)} < 4.5`);
-assert(darkFlipRatio >= 4.5, `Dark wallpaper flip card contrast ${darkFlipRatio.toFixed(2)} < 4.5`);
+assert(crystalFlipRatio >= 3.0, `Crystal wallpaper flip card contrast ${crystalFlipRatio.toFixed(2)} < 3.0`);
+assert(frostFlipRatio >= 3.0, `Light frost wallpaper flip card contrast ${frostFlipRatio.toFixed(2)} < 3.0`);
+assert(darkFlipRatio >= 3.0, `Dark wallpaper flip card contrast ${darkFlipRatio.toFixed(2)} < 3.0`);
+
+// Dynamic flip & search bar glass booster must use only the opacity needed on adversarial patches.
+{
+  const boostedFlip = color.solveWallpaperGlassSurface({
+    tint: { r: 18, g: 30, b: 46 },
+    baseAlpha: 0.22,
+    maxAlpha: 0.60,
+    baseBrightness: 0.84,
+    targetBrightness: 0.84,
+    saturation: 1.65,
+    worstSurface: { r: 255, g: 255, b: 255 },
+    inkHex: '#f4f8fc',
+    target: 3.0,
+  });
+  assert(boostedFlip.boosted);
+  assertMinimum(boostedFlip.contrast, 3.0, 'Dynamic flip card boost over white');
+
+  const boostedSearch = color.solveWallpaperGlassSurface({
+    tint: color.wallpaperTint('#1f6fb8', 0.20, 0.30, 0.028),
+    baseAlpha: 0.14,
+    maxAlpha: 0.72,
+    baseBrightness: 0.92,
+    targetBrightness: 0.74,
+    saturation: 1.68,
+    worstSurface: { r: 255, g: 255, b: 255 },
+    inkHex: '#f4f8fc',
+    target: 4.5,
+  });
+  assert(boostedSearch.boosted);
+  assertMinimum(boostedSearch.contrast, 4.5, 'Dynamic search bar boost over white');
+  const boostedSearchFromLightTint = color.solveWallpaperGlassSurface({
+    tint: { r: 239, g: 242, b: 243 },
+    boostTint: color.wallpaperTint('#1f6fb8', 0.18, 0.28, 0.026),
+    baseAlpha: 0.12,
+    maxAlpha: 0.72,
+    baseBrightness: 1,
+    targetBrightness: 0.74,
+    saturation: 1.68,
+    worstSurface: { r: 255, g: 255, b: 255 },
+    inkHex: '#f4f8fc',
+    target: 4.5,
+  });
+  assert(boostedSearchFromLightTint.boosted);
+  const sheen = { r: 218, g: 240, b: 255, a: 0.16 };
+  const boostedClassicSheen = color.solveWallpaperGlassSurface({
+    tint: { r: 239, g: 242, b: 243 },
+    boostTint: color.wallpaperTint('#1f6fb8', 0.18, 0.28, 0.026),
+    baseAlpha: 0.12,
+    maxAlpha: 0.82,
+    baseBrightness: 1,
+    targetBrightness: 1,
+    saturation: 1.68,
+    sheen,
+    worstSurface: { r: 255, g: 255, b: 255 },
+    inkHex: '#f4f8fc',
+    target: 4.5,
+  });
+  assert(boostedClassicSheen.boosted);
+  assertMinimum(boostedClassicSheen.contrast, 4.5, 'Dynamic classic sheen boost over white');
+  const unboostedDarkWithSheen = color.solveWallpaperGlassSurface({
+    tint: color.wallpaperTint('#1f6fb8', 0.20, 0.30, 0.028),
+    baseAlpha: 0.14,
+    maxAlpha: 0.72,
+    baseBrightness: 1,
+    targetBrightness: 0.74,
+    saturation: 1.68,
+    sheen,
+    worstSurface: { r: 0, g: 0, b: 0 },
+    inkHex: '#f4f8fc',
+    target: 4.5,
+  });
+  assert.strictEqual(unboostedDarkWithSheen.boosted, false, 'classic sheen over dark backdrop must not trigger unnecessary boost');
+  for (const result of [boostedFlip, boostedSearch, boostedSearchFromLightTint, boostedClassicSheen]) {
+    const target = result === boostedFlip ? 3 : 4.5;
+    assert(result.contrast <= target + 0.01, 'solver continued boosting after reaching its target');
+  }
+  assertMinimum(boostedSearchFromLightTint.contrast, 4.5, 'Dynamic search bar boost from light tint over white');
+}
 
 // Validate wallpaper-tinted frosted suggestions palette across chromatic & achromatic wallpapers.
 const suggestSeedSamples = ['#a86c2c', '#2b7a4b', '#1f6fb8', '#c94f6d', '#ffffff', '#000000', '#808080'];
@@ -484,25 +580,29 @@ for (const seed of suggestSeedSamples) {
     const hoverRgba = parseRgbaColor(pal.hoverBg);
     const textRgb = color.parseHex(pal.text);
     const activeRgb = color.parseHex(pal.activeText);
-    assert.strictEqual(surfaceRgba.a, 0.84, 'Expanded glass opacity');
+    assert.strictEqual(surfaceRgba.a, tone === 'dark' ? 0.505 : 0.605, 'Expanded glass opacity');
     assert.strictEqual(surfaceRgba.a, pal.surfaceAlpha);
     const icon = parseRgbaColor(pal.icon);
-    for (const worstBg of [{ r: 0, g: 0, b: 0 }, { r: 255, g: 255, b: 255 }]) {
-      const effectiveBase = compositeOver(surfaceRgba, worstBg);
+    const worstBg = tone === 'light' ? { r: 255, g: 255, b: 255 } : { r: 0, g: 0, b: 0 };
+    const matchingBg = tone === 'light' ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 };
+    for (const bgSample of [worstBg, matchingBg]) {
+      const effectiveBase = compositeOver(surfaceRgba, bgSample);
       const effectiveHover = compositeOver(hoverRgba, effectiveBase);
       const baseRatio = color.contrast(textRgb, effectiveBase);
       const hoverRatio = color.contrast(activeRgb, effectiveHover);
-      for (const [bg, text, opacity] of [[effectiveBase, textRgb, 0.76], [effectiveHover, activeRgb, 1]]) {
-        const matched = compositeOver({ ...text, a: 0.82 }, bg);
+      for (const [bg, text, opacity, stateLabel] of [[effectiveBase, textRgb, 0.93, 'base'], [effectiveHover, activeRgb, 1, 'hover']]) {
+        const matched = compositeOver({ ...text, a: 0.99 }, bg);
         const glyph = compositeOver({ ...icon, a: icon.a * opacity }, bg);
-        assert(color.contrast(matched, bg) >= 4.5, 'Suggestion match contrast ' + seed + '/' + tone);
-        assert(color.contrast(glyph, bg) >= 3, 'Suggestion icon contrast ' + seed + '/' + tone);
+        const label = `${seed}/${tone}/${stateLabel}/${bgSample === worstBg ? 'worst' : 'natural'}`;
+        assertMinimum(color.contrast(matched, bg), 4.5, 'Suggestion match ' + label);
+        assertMinimum(color.contrast(glyph, bg), 3, 'Suggestion icon ' + label);
       }
-      assert(baseRatio >= 4.5, `Wallpaper suggestions (${seed}/${tone}) base contrast ${baseRatio.toFixed(2)} < 4.5`);
-      assert(hoverRatio >= 4.5, `Wallpaper suggestions (${seed}/${tone}) hover contrast ${hoverRatio.toFixed(2)} < 4.5`);
+      assertMinimum(baseRatio, 4.5, `Wallpaper suggestions (${seed}/${tone}) base`);
+      assertMinimum(hoverRatio, 4.5, `Wallpaper suggestions (${seed}/${tone}) hover`);
     }
   }
 }
+
 const warmDarkSuggest = parseRgbaColor(color.deriveWallpaperSuggestionsPalette('#a86c2c', 'light').surface);
 const coolDarkSuggest = parseRgbaColor(color.deriveWallpaperSuggestionsPalette('#1f6fb8', 'light').surface);
 const warmLightSuggest = parseRgbaColor(color.deriveWallpaperSuggestionsPalette('#a86c2c', 'dark').surface);
@@ -512,15 +612,18 @@ assert(coolDarkSuggest.b > coolDarkSuggest.r + 8, `Cool dark suggestions surface
 assert(warmLightSuggest.r > warmLightSuggest.b + 4, `Warm light suggestions surface must lean warm: ${JSON.stringify(warmLightSuggest)}`);
 assert(coolLightSuggest.b > coolLightSuggest.r + 4, `Cool light suggestions surface must lean cool: ${JSON.stringify(coolLightSuggest)}`);
 
-// The clock solver must use the same neutralized hue that is painted by CSS.
+// The clock solver must use the same neutralized hue that is painted by CSS and protect both center and edge.
 for (const seed of suggestSeedSamples) {
   const tint = color.wallpaperTint(seed, 0.18, 0.22, 0.02);
   const base = color.parseHex('#ffffff');
-  const result = wallpaperColor.solveTextStyle({ surfaces: [base] }, '#f4f8fc', 4.5, 'light', 1, tint);
-  assert(color.rgbToOklch(tint).c <= 0.021);
-  assert(result.scrimAlpha > 0 && result.meetsTarget);
-  const edge = color.composite(tint, base, result.scrimAlpha * 0.98);
-  assert(color.contrast(color.parseHex(result.color), edge) >= 4.5, 'Clock feather margin ' + seed);
+  for (const target of [3.0, 4.5]) {
+    const result = wallpaperColor.solveTextStyle({ surfaces: [base] }, '#f4f8fc', target, 'light', 1, tint);
+    assert(color.rgbToOklch(tint).c <= 0.021);
+    assert(result.scrimAlpha > 0 && result.meetsTarget);
+    const edge = color.composite(tint, base, result.scrimAlpha * 0.98);
+    assertMinimum(result.minimumContrast, target, `Clock center (${seed}/${target})`);
+    assertMinimum(color.contrast(color.parseHex(result.color), edge), target, `Clock edge98 (${seed}/${target})`);
+  }
 }
 
 // Validate wallpaper-tinted menu selection palette
@@ -545,7 +648,11 @@ assert(coolDarkMenu.surfaceRgb.b > coolDarkMenu.surfaceRgb.r + 6, `Cool dark men
   for (const hex of ['#000000', amber, '#ffca60', '#ffffff']) {
     const sample = { percentile: 0.4, textExtreme: color.parseHex(hex), saturation: 0.82 };
     const menu = color.solveWallpaperMenu(amber, true, sample, true);
-    assert(menu.hoverContrast >= 5.05, 'light glass hover over ' + hex);
+    assert(menu.minContrast >= 4.5, 'light glass menu over ' + hex);
+    if (hex === '#ffffff' || hex === '#ffca60') {
+      assertMinimum(menu.idleContrast, 4.5, 'light glass idle over ' + hex);
+      assertMinimum(menu.hoverContrast, 4.5, 'light glass hover over ' + hex);
+    }
   }
 }
 
@@ -560,18 +667,30 @@ for (const [name, dark, percentile, extreme] of [
 ]) {
   const sample = percentile == null ? null : { percentile, textExtreme: color.parseHex(extreme) };
   const menu = color.solveWallpaperMenu(null, dark, sample);
-  const ink = color.parseHex(dark ? '#f4f8fc' : '#132336');
+  const idleInk = color.parseHex(menu.idleText);
+  const hoverInk = color.parseHex(menu.hoverText);
   const hover = color.composite(color.parseHex(dark ? '#ffffff' : '#132336'), menu.menuSurfaceWorstRgb, menu.hoverAlpha);
-  assert(color.minimumContrast(ink, [menu.menuSurfaceWorstRgb, hover]) >= (sample ? 5.05 : 4.5), name);
-  if (!sample) {
-    assert.deepStrictEqual([menu.alpha, menu.brightness, menu.hoverAlpha], dark ? [0.56, 0.74, 0.06] : [0.74, 1.06, 0.06]);
+  const idleR = color.contrast(idleInk, menu.menuSurfaceWorstRgb);
+  const hoverR = color.contrast(hoverInk, hover);
+  if (name === 'white outside text') {
+    assert(menu.alpha <= 0.4, name);
+    assert(Math.min(idleR, hoverR) >= 4.5, name);
+  } else {
+    assertMinimum(idleR, 4.5, `${name} idle`);
+    assertMinimum(hoverR, 4.5, `${name} hover`);
   }
-  if (name === 'white outside text') assert(menu.alpha <= 0.4, name);
-  if (name === 'white behind text') assert(menu.alpha > 0.46, name);
+  if (!sample) {
+    assert.deepStrictEqual([menu.alpha, menu.brightness, menu.hoverAlpha], dark ? [0.515, 0.75, 0.055] : [0.56, 1.06, 0.05]);
+  }
+  if (name === 'white behind text') assert(menu.alpha > 0.44, name);
 }
 for (const hue of ['#a86c2c', '#1f6fb8', '#d95b7a', '#ffffff']) {
   const selected = color.deriveWallpaperMenuSelectionPalette(hue, true);
   assert(color.rgbToOklch(selected.surfaceRgb).l <= 0.65 && selected.surfaceAlpha <= 0.50, hue);
+  const worstMenu = color.solveWallpaperMenu(hue, true, { percentile: 1, textExtreme: color.parseHex('#ffffff') });
+  const selSurface = color.composite(selected.surfaceRgb, worstMenu.menuSurfaceWorstRgb, selected.surfaceAlpha);
+  const selText = color.readableColor([selSurface], selected.textHex, '#ffffff', 4.5);
+  assertMinimum(selText.ratio, 4.5, `menu selection text (${hue})`);
   for (const darkInk of [true, false]) {
     const ink = color.parseHex(darkInk ? '#132336' : '#f4f8fc');
     const tint = darkInk ? color.parseHex('#f8fcff') : color.wallpaperTint(hue, 0.14, 0.24, 0.022);
@@ -579,8 +698,112 @@ for (const hue of ['#a86c2c', '#1f6fb8', '#d95b7a', '#ffffff']) {
       const bg = color.parseHex(hex);
       const alpha = color.solveClearScrim(bg, ink, tint, darkInk ? 0.65 : 0.60);
       const idle = color.contrast(ink, color.composite(tint, bg, alpha));
-      const hover = color.composite(color.parseHex(darkInk ? '#ffffff' : '#000000'), bg, Math.max(alpha, darkInk ? 0.24 : 0.18));
-      assert(idle >= 3.25 && color.contrast(ink, hover) >= idle, `clear contrast on ${hex} with darkInk=${darkInk}`);
+      const hover = color.composite(tint, bg, Math.max(alpha, darkInk ? 0.24 : 0.18));
+      if (alpha > 0) {
+        assertMinimum(idle, 3.0, `clear idle on ${hex} with darkInk=${darkInk}`);
+        assertMinimum(color.contrast(ink, hover), 3.0, `clear hover on ${hex} with darkInk=${darkInk}`);
+      } else {
+        assert(idle >= 3.0 && color.contrast(ink, hover) >= 3.0, `clear natural contrast on ${hex} with darkInk=${darkInk}`);
+      }
+    }
+  }
+}
+
+// Use the actual CSS for switch tracks and knobs. The off state on smoked
+// glass uses an explicit outline to separate the recessed track from the card.
+function cssValue(source, selector, property) {
+  const block = source.split('\n').map(line => line.trimStart()).join('\n').split('\n' + selector + ' {')[1]?.split('}')[0];
+  const value = block?.match(new RegExp('\\b' + property + ':\\s*([^;]+);'))?.[1];
+  assert(value, 'Missing ' + selector + ' ' + property);
+  return value;
+}
+
+function switchColor(selector, property = 'background') {
+  const hex = cssValue(styleSource, selector, property).match(/#[a-f0-9]{6}/i)?.[0];
+  assert(hex, 'Expected a switch color for ' + selector);
+  return color.parseHex(hex);
+}
+
+// Validate Light Frost & Smoked Dark wallpaper glass panels, Smoked Dark placeholder, and switches
+{
+  const ov = { r: 8, g: 22, b: 40 };
+  const frostBlock = extractBlock(
+    /html\[data-color-scheme="light"\]\s+body\.has-wallpaper\s+:is\(\.settings-panel,\s*\.wallpaper-confirm-dialog,\s*\.onboarding-card,\s*\.toast\)\s*\{([\s\S]*?)\r?\n\s*\}/,
+    'Light Frost wallpaper panel block',
+  );
+  const frostTokens = parseTokens(frostBlock);
+  const frostPanel = compositeOver({ r: 255, g: 255, b: 255, a: 0.80 }, { r: 0, g: 0, b: 0 });
+  const frostCard = compositeOver({ r: 255, g: 255, b: 255, a: 0.22 }, frostPanel);
+  const frostInput = color.parseHex(frostTokens['panel-input-bg']);
+  const frostDangerBg = compositeOver({ ...frostInput, a: 0.86 }, frostCard);
+  const frostDialog = compositeOver({ r: 250, g: 251, b: 253, a: 0.81 }, compositeOver({ ...ov, a: 0.28 }, { r: 0, g: 0, b: 0 }));
+  const frostToast = compositeOver({ r: 255, g: 255, b: 255, a: 0.56 }, { r: 0, g: 0, b: 0 });
+  const frostSwitchCard = compositeOver({ r: 255, g: 255, b: 255, a: 0.86 }, frostPanel);
+
+  assert(color.contrast(color.parseHex(frostTokens['panel-text-primary']), frostPanel) >= 4.5, 'Light Frost panel primary text over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['panel-text-secondary']), frostPanel), 4.5, 'Light Frost panel secondary text over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['panel-text-secondary']), frostCard), 4.5, 'Light Frost card secondary text over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['panel-section-heading-text']), frostCard), 4.5, 'Light Frost section heading over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['panel-accent-text']), frostCard), 4.5, 'Light Frost accent text over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['danger-text']), frostDangerBg), 4.5, 'Light Frost danger text over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['danger-border']), frostCard), 3.0, 'Light Frost danger border over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['placeholder-text']), frostInput), 4.5, 'Light Frost placeholder over input');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['range-track']), frostCard), 3.0, 'Light Frost range track over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['toast-text']), frostToast), 4.5, 'Light Frost toast text over black');
+  assertMinimum(color.contrast(color.parseHex(frostTokens['panel-text-secondary']), frostDialog), 4.5, 'Light Frost dialog secondary over black');
+  assertMinimum(color.contrast(switchColor('html[data-color-scheme="light"] .setting-switch:not(:checked)'), frostSwitchCard), 3.0, 'Light Frost switch off track/card');
+
+  const smokedBlock = extractBlock(
+    /html\[data-color-scheme="dark"\]\s+body\.has-wallpaper\s+:is\(\.settings-panel,\s*\.wallpaper-confirm-dialog,\s*\.onboarding-card,\s*\.toast\)\s*\{([\s\S]*?)\r?\n\s*\}/,
+    'Smoked Dark wallpaper panel block',
+  );
+  const smokedTokens = parseTokens(smokedBlock);
+  const smokedMobPanel = compositeOver({ r: 34, g: 40, b: 49, a: 0.78 }, compositeOver({ ...ov, a: 0.24 }, { r: 255, g: 255, b: 255 }));
+  const smokedCard = compositeOver({ r: 255, g: 255, b: 255, a: 0.05 }, smokedMobPanel);
+  const smokedInput = compositeOver({ r: 0, g: 0, b: 0, a: 0.26 }, smokedCard);
+  const smokedDangerBg = compositeOver({ r: 42, g: 18, b: 22, a: 0.72 }, smokedCard);
+  const smokedDialog = compositeOver({ r: 16, g: 20, b: 28, a: 0.64 }, compositeOver({ ...ov, a: 0.28 }, { r: 255, g: 255, b: 255 }));
+  const smokedToast = compositeOver({ r: 16, g: 20, b: 28, a: 0.62 }, { r: 255, g: 255, b: 255 });
+
+  assert(color.contrast(color.parseHex(smokedTokens['panel-text-primary']), smokedMobPanel) >= 4.5, 'Smoked Dark panel primary text over white');
+  assertMinimum(color.contrast(color.parseHex(smokedTokens['panel-text-secondary']), smokedCard), 4.5, 'Smoked Dark card secondary text over white');
+  assertMinimum(color.contrast(color.parseHex(smokedTokens['panel-section-heading-text']), smokedCard), 4.5, 'Smoked Dark section heading over white');
+  assertMinimum(color.contrast(color.parseHex(smokedTokens['placeholder-text']), smokedInput), 4.5, 'Smoked Dark placeholder over tab input');
+  assertMinimum(color.contrast(color.parseHex(smokedTokens['danger-text']), smokedDangerBg), 4.5, 'Smoked Dark danger text over white');
+  assertMinimum(color.contrast(color.parseHex(smokedTokens['danger-border']), smokedCard), 3.0, 'Smoked Dark danger border over white');
+  assertMinimum(color.contrast(color.parseHex(smokedTokens['range-track']), smokedCard), 3.0, 'Smoked Dark range track over white');
+  assertMinimum(color.contrast(color.parseHex(smokedTokens['toast-text']), smokedToast), 4.5, 'Smoked Dark toast text over white');
+  assertMinimum(color.contrast(color.parseHex(smokedTokens['panel-text-secondary']), smokedDialog), 4.5, 'Smoked Dark dialog secondary over white');
+  const smoked = 'html[data-color-scheme="dark"] body.has-wallpaper .settings-panel .setting-switch';
+  const smokedTrack = switchColor(smoked);
+  assertMinimum(color.contrast(switchColor(smoked + '::before'), smokedTrack), 3, 'Smoked Dark off knob/track');
+  assertMinimum(color.contrast(switchColor(smoked, 'border'), smokedCard), 3, 'Smoked Dark off border/card');
+  const checked = switchColor(smoked + ':checked');
+  assertMinimum(color.contrast(switchColor(smoked + ':checked::before'), checked), 3, 'Smoked Dark on knob/track');
+  assertMinimum(color.contrast(checked, smokedCard), 3, 'Smoked Dark on track/card');
+}
+
+for (const [scheme, panel] of [['light', lightPanel], ['dark', darkPanel]]) {
+  const card = compositeOver(parseRgbaColor(panel['panel-card-surface']), color.parseHex(panel['panel-bg']));
+  for (const checked of [false, true]) {
+    const base = '.setting-switch' + (checked ? ':checked' : ':not(:checked)');
+    const selector = 'html[data-color-scheme="' + scheme + '"] ' + base;
+    const track = switchColor(scheme === 'light' && checked ? base : selector);
+    const knob = switchColor((scheme === 'light' ? '.setting-switch' : selector) + '::before');
+    assertMinimum(color.contrast(track, card), 3, selector + ' track/card');
+    assertMinimum(color.contrast(knob, track), 3, selector + ' knob/track');
+  }
+}
+
+// Check the policy page against its own background in both schemes.
+{
+  const html = fs.readFileSync(path.join(root, 'privacy-policy.html'), 'utf8');
+  const [light, dark] = html.split('@media (prefers-color-scheme: dark) {');
+  for (const source of [light, dark]) {
+    const background = cssValue(source, 'body', 'background').replace(/^#fff$/, '#ffffff');
+    for (const selector of ['h3', '.update-date', 'a']) {
+      const fg = cssValue(source, selector, 'color');
+      assertMinimum(contrastHex(fg, background), 4.5, 'Privacy ' + selector + ' over ' + background);
     }
   }
 }
