@@ -580,8 +580,10 @@ function assertMinuteClock() {
   prefs.showSeconds = false;
   listeners.preferences('clockStyle');
   assert.strictEqual(countByClass(stageEl, 'clock-swiss-svg'), 1);
-  assert.strictEqual(countByClass(stageEl, 'clock-swiss-tick'), 60);
+  assert.strictEqual(countByClass(stageEl, 'clock-swiss-tick'), 0);
   assert.strictEqual(countByClass(stageEl, 'clock-swiss-num'), 12);
+  assert.strictEqual(countByClass(stageEl, 'clock-swiss-num--quarter'), 4);
+  assert.strictEqual(countByClass(stageEl, 'clock-swiss-hand-halo'), 2);
   assert.strictEqual(countByClass(stageEl, 'clock-swiss-second-group'), 0);
   prefs.showSeconds = true;
   listeners.preferences('showSeconds');
@@ -619,14 +621,16 @@ function assertMinuteClock() {
   listeners.preferences('clockSize');
   assert.strictEqual(scheduled.length, scheduledBeforeSize + 1, 'clockSize preference must refresh clock schedule');
 
-  // Analog precision dial structure (60 ticks, face, inner ring, dual pivot)
+  // Analog oversized interlocking numeral dial structure (12 geometric numerals, tapered minute hand, accent pivot)
   prefs.clockStyle = 'analog';
   prefs.showSeconds = true;
   listeners.preferences('clockStyle');
-  assert.strictEqual(countByClass(stageEl, 'clock-analog-tick'), 60);
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-tick'), 0);
   assert.strictEqual(countByClass(stageEl, 'clock-analog-face'), 1);
-  assert.strictEqual(countByClass(stageEl, 'clock-analog-inner-ring'), 1);
-  assert.strictEqual(countByClass(stageEl, 'clock-analog-pivot-core'), 1);
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-numerals'), 1);
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-num'), 12);
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-hand--minute'), 1);
+  assert.strictEqual(countByClass(stageEl, 'clock-analog-pivot'), 1);
 }
 
 function assertClockSizeAndStartupHydration() {

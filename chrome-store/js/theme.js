@@ -22,6 +22,74 @@
     8: ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
     9: ['01110', '10001', '10001', '01111', '00001', '10001', '01110'],
   };
+  const ANALOG_NUMERAL_SPECS = [
+    {
+      hour: 12,
+      shapes: [
+        ['path', { d: 'M 70.5 19 H 85 V 56' }],
+        ['path', { d: 'M 95.5 28.5 A 10.5 10.5 0 1 1 113.8 34 L 97 52.6 H 125', 'stroke-linejoin': 'bevel' }],
+      ],
+    },
+    { hour: 1, shapes: [['path', { d: 'M 123.5 24 H 138 V 57.5' }]] },
+    { hour: 2, shapes: [['path', { d: 'M 147 59.5 A 11 11 0 1 1 166.2 65.3 L 148.5 83.5 H 176.5', 'stroke-linejoin': 'bevel' }]] },
+    {
+      hour: 3,
+      shapes: [
+        ['path', { d: 'M 176.5 74.5 A 14.8 14 0 1 1 178 102.5 H 175.5' }],
+        ['path', { d: 'M 178 102.5 A 15.4 14.5 0 1 1 174 131.5' }],
+      ],
+    },
+    {
+      hour: 4,
+      shapes: [
+        ['path', { d: 'M 167 107 L 140.5 138.5 H 184.5', 'stroke-linejoin': 'bevel' }],
+        ['path', { d: 'M 165.5 121 V 163.5' }],
+      ],
+    },
+    {
+      hour: 5,
+      shapes: [
+        ['path', { d: 'M 127.5 136 V 161' }],
+        ['path', { d: 'M 127.5 159.5 A 14.2 14.2 0 1 1 140 178.5' }],
+      ],
+    },
+    {
+      hour: 6,
+      shapes: [
+        ['circle', { cx: 100, cy: 171.5, r: 16.5 }],
+        ['line', { x1: 86.5, y1: 161.5, x2: 106.8, y2: 134.5 }],
+      ],
+    },
+    { hour: 7, shapes: [['path', { d: 'M 75.5 133 H 95.5 L 79 151', 'stroke-linejoin': 'bevel' }]] },
+    {
+      hour: 8,
+      shapes: [
+        ['circle', { cx: 57, cy: 136, r: 9 }],
+        ['circle', { cx: 57, cy: 160.8, r: 15.8 }],
+      ],
+    },
+    {
+      hour: 9,
+      shapes: [
+        ['circle', { cx: 31.5, cy: 111.5, r: 16 }],
+        ['line', { x1: 42.8, y1: 122.8, x2: 21, y2: 144.6 }],
+      ],
+    },
+    {
+      hour: 10,
+      shapes: [
+        ['path', { d: 'M 19 59.5 H 30 V 88' }],
+        ['circle', { cx: 52.5, cy: 76.5, r: 13.5 }],
+      ],
+    },
+    {
+      hour: 11,
+      shapes: [
+        ['path', { d: 'M 34 39 H 45.5 V 55.5' }],
+        ['path', { d: 'M 50 26.5 H 63 V 55.5' }],
+      ],
+    },
+  ];
   const SEARCH_GLASS_STYLES = ['crystal', 'classic', 'minimal'];
   const DEFAULT_SEARCH_GLASS_STYLE = 'minimal';
   const FONT_STACKS = {
@@ -249,43 +317,30 @@
       wrapper.className = 'clock-analog';
       wrapper.setAttribute('aria-hidden', 'true');
       const svg = createSvgNode('svg', { class: 'clock-analog-svg', viewBox: '0 0 200 200' });
-      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-face', cx: 100, cy: 100, r: 90 }));
-      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-ring', cx: 100, cy: 100, r: 90 }));
-      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-inner-ring', cx: 100, cy: 100, r: 85.5 }));
-      for (let i = 0; i < 60; i += 1) {
-        const isHour = i % 5 === 0;
-        const isMajor = i % 15 === 0;
-        const cls = isMajor
-          ? 'clock-analog-tick clock-analog-tick--major'
-          : isHour
-            ? 'clock-analog-tick'
-            : 'clock-analog-tick clock-analog-tick--minor';
-        svg.appendChild(createSvgNode('line', {
-          class: cls,
-          x1: 100,
-          y1: isMajor ? 15 : (isHour ? 16.5 : 15.5),
-          x2: 100,
-          y2: isMajor ? 26 : (isHour ? 23 : 18.5),
-          transform: `rotate(${i * 6} 100 100)`,
-        }));
-      }
+      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-face', cx: 100, cy: 100, r: 98.5 }));
+      const numeralsGroup = createSvgNode('g', { class: 'clock-analog-numerals' });
+      ANALOG_NUMERAL_SPECS.forEach(({ hour, shapes }) => {
+        const numGroup = createSvgNode('g', { class: 'clock-analog-num', 'data-hour': hour });
+        shapes.forEach(([tag, attrs]) => {
+          numGroup.appendChild(createSvgNode(tag, attrs));
+        });
+        numeralsGroup.appendChild(numGroup);
+      });
+      svg.appendChild(numeralsGroup);
       const secondDeg = parts.seconds * 6;
       const minuteDeg = parts.minutes * 6 + (showSeconds ? parts.seconds * 0.1 : 0);
       const hourDeg = (parts.hours24 % 12) * 30 + parts.minutes * 0.5;
-      const hourHand = createSvgNode('line', {
-        class: 'clock-analog-hand clock-analog-hand--hour',
-        x1: 100,
-        y1: 112,
-        x2: 100,
-        y2: 52,
+      const hourHand = createSvgNode('g', {
+        class: 'clock-analog-hand-group clock-analog-hand-group--hour',
         transform: `rotate(${hourDeg} 100 100)`,
       });
-      const minuteHand = createSvgNode('line', {
+      hourHand.append(
+        createSvgNode('line', { class: 'clock-analog-hand-halo clock-analog-hand-halo--hour', x1: 100, y1: 113, x2: 100, y2: 62 }),
+        createSvgNode('line', { class: 'clock-analog-hand clock-analog-hand--hour', x1: 100, y1: 113, x2: 100, y2: 62 }),
+      );
+      const minuteHand = createSvgNode('path', {
         class: 'clock-analog-hand clock-analog-hand--minute',
-        x1: 100,
-        y1: 116,
-        x2: 100,
-        y2: 30,
+        d: 'M 97.4 114 L 98.7 28 A 1.3 1.3 0 0 1 101.3 28 L 102.6 114 Z',
         transform: `rotate(${minuteDeg} 100 100)`,
       });
       svg.append(hourHand, minuteHand);
@@ -295,15 +350,14 @@
         secondHand = createSvgNode('line', {
           class: 'clock-analog-hand clock-analog-hand--second',
           x1: 100,
-          y1: 120,
+          y1: 118,
           x2: 100,
-          y2: 24,
+          y2: 16,
         });
         setStartupSecondHandRotation(secondHand, secondDeg);
         svg.appendChild(secondHand);
       }
-      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-pivot', cx: 100, cy: 100, r: 4.2 }));
-      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-pivot-core', cx: 100, cy: 100, r: 1.5 }));
+      svg.appendChild(createSvgNode('circle', { class: 'clock-analog-pivot', cx: 100, cy: 100, r: 3.9 }));
 
       const periodEl = document.createElement('span');
       periodEl.className = 'clock-period clock-period--analog';
@@ -433,33 +487,21 @@
       wrapper.setAttribute('aria-hidden', 'true');
 
       const svg = createSvgNode('svg', { class: 'clock-swiss-svg', viewBox: '0 0 200 200' });
-      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-face', cx: 100, cy: 100, r: 95 }));
-      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-halo', cx: 100, cy: 100, r: 95 }));
-      for (let i = 0; i < 60; i += 1) {
-        const isQuarter = i % 15 === 0;
-        const isHour = i % 5 === 0;
-        const cls = isQuarter
-          ? 'clock-swiss-tick clock-swiss-tick--quarter'
-          : isHour
-            ? 'clock-swiss-tick clock-swiss-tick--hour'
-            : 'clock-swiss-tick clock-swiss-tick--minute';
-        svg.appendChild(createSvgNode('line', {
-          class: cls,
-          x1: 100,
-          y1: 5,
-          x2: 100,
-          y2: isQuarter ? 14.5 : isHour ? 12.5 : 9.5,
-          transform: `rotate(${i * 6} 100 100)`,
-        }));
-      }
+      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-face', cx: 100, cy: 100, r: 98.5 }));
 
       for (let h = 1; h <= 12; h += 1) {
         const angle = (h * 30 - 90) * (Math.PI / 180);
         const isQuarter = h % 3 === 0;
+        const isDouble = h >= 10;
+        const radius = isDouble ? 79.5 : 81.5;
+        const xOffset = h === 11 ? -3.2 : (h === 1 ? 1.8 : 0);
+        const classes = ['clock-swiss-num'];
+        if (isQuarter) classes.push('clock-swiss-num--quarter');
+        if (isDouble) classes.push('clock-swiss-num--double');
         const label = createSvgNode('text', {
-          class: isQuarter ? 'clock-swiss-num clock-swiss-num--quarter' : 'clock-swiss-num',
-          x: (100 + 67 * Math.cos(angle)).toFixed(2),
-          y: (100 + 67 * Math.sin(angle)).toFixed(2),
+          class: classes.join(' '),
+          x: (100 + radius * Math.cos(angle) + xOffset).toFixed(2),
+          y: (100 + radius * Math.sin(angle)).toFixed(2),
           'text-anchor': 'middle',
           'dominant-baseline': 'central',
         });
@@ -470,22 +512,22 @@
       const secondDeg = parts.seconds * 6;
       const minuteDeg = parts.minutes * 6 + (showSeconds ? parts.seconds * 0.1 : 0);
       const hourDeg = (parts.hours24 % 12) * 30 + parts.minutes * 0.5;
-      const hourHand = createSvgNode('line', {
-        class: 'clock-swiss-hand clock-swiss-hand--hour',
-        x1: 100,
-        y1: 114,
-        x2: 100,
-        y2: 58,
+      const hourHand = createSvgNode('g', {
+        class: 'clock-swiss-hand-group clock-swiss-hand-group--hour',
         transform: `rotate(${hourDeg} 100 100)`,
       });
-      const minuteHand = createSvgNode('line', {
-        class: 'clock-swiss-hand clock-swiss-hand--minute',
-        x1: 100,
-        y1: 118,
-        x2: 100,
-        y2: 44,
+      hourHand.append(
+        createSvgNode('line', { class: 'clock-swiss-hand-halo clock-swiss-hand-halo--hour', x1: 100, y1: 113, x2: 100, y2: 60 }),
+        createSvgNode('line', { class: 'clock-swiss-hand clock-swiss-hand--hour', x1: 100, y1: 113, x2: 100, y2: 60 }),
+      );
+      const minuteHand = createSvgNode('g', {
+        class: 'clock-swiss-hand-group clock-swiss-hand-group--minute',
         transform: `rotate(${minuteDeg} 100 100)`,
       });
+      minuteHand.append(
+        createSvgNode('line', { class: 'clock-swiss-hand-halo clock-swiss-hand-halo--minute', x1: 100, y1: 116, x2: 100, y2: 30 }),
+        createSvgNode('line', { class: 'clock-swiss-hand clock-swiss-hand--minute', x1: 100, y1: 116, x2: 100, y2: 30 }),
+      );
       svg.append(hourHand, minuteHand);
 
       let secondHand = null;
@@ -494,15 +536,15 @@
           class: 'clock-swiss-second-group',
         });
         secondHand.append(
-          createSvgNode('line', { class: 'clock-swiss-hand--second', x1: 100, y1: 120, x2: 100, y2: 48 }),
-          createSvgNode('circle', { class: 'clock-swiss-second-tip', cx: 100, cy: 48, r: 3.6 }),
+          createSvgNode('line', { class: 'clock-swiss-hand--second', x1: 100, y1: 118, x2: 100, y2: 24 }),
+          createSvgNode('circle', { class: 'clock-swiss-second-tip', cx: 100, cy: 28, r: 3.4 }),
         );
         setStartupSecondHandRotation(secondHand, secondDeg);
         svg.appendChild(secondHand);
       }
 
-      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-pivot', cx: 100, cy: 100, r: 4.2 }));
-      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-pivot-core', cx: 100, cy: 100, r: 1.3 }));
+      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-pivot', cx: 100, cy: 100, r: 4.3 }));
+      svg.appendChild(createSvgNode('circle', { class: 'clock-swiss-pivot-core', cx: 100, cy: 100, r: 1.4 }));
 
       const periodEl = document.createElement('span');
       periodEl.className = 'clock-period clock-period--swiss';

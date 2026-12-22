@@ -2433,6 +2433,7 @@ async function main() {
         checked: document.querySelector(`#clock-style-options [data-clock-style="${s}"]`).getAttribute('aria-checked'),
         hasTime: !!document.querySelector('#clock-stage #time'),
         analogCount: document.querySelectorAll('#clock-stage .clock-analog-svg').length,
+        analogNumCount: document.querySelectorAll('#clock-stage .clock-analog-num').length,
         flipCount: document.querySelectorAll('#clock-stage .clock-flip-card').length,
         swissCount: document.querySelectorAll('#clock-stage .clock-swiss-svg').length,
         swissNumCount: document.querySelectorAll('#clock-stage .clock-swiss-num').length,
@@ -2444,6 +2445,7 @@ async function main() {
       assert.strictEqual(state.checked, 'true');
       assert.strictEqual(state.hasTime, true, `${style} must preserve #time`);
       assert.strictEqual(state.analogCount, style === 'analog' ? 1 : 0);
+      assert.strictEqual(state.analogNumCount, style === 'analog' ? 12 : 0);
       assert.strictEqual(state.flipCount, style === 'flip' ? 4 : 0);
       assert.strictEqual(state.swissCount, style === 'swiss' ? 1 : 0);
       assert.strictEqual(state.swissNumCount, style === 'swiss' ? 12 : 0);
@@ -4174,6 +4176,7 @@ async function main() {
             dateTime: timeEl?.dateTime || '',
             flipCards: document.querySelectorAll('#clock-stage .clock-flip-card').length,
             analogSvgs: document.querySelectorAll('#clock-stage .clock-analog-svg').length,
+            analogNums: document.querySelectorAll('#clock-stage .clock-analog-num').length,
             swissSvgs: document.querySelectorAll('#clock-stage .clock-swiss-svg').length,
             swissNums: document.querySelectorAll('#clock-stage .clock-swiss-num').length,
             swissSeconds: document.querySelectorAll('#clock-stage .clock-swiss-second-group').length,
@@ -4197,6 +4200,7 @@ async function main() {
           assert.match(preModule.dateTime, /^\d{2}:\d{2}:\d{2}$/, `Expected HH:MM:SS dateTime before main.js, got ${preModule.dateTime}`);
         } else if (startupClockCase.style === 'analog') {
           assert.strictEqual(preModule.analogSvgs, 1, 'Analog clock SVG must render before main.js');
+          assert.strictEqual(preModule.analogNums, 12, 'Analog dial must render 12 geometric numerals before main.js');
         } else if (startupClockCase.style === 'swiss') {
           assert.strictEqual(preModule.swissSvgs, 1, 'Swiss clock SVG must render before main.js');
           assert.strictEqual(preModule.swissNums, 12, 'Swiss dial must render 12 numerals before main.js');

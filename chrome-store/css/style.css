@@ -1104,6 +1104,7 @@
     flex-direction: column;
     align-items: center;
     color: var(--canvas-large-text);
+    --clock-hand-halo: color-mix(in srgb, var(--bg-primary) 90%, transparent);
   }
 
   .clock-analog-svg {
@@ -1118,38 +1119,24 @@
   }
 
   .clock-analog-face {
-    fill: color-mix(in srgb, currentColor 3%, transparent);
+    fill: transparent;
   }
 
-  .clock-analog-ring {
+  .clock-analog-numerals {
     fill: none;
     stroke: currentColor;
-    stroke-width: 2;
-    opacity: 0.92;
+    stroke-width: 6.8;
+    stroke-linecap: butt;
+    stroke-linejoin: miter;
   }
 
-  .clock-analog-inner-ring {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 0.7;
-    opacity: 0.14;
-  }
-
-  .clock-analog-tick {
-    stroke: currentColor;
-    stroke-width: 1.45;
+  .clock-analog-hand-halo {
+    stroke: var(--clock-hand-halo);
     stroke-linecap: round;
-    opacity: 0.68;
   }
 
-  .clock-analog-tick--minor {
-    stroke-width: 0.9;
-    opacity: 0.24;
-  }
-
-  .clock-analog-tick--major {
-    stroke-width: 2.3;
-    opacity: 1;
+  .clock-analog-hand-halo--hour {
+    stroke-width: 10.2;
   }
 
   .clock-analog-hand {
@@ -1158,19 +1145,23 @@
   }
 
   .clock-analog-hand--hour {
-    stroke-width: 4.4;
+    stroke-width: 7.2;
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, calc(0.14 * var(--shadow-scale, 1))));
   }
 
   .clock-analog-hand--minute {
+    fill: currentColor;
+    stroke: var(--clock-hand-halo);
     stroke-width: 2.8;
+    stroke-linejoin: round;
+    paint-order: stroke;
     filter: drop-shadow(0 1.5px 2.5px rgba(0, 0, 0, calc(0.16 * var(--shadow-scale, 1))));
   }
 
   .clock-analog-hand--second {
-    stroke: var(--accent);
-    stroke-width: 1.5;
-    opacity: 0.98;
+    stroke: var(--clock-swiss-accent);
+    stroke-width: 2.1;
+    opacity: 1;
     transform-origin: 100px 100px;
     transform-box: view-box;
     transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -1182,12 +1173,7 @@
   }
 
   .clock-analog-pivot {
-    fill: currentColor;
-  }
-
-  .clock-analog-pivot-core {
-    fill: var(--bg-primary);
-    opacity: 0.9;
+    fill: var(--clock-swiss-accent);
   }
 
   /* Clock Style: True 3D Split-Flap Mechanical Flip Clock over 3-Tone Translucent Glass */
@@ -1383,12 +1369,13 @@
     right: 2px;
   }
 
-  /* Clock Style: Swiss Railway / Bauhaus Precision Dial */
+  /* Clock Style: Classic Oversized Outer-Numeral Serif Dial */
   .clock-swiss {
     display: flex;
     flex-direction: column;
     align-items: center;
     color: var(--canvas-large-text);
+    --clock-hand-halo: color-mix(in srgb, var(--bg-primary) 90%, transparent);
   }
 
   .clock-swiss-svg {
@@ -1403,64 +1390,55 @@
   }
 
   .clock-swiss-face {
-    fill: color-mix(in srgb, currentColor 3%, transparent);
-  }
-
-  .clock-swiss-halo {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1;
-    opacity: 0.18;
-  }
-
-  .clock-swiss-tick {
-    stroke: currentColor;
-    stroke-linecap: butt;
-  }
-
-  .clock-swiss-tick--minute {
-    stroke-width: 1;
-    opacity: 0.52;
-  }
-
-  .clock-swiss-tick--hour {
-    stroke-width: 2;
-    opacity: 0.94;
-  }
-
-  .clock-swiss-tick--quarter {
-    stroke-width: 2.8;
-    opacity: 1;
+    fill: transparent;
   }
 
   .clock-swiss-num {
     fill: currentColor;
     font-family: 'Bodoni MT', 'Didot', 'Bodoni 72', 'Baskerville Old Face', 'Baskerville', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-    font-size: 19px;
+    font-size: 37px;
     font-weight: 600;
     font-style: italic;
     opacity: 1;
     user-select: none;
   }
 
+  .clock-swiss-num--double {
+    font-size: 34px;
+    letter-spacing: -0.06em;
+  }
+
   .clock-swiss-num--quarter {
-    font-size: 24px;
+    font-size: 46px;
     font-weight: 700;
     opacity: 1;
   }
 
+  .clock-swiss-hand-halo {
+    stroke: var(--clock-hand-halo);
+    stroke-linecap: round;
+  }
+
+  .clock-swiss-hand-halo--hour {
+    stroke-width: 9.2;
+  }
+
+  .clock-swiss-hand-halo--minute {
+    stroke-width: 6.8;
+  }
+
   .clock-swiss-hand {
     stroke: currentColor;
-    stroke-linecap: butt;
+    stroke-linecap: round;
   }
 
   .clock-swiss-hand--hour {
-    stroke-width: 5.2;
+    stroke-width: 6.2;
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, calc(0.14 * var(--shadow-scale, 1))));
   }
 
   .clock-swiss-hand--minute {
-    stroke-width: 3.4;
+    stroke-width: 3.8;
     filter: drop-shadow(0 1.5px 2.5px rgba(0, 0, 0, calc(0.16 * var(--shadow-scale, 1))));
   }
 
@@ -1472,7 +1450,7 @@
 
   .clock-swiss-hand--second {
     stroke: var(--clock-swiss-accent);
-    stroke-width: 1.6;
+    stroke-width: 1.9;
     stroke-linecap: round;
   }
 
@@ -1482,7 +1460,7 @@
   }
 
   .clock-swiss-pivot-core {
-    fill: rgba(255, 255, 255, 0.88);
+    fill: rgba(255, 255, 255, 0.9);
   }
 
   .clock-period--swiss {
@@ -5777,16 +5755,13 @@
     color: var(--wallpaper-time-color, var(--wallpaper-text-color));
   }
 
-  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-swiss {
+  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.clock-analog, .clock-swiss) {
     --clock-swiss-accent: var(--wallpaper-swiss-accent, #c32e27);
+    --clock-hand-halo: rgba(12, 18, 28, 0.56);
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) :is(.clock-analog-face, .clock-swiss-face) {
     fill: transparent;
-  }
-
-  :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-analog-hand--second {
-    stroke: currentColor;
   }
 
   :is(html[data-startup-background="wallpaper"], body.has-wallpaper) .clock-dot {
@@ -5838,8 +5813,9 @@
   :is(
     html[data-startup-background="wallpaper"][data-startup-wallpaper-time-tone="dark"],
     body.has-wallpaper[data-wallpaper-time-tone="dark"]
-  ) .clock-swiss {
+  ) :is(.clock-analog, .clock-swiss) {
     --clock-swiss-accent: var(--wallpaper-swiss-accent, #e04334);
+    --clock-hand-halo: rgba(255, 255, 255, 0.68);
   }
 
   :is(
