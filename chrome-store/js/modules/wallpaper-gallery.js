@@ -194,6 +194,14 @@ export function initWallpaperGallery({
       wallpaperRotationHint.hidden = !hintKey;
       wallpaperRotationHint.textContent = hintKey ? t(hintKey) : '';
     }
+    const isEmpty = wallpaperCount === 0;
+    const hideLibraryHeader = wallpaperSelectionMode || isEmpty;
+    const emptyText = wallpaperGallery?.querySelector('.wallpaper-empty-text');
+    if (emptyText) {
+      emptyText.textContent = wallpaperImportInProgress
+        ? t('settings.wallpaperImporting', wallpaperImportProgress)
+        : t('wallpaper.empty');
+    }
     [
       document.getElementById('wallpaper-empty-add-btn'),
       document.getElementById('wallpaper-empty-folder-btn'),
@@ -201,15 +209,15 @@ export function initWallpaperGallery({
       if (button) button.disabled = wallpaperImportInProgress;
     });
     if (wallpaperSelectModeBtn) {
-      wallpaperSelectModeBtn.disabled = !wallpaperCount || wallpaperImportInProgress;
-      wallpaperSelectModeBtn.hidden = wallpaperSelectionMode;
+      wallpaperSelectModeBtn.disabled = isEmpty || wallpaperImportInProgress;
+      wallpaperSelectModeBtn.hidden = hideLibraryHeader;
       wallpaperSelectModeBtn.textContent = t('settings.wallpaperSelect');
     }
     if (wallpaperLibraryCount) {
       wallpaperLibraryCount.textContent = t('settings.wallpaperCount', { count: wallpaperCount });
     }
     if (wallpaperAddBtn) {
-      wallpaperAddBtn.disabled = wallpaperImportInProgress || wallpaperSelectionMode;
+      wallpaperAddBtn.disabled = wallpaperImportInProgress || hideLibraryHeader;
     }
     if (wallpaperAddLabel) {
       wallpaperAddLabel.textContent = wallpaperImportInProgress
@@ -219,10 +227,11 @@ export function initWallpaperGallery({
     [wallpaperPhotoBtn, wallpaperFolderBtn].forEach((button) => {
       if (button) button.disabled = wallpaperImportInProgress;
     });
+    if (hideLibraryHeader) closeWallpaperAddMenu(false);
     const libraryActions = wallpaperAddBtn ? wallpaperAddBtn.closest('.wallpaper-library-actions') : null;
     const libraryHeader = wallpaperLibraryCount ? wallpaperLibraryCount.closest('.wallpaper-library-header') : null;
-    if (libraryActions) libraryActions.hidden = wallpaperSelectionMode;
-    if (libraryHeader) libraryHeader.hidden = wallpaperSelectionMode;
+    if (libraryActions) libraryActions.hidden = hideLibraryHeader;
+    if (libraryHeader) libraryHeader.hidden = hideLibraryHeader;
     if (wallpaperManageToolbar) wallpaperManageToolbar.hidden = !wallpaperSelectionMode;
     if (wallpaperSelectedCount) {
       wallpaperSelectedCount.textContent = t('settings.wallpaperSelectedCount', { count: selectedWallpaperIds.size });
@@ -415,7 +424,11 @@ export function initWallpaperGallery({
       const addPhotoBtn = empty.querySelector('#wallpaper-empty-add-btn');
       const addFolderBtn = empty.querySelector('#wallpaper-empty-folder-btn');
       const dropHint = empty.querySelector('.wallpaper-empty-drop-hint');
-      if (emptyText) emptyText.textContent = t('wallpaper.empty');
+      if (emptyText) {
+        emptyText.textContent = wallpaperImportInProgress
+          ? t('settings.wallpaperImporting', wallpaperImportProgress)
+          : t('wallpaper.empty');
+      }
       if (addPhotoBtn) {
         addPhotoBtn.textContent = t('settings.selectPhotos');
         addPhotoBtn.disabled = wallpaperImportInProgress;
@@ -557,9 +570,10 @@ export function initWallpaperGallery({
       panel.inert = false;
       pendingWallpaperDeleteIds = [];
       if (restoreFocus) {
+        const emptyAddBtn = document.getElementById('wallpaper-empty-add-btn');
         const targets = fallbackTargets
           ? [wallpaperDeleteReturnFocus, ...fallbackTargets]
-          : [wallpaperDeleteReturnFocus, wallpaperAddBtn, closeBtn];
+          : [wallpaperDeleteReturnFocus, wallpaperAddBtn, emptyAddBtn, closeBtn];
         focusWhenAvailable(targets);
       }
       wallpaperDeleteReturnFocus = null;
@@ -610,6 +624,7 @@ export function initWallpaperGallery({
       wallpaperManageDoneBtn,
       wallpaperSelectAllBtn,
       wallpaperAddBtn,
+      document.getElementById('wallpaper-empty-add-btn'),
       closeBtn,
     ]);
     showToast(
@@ -821,7 +836,7 @@ export function initWallpaperGallery({
     const files = wallpaperPhotoInput.files;
     if (files && files.length) await importWallpaperFiles(files, 'photo');
     wallpaperPhotoInput.value = '';
-    focusWhenAvailable(wallpaperAddBtn, wallpaperSelectModeBtn);
+    focusWhenAvailable(wallpaperAddBtn, wallpaperSelectModeBtn, document.getElementById('wallpaper-empty-add-btn'));
   });
 
   wallpaperFolderBtn.addEventListener('click', () => {
@@ -833,7 +848,12 @@ export function initWallpaperGallery({
     const files = wallpaperFolderInput.files;
     if (files && files.length) await importWallpaperFiles(files, 'folder');
     wallpaperFolderInput.value = '';
-    focusWhenAvailable(wallpaperAddBtn, wallpaperSelectModeBtn);
+    focusWhenAvailable(
+      wallpaperAddBtn,
+      wallpaperSelectModeBtn,
+      document.getElementById('wallpaper-empty-folder-btn'),
+      document.getElementById('wallpaper-empty-add-btn'),
+    );
   });
 
   document.addEventListener('pointerdown', (event) => {
@@ -1005,7 +1025,7 @@ export function initWallpaperGallery({
   if (wallpaperManageDoneBtn) {
     wallpaperManageDoneBtn.addEventListener('click', () => {
       setWallpaperSelectionMode(false);
-      focusWhenAvailable(wallpaperSelectModeBtn, wallpaperAddBtn);
+      focusWhenAvailable(wallpaperSelectModeBtn, wallpaperAddBtn, document.getElementById('wallpaper-empty-add-btn'));
     });
   }
 
@@ -1044,7 +1064,7 @@ export function initWallpaperGallery({
     }
     if (wallpaperSelectionMode) {
       setWallpaperSelectionMode(false);
-      focusWhenAvailable(wallpaperSelectModeBtn, wallpaperAddBtn);
+      focusWhenAvailable(wallpaperSelectModeBtn, wallpaperAddBtn, document.getElementById('wallpaper-empty-add-btn'));
       return true;
     }
     return false;

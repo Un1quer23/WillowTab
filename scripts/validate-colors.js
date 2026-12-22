@@ -732,14 +732,18 @@ function switchColor(selector, property = 'background') {
     'Light Frost wallpaper panel block',
   );
   const frostTokens = parseTokens(frostBlock);
-  const frostPanel = compositeOver({ r: 255, g: 255, b: 255, a: 0.80 }, { r: 0, g: 0, b: 0 });
-  const frostCard = compositeOver({ r: 255, g: 255, b: 255, a: 0.22 }, frostPanel);
+  const frostPanel = compositeOver({ r: 238, g: 242, b: 246, a: 0.78 }, { r: 0, g: 0, b: 0 });
+  const frostCard = compositeOver({ r: 248, g: 250, b: 253, a: 0.3 }, frostPanel);
   const frostInput = color.parseHex(frostTokens['panel-input-bg']);
   const frostDangerBg = compositeOver({ ...frostInput, a: 0.86 }, frostCard);
-  const frostDialog = compositeOver({ r: 250, g: 251, b: 253, a: 0.81 }, compositeOver({ ...ov, a: 0.28 }, { r: 0, g: 0, b: 0 }));
-  const frostToast = compositeOver({ r: 255, g: 255, b: 255, a: 0.56 }, { r: 0, g: 0, b: 0 });
-  const frostSwitchCard = compositeOver({ r: 255, g: 255, b: 255, a: 0.86 }, frostPanel);
+  const frostDialog = compositeOver({ r: 240, g: 243, b: 248, a: 0.8 }, compositeOver({ ...ov, a: 0.28 }, { r: 0, g: 0, b: 0 }));
+  const frostToast = compositeOver({ r: 240, g: 243, b: 248, a: 0.64 }, { r: 0, g: 0, b: 0 });
 
+  assert.doesNotMatch(
+    styleSource,
+    /\.setting-card:has\(\.setting-switch\)/,
+    'Light Frost switch cards must use the unified frosted card surface instead of a pure-white override',
+  );
   assert(color.contrast(color.parseHex(frostTokens['panel-text-primary']), frostPanel) >= 4.5, 'Light Frost panel primary text over black');
   assertMinimum(color.contrast(color.parseHex(frostTokens['panel-text-secondary']), frostPanel), 4.5, 'Light Frost panel secondary text over black');
   assertMinimum(color.contrast(color.parseHex(frostTokens['panel-text-secondary']), frostCard), 4.5, 'Light Frost card secondary text over black');
@@ -751,7 +755,8 @@ function switchColor(selector, property = 'background') {
   assertMinimum(color.contrast(color.parseHex(frostTokens['range-track']), frostCard), 3.0, 'Light Frost range track over black');
   assertMinimum(color.contrast(color.parseHex(frostTokens['toast-text']), frostToast), 4.5, 'Light Frost toast text over black');
   assertMinimum(color.contrast(color.parseHex(frostTokens['panel-text-secondary']), frostDialog), 4.5, 'Light Frost dialog secondary over black');
-  assertMinimum(color.contrast(switchColor('html[data-color-scheme="light"] .setting-switch:not(:checked)'), frostSwitchCard), 3.0, 'Light Frost switch off track/card');
+  assertMinimum(color.contrast(switchColor('html[data-color-scheme="light"] .setting-switch:not(:checked)'), frostCard), 3.0, 'Light Frost switch off track/card');
+  assertMinimum(color.contrast(switchColor('.setting-switch:checked'), frostCard), 3.0, 'Light Frost switch on track/card');
 
   const smokedBlock = extractBlock(
     /html\[data-color-scheme="dark"\]\s+body\.has-wallpaper\s+:is\(\.settings-panel,\s*\.wallpaper-confirm-dialog,\s*\.onboarding-card,\s*\.toast\)\s*\{([\s\S]*?)\r?\n\s*\}/,
@@ -779,6 +784,7 @@ function switchColor(selector, property = 'background') {
   assertMinimum(color.contrast(switchColor(smoked + '::before'), smokedTrack), 3, 'Smoked Dark off knob/track');
   assertMinimum(color.contrast(switchColor(smoked, 'border'), smokedCard), 3, 'Smoked Dark off border/card');
   const checked = switchColor(smoked + ':checked');
+  assert(checked.g > checked.b && checked.g > checked.r, 'Smoked Dark on switch track must use Morandi green');
   assertMinimum(color.contrast(switchColor(smoked + ':checked::before'), checked), 3, 'Smoked Dark on knob/track');
   assertMinimum(color.contrast(checked, smokedCard), 3, 'Smoked Dark on track/card');
 }
@@ -790,6 +796,9 @@ for (const [scheme, panel] of [['light', lightPanel], ['dark', darkPanel]]) {
     const selector = 'html[data-color-scheme="' + scheme + '"] ' + base;
     const track = switchColor(scheme === 'light' && checked ? base : selector);
     const knob = switchColor((scheme === 'light' ? '.setting-switch' : selector) + '::before');
+    if (scheme === 'dark' && checked) {
+      assert(track.g > track.b && track.g > track.r, 'Solid Dark on switch track must use Morandi green');
+    }
     assertMinimum(color.contrast(track, card), 3, selector + ' track/card');
     assertMinimum(color.contrast(knob, track), 3, selector + ' knob/track');
   }

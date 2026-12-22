@@ -2970,24 +2970,45 @@ async function main() {
     await narrowPage.waitForSelector('#wallpaper-bing-panel:not([hidden])');
     await narrowPage.click('#wallpaper-library-tab');
     await narrowPage.waitForSelector('#wallpaper-library-panel:not([hidden])');
-    const narrowClip = await narrowPage.evaluate(() => {
-      const count = document.getElementById('wallpaper-library-count');
-      const addBtn = document.getElementById('wallpaper-add-btn');
-      const addSpan = document.getElementById('wallpaper-add-label');
+    const narrowEmptyClip = await narrowPage.evaluate(() => {
+      const header = document.querySelector('.wallpaper-library-header');
+      const emptyAdd = document.getElementById('wallpaper-empty-add-btn');
+      const emptyFolder = document.getElementById('wallpaper-empty-folder-btn');
       const tabOverflow = Array.from(document.querySelectorAll('#wallpaper-tabs .wallpaper-tab')).some(
         (tab) => tab.scrollWidth > tab.clientWidth + 1,
       );
       return {
+        headerHidden: header ? header.hidden : false,
+        emptyAddClipped: emptyAdd ? emptyAdd.scrollWidth > emptyAdd.clientWidth + 1 : true,
+        emptyFolderClipped: emptyFolder ? emptyFolder.scrollWidth > emptyFolder.clientWidth + 1 : true,
+        tabOverflow,
+      };
+    });
+    assert.strictEqual(narrowEmptyClip.headerHidden, true, 'Empty wallpaper library must hide .wallpaper-library-header to avoid duplicate buttons');
+    assert.strictEqual(narrowEmptyClip.emptyAddClipped, false, '340px EN empty select-photos button clipped');
+    assert.strictEqual(narrowEmptyClip.emptyFolderClipped, false, '340px EN empty select-folder button clipped');
+    assert.strictEqual(narrowEmptyClip.tabOverflow, false, '340px EN wallpaper 3 tabs must not clip or overflow');
+
+    await narrowPage.setInputFiles('#wallpaper-photo-input', [
+      { name: 'narrow-check.png', mimeType: 'image/png', buffer: splitPng },
+    ]);
+    await narrowPage.waitForSelector('.wallpaper-thumb[data-id]');
+    const narrowClip = await narrowPage.evaluate(() => {
+      const header = document.querySelector('.wallpaper-library-header');
+      const count = document.getElementById('wallpaper-library-count');
+      const addBtn = document.getElementById('wallpaper-add-btn');
+      const addSpan = document.getElementById('wallpaper-add-label');
+      return {
+        headerHidden: header ? header.hidden : true,
         countText: count.textContent,
         addText: addSpan.textContent,
         countClipped: count.scrollWidth > count.clientWidth + 1,
         addClipped: addSpan.scrollWidth > addBtn.clientWidth + 1,
-        tabOverflow,
       };
     });
+    assert.strictEqual(narrowClip.headerHidden, false, 'Populated wallpaper library must show .wallpaper-library-header');
     assert.strictEqual(narrowClip.countClipped, false, `340px EN count clipped: "${narrowClip.countText}"`);
     assert.strictEqual(narrowClip.addClipped, false, `340px EN add button clipped: "${narrowClip.addText}"`);
-    assert.strictEqual(narrowClip.tabOverflow, false, '340px EN wallpaper 3 tabs must not clip or overflow');
 
     // Narrow 340px EN check for Clock pane + flip 12h + seconds
     await narrowPage.click('#settings-tab-clock');
@@ -4625,6 +4646,19 @@ async function main() {
     await p2Page.click('#settings-tab-wallpaper');
     await p2Page.click('#wallpaper-library-tab');
     await p2Page.waitForSelector('#wallpaper-empty-add-btn');
+    const emptyLibraryPolish = await p2Page.evaluate(() => {
+      const header = document.querySelector('.wallpaper-library-header');
+      const emptyAdd = document.getElementById('wallpaper-empty-add-btn');
+      const emptyFolder = document.getElementById('wallpaper-empty-folder-btn');
+      return {
+        headerHidden: header ? header.hidden : false,
+        emptyAddRadius: parseFloat(getComputedStyle(emptyAdd).borderTopLeftRadius),
+        emptyFolderRadius: parseFloat(getComputedStyle(emptyFolder).borderTopLeftRadius),
+      };
+    });
+    assert.strictEqual(emptyLibraryPolish.headerHidden, true, 'Empty wallpaper library must hide top toolbar header');
+    assert(emptyLibraryPolish.emptyAddRadius >= 999 && emptyLibraryPolish.emptyFolderRadius >= 999,
+      `Empty CTA buttons must use full pill radius, got ${JSON.stringify(emptyLibraryPolish)}`);
     await p2Page.click('#wallpaper-preferences-tab');
     await p2Page.waitForSelector('#wallpaper-rotation-hint:not([hidden])');
     const rotDisabledState = await p2Page.evaluate(() => {
@@ -4653,6 +4687,86 @@ async function main() {
       dt.items.add(file);
       panelEl.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
       panelEl.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      panelEl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    }, dropWallBytes);
+    await p2Page.waitForSelector('.wallpaper-thumb[data-id]');
+    const populatedLibraryPolish = await p2Page.evaluate(() => {
+      const header = document.querySelector('.wallpaper-library-header');
+      const addBtn = document.getElementById('wallpaper-add-btn');
+      const manageBtn = document.getElementById('wallpaper-select-mode-btn');
+      return {
+        headerHidden: header ? header.hidden : true,
+        addRadius: parseFloat(getComputedStyle(addBtn).borderTopLeftRadius),
+        manageRadius: parseFloat(getComputedStyle(manageBtn).borderTopLeftRadius),
+      };
+    });
+    assert.strictEqual(populatedLibraryPolish.headerHidden, false, 'Non-empty wallpaper library must display toolbar header');
+    assert(populatedLibraryPolish.addRadius >= 999 && populatedLibraryPolish.manageRadius >= 999,
+      `Wallpaper toolbar buttons must match full pill radius, got ${JSON.stringify(populatedLibraryPolish)}`);
+
+    // Verify Light Wallpaper unified card surfaces & Dark Morandi green switches (wallpaper + solid)
+    await p2Page.click('#settings-tab-appearance');
+    const lightWallAppearanceCardBg = await p2Page.$eval('#settings-pane-appearance .setting-card', (el) => getComputedStyle(el).backgroundColor);
+    await p2Page.click('#settings-tab-clock');
+    const lightWallSwitchCardBg = await p2Page.$eval('#settings-pane-clock .setting-card:has(.setting-switch)', (el) => getComputedStyle(el).backgroundColor);
+    assert.strictEqual(lightWallSwitchCardBg, lightWallAppearanceCardBg,
+      `Light wallpaper switch card (${lightWallSwitchCardBg}) must match regular card surface (${lightWallAppearanceCardBg})`);
+
+    await p2Page.click('#clock-seconds-toggle');
+    await p2Page.click('#settings-tab-appearance');
+    await p2Page.click('#theme-options [data-theme="dark"]');
+    await p2Page.click('#settings-tab-clock');
+    const darkWallSwitch = await p2Page.$eval('#clock-seconds-toggle:checked', (el) => ({
+      track: getComputedStyle(el).backgroundColor,
+      knob: getComputedStyle(el, '::before').backgroundColor,
+    }));
+    const darkWallTrackRgb = parseRgb(darkWallSwitch.track);
+    assert(darkWallTrackRgb && darkWallTrackRgb.g > darkWallTrackRgb.b && darkWallTrackRgb.g > darkWallTrackRgb.r,
+      `Dark wallpaper checked switch must use Morandi green, got ${darkWallSwitch.track}`);
+    assert(contrastRatio(parseRgb(darkWallSwitch.knob), darkWallTrackRgb) >= 3,
+      `Dark wallpaper checked switch knob/track contrast below 3:1: ${JSON.stringify(darkWallSwitch)}`);
+
+    await p2Page.click('#settings-tab-appearance');
+    await p2Page.click('#mode-toggle [data-mode="color"]');
+    await p2Page.click('#settings-tab-clock');
+    const darkSolidSwitch = await p2Page.$eval('#clock-seconds-toggle:checked', (el) => ({
+      track: getComputedStyle(el).backgroundColor,
+      knob: getComputedStyle(el, '::before').backgroundColor,
+    }));
+    const darkSolidTrackRgb = parseRgb(darkSolidSwitch.track);
+    assert(darkSolidTrackRgb && darkSolidTrackRgb.g > darkSolidTrackRgb.b && darkSolidTrackRgb.g > darkSolidTrackRgb.r,
+      `Dark solid checked switch must use Morandi green, got ${darkSolidSwitch.track}`);
+    assert(contrastRatio(parseRgb(darkSolidSwitch.knob), darkSolidTrackRgb) >= 3,
+      `Dark solid checked switch knob/track contrast below 3:1: ${JSON.stringify(darkSolidSwitch)}`);
+
+    // Restore light wallpaper state and verify deleting last wallpaper hides header & focuses empty CTA
+    await p2Page.click('#clock-seconds-toggle');
+    await p2Page.click('#settings-tab-appearance');
+    await p2Page.click('#theme-options [data-theme="light"]');
+    await p2Page.click('#mode-toggle [data-mode="wallpaper"]');
+    await p2Page.click('#settings-tab-wallpaper');
+    await p2Page.click('#wallpaper-library-tab');
+    await p2Page.click('#wallpaper-select-mode-btn');
+    await p2Page.click('.wallpaper-thumb-main');
+    await p2Page.click('#wallpaper-delete-selected-btn');
+    await p2Page.waitForSelector('#wallpaper-confirm-dialog.is-open');
+    await p2Page.click('#wallpaper-confirm-submit');
+    await p2Page.waitForSelector('#wallpaper-empty-add-btn');
+    await p2Page.waitForTimeout(260);
+    const emptiedState = await p2Page.evaluate(() => ({
+      headerHidden: document.querySelector('.wallpaper-library-header')?.hidden ?? false,
+      activeId: document.activeElement?.id || '',
+    }));
+    assert.strictEqual(emptiedState.headerHidden, true, 'Deleting last wallpaper must hide .wallpaper-library-header');
+    assert.strictEqual(emptiedState.activeId, 'wallpaper-empty-add-btn',
+      `Deleting last wallpaper must move focus to #wallpaper-empty-add-btn, got "${emptiedState.activeId}"`);
+
+    // Re-drop the wallpaper so subsequent toast/large-screen checks run with the expected wallpaper
+    await p2Page.evaluate((bytes) => {
+      const panelEl = document.getElementById('wallpaper-library-panel');
+      const file = new File([new Uint8Array(bytes)], 'dropped-wall.png', { type: 'image/png' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
       panelEl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
     }, dropWallBytes);
     await p2Page.waitForSelector('.wallpaper-thumb[data-id]');
