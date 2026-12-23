@@ -101,20 +101,11 @@ function encodePng(width, height, rgbaAt) {
   ]);
 }
 
-const DEFAULT_SCREENSHOT_DIR = path.join(
-  'C:',
-  'Users',
-  '26718',
-  '.gemini',
-  'antigravity',
-  'brain',
-  'ea3f893c-a2a9-41cc-b6c1-f40eb34c1480',
-);
-const SCREENSHOT_DIR = process.env.AERO_SCREENSHOT_DIR
-  || (fs.existsSync(DEFAULT_SCREENSHOT_DIR) ? DEFAULT_SCREENSHOT_DIR : '');
+const SCREENSHOT_DIR = (process.env.AERO_SCREENSHOT_DIR || '').trim();
 
 async function maybeScreenshot(page, filename) {
   if (!SCREENSHOT_DIR) return;
+  fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, filename) });
 }
 
@@ -2199,6 +2190,116 @@ async function main() {
     assert.strictEqual(await edgeOnboardPage.evaluate(() => document.getElementById('onboarding-card').hidden), true);
     assert.strictEqual(await edgeOnboardPage.evaluate(() => localStorage.getItem('willowtab-onboarding-v1')), '1');
     await edgeOnboardCtx.close();
+
+    // 0b. Chrome Web Store English default engine name regression (P1-1)
+    const chromeEnCtx = await setupContext(browser, {
+      colorScheme: 'light',
+      locale: 'en-US',
+      skipOnboarding: true,
+    });
+    const chromeEnPage = await chromeEnCtx.newPage();
+    chromeEnPage.on('pageerror', (err) => errors.push(`chrome-en pageerror: ${err.message}`));
+    chromeEnPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`chrome-en console.error: ${msg.text()}`);
+    });
+    await chromeEnPage.goto(`${baseUrl}/chrome-store/newtab.html`, { waitUntil: 'networkidle' });
+    const chromeEnToggleLabel = await chromeEnPage.getAttribute('#engine-toggle', 'aria-label');
+    assert(
+      chromeEnToggleLabel && chromeEnToggleLabel.includes('Browser Default') && !chromeEnToggleLabel.includes('浏览器默认'),
+      `Chrome Store English #engine-toggle aria-label must use Browser Default, got "${chromeEnToggleLabel}"`,
+    );
+    await chromeEnPage.click('#engine-toggle');
+    await chromeEnPage.waitForSelector('#engine-dropdown.visible');
+    const firstEngineName = await chromeEnPage.locator('#engine-dropdown .engine-dropdown-name').first().textContent();
+    assert.strictEqual(firstEngineName.trim(), 'Browser Default', `Chrome Store English default engine menu label mismatch: "${firstEngineName}"`);
+    await chromeEnCtx.close();
+
+    // 0c. Onboarding Chrome step 1 BFCache round-trip unlock & two-tab completion sync (P1-3)
+    const bfcacheCtx = await setupContext(browser, {
+      colorScheme: 'light',
+      locale: 'zh-CN',
+      skipOnboarding: false,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    });
+    const bfcachePage = await bfcacheCtx.newPage();
+    bfcachePage.on('pageerror', (err) => errors.push(`onboarding-bfcache pageerror: ${err.message}`));
+    bfcachePage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`onboarding-bfcache console.error: ${msg.text()}`);
+    });
+    await bfcachePage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await bfcachePage.waitForSelector('#onboarding-card:not([hidden])');
+    assert.strictEqual(await bfcachePage.evaluate(() => document.getElementById('onboarding-next').disabled), true, 'Step 1 must start locked before BFCache round-trip');
+    // Simulate BFCache freeze (pagehide) followed by resume (pageshow persisted=true) during 5s lock
+    await bfcachePage.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    });
+    await bfcachePage.waitForTimeout(400);
+    assert.strictEqual(await bfcachePage.evaluate(() => document.getElementById('onboarding-next').disabled), true, 'Locked button stays disabled while frozen');
+    await bfcachePage.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await bfcachePage.waitForFunction(() => !document.getElementById('onboarding-next').disabled, { timeout: 7500 });
+    assert.strictEqual(await bfcachePage.evaluate(() => document.getElementById('onboarding-next').textContent.trim()), '下一步');
+
+    // Also verify actual navigation away and history back on a fresh locked step 1 recovers cleanly
+    const navBackPage = await bfcacheCtx.newPage();
+    navBackPage.on('pageerror', (err) => errors.push(`onboarding-navback pageerror: ${err.message}`));
+    await navBackPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await navBackPage.waitForSelector('#onboarding-card:not([hidden])');
+    await navBackPage.goto(`${baseUrl}/privacy-policy.html`, { waitUntil: 'networkidle' });
+    await navBackPage.goBack({ waitUntil: 'load' });
+    await navBackPage.waitForSelector('#onboarding-card:not([hidden])');
+    await navBackPage.waitForFunction(() => !document.getElementById('onboarding-next').disabled, { timeout: 7500 });
+    await bfcacheCtx.close();
+
+    // Two-tab sync: completing onboarding in tab B automatically closes tab A's overlay & clears inert
+    const syncCtx = await setupContext(browser, {
+      colorScheme: 'light',
+      locale: 'zh-CN',
+      skipOnboarding: false,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+    });
+    const syncTabA = await syncCtx.newPage();
+    const syncTabB = await syncCtx.newPage();
+    for (const p of [syncTabA, syncTabB]) {
+      p.on('pageerror', (err) => errors.push(`onboarding-sync pageerror: ${err.message}`));
+      p.on('console', (msg) => {
+        if (msg.type() === 'error') errors.push(`onboarding-sync console.error: ${msg.text()}`);
+      });
+    }
+    await syncTabA.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await syncTabB.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+    await syncTabA.waitForSelector('#onboarding-card:not([hidden])');
+    await syncTabB.waitForSelector('#onboarding-card:not([hidden])');
+    assert.strictEqual(await syncTabA.evaluate(() => document.getElementById('search-input').inert), true, 'Tab A main canvas region must be inert while onboarding is active');
+
+    // Complete onboarding in Tab B via genuine 5s unlock + Alt+,
+    await syncTabB.waitForFunction(
+      () => !document.getElementById('engine-toggle').classList.contains('onboarding-spotlight-locked'),
+      { timeout: 7500 },
+    );
+    await syncTabB.keyboard.press('Alt+,');
+    await syncTabB.waitForSelector('#settings-panel.is-open');
+
+    // Tab A must automatically close onboarding and restore full interactivity
+    await syncTabA.waitForFunction(() => document.getElementById('onboarding-card').hidden === true, { timeout: 3000 });
+    const tabAAfterSync = await syncTabA.evaluate(() => ({
+      cardHidden: document.getElementById('onboarding-card').hidden,
+      backdropHidden: document.getElementById('onboarding-backdrop').hidden,
+      stageInert: Boolean(document.getElementById('newtab-stage')?.inert),
+      inputInert: Boolean(document.getElementById('search-input')?.inert),
+      clockInert: Boolean(document.querySelector('.clock-section')?.inert),
+      ariaModal: document.getElementById('onboarding-card').getAttribute('aria-modal'),
+    }));
+    assert.deepStrictEqual(tabAAfterSync, {
+      cardHidden: true,
+      backdropHidden: true,
+      stageInert: false,
+      inputInert: false,
+      clockInert: false,
+      ariaModal: 'false',
+    }, `Tab A failed to sync onboarding close: ${JSON.stringify(tabAAfterSync)}`);
+    await syncCtx.close();
 
     // 1. Generic build full functional, Aero theme, atmosphere, glass, wallpaper, focus, and a11y checks.
     const context = await setupContext(browser, { colorScheme: 'light', locale: 'zh-CN' });

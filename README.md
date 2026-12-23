@@ -17,7 +17,7 @@ Use the centered search box to start searching quickly. WillowTab supports Googl
 Use a solid color background or wallpapers:
 
 - **Solid color mode** offers **6 curated light palettes** and **4 curated dark palettes** defined as layered semantic tokens; legacy custom HEX colors migrate deterministically in OKLCH space to the nearest light preset on load.
-- **Wallpaper mode** supports local images/folders with batch management, drag reordering, and automatic rotation, plus opt-in **Bing Daily Wallpapers** (8-day local cache, attribution link, and one-click save to local library). WillowTab adapts text, controls, and the search surface to the active wallpaper.
+- **Wallpaper mode** supports local images/folders with batch management, drag reordering, and automatic rotation, plus **Bing Daily Wallpapers** (8-day local cache, attribution link, and one-click save to local library; enabled by default in the generic build and can be turned off anytime in Settings, while the Chrome Web Store build keeps it off by default with on-demand `www.bing.com` permission that is automatically revoked when disabled). WillowTab adapts text, controls, and the search surface to the active wallpaper.
 
 ### Light and Dark Themes
 
@@ -34,7 +34,7 @@ Open the split-stage live-preview settings panel from the **search engine menu â
 
 ### Privacy-Friendly
 
-WillowTab does not collect, track, or sell personal data. Optional network features (search suggestions and Bing Daily Wallpapers) respect your settings and only query their respective services when enabled.
+WillowTab does not collect, track, or sell personal data. Network features (search suggestions and Bing Daily Wallpapers) respect your settings: the generic build enables both by default and lets you turn either off anytime in Settings, while the Chrome Web Store build keeps both off by default until you enable them and grant optional host permissions (which are automatically revoked when turned off).
 
 WillowTab is for people who want a new tab page that stays simple, beautiful, and efficient without adding distracting information.
 

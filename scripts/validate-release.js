@@ -263,6 +263,42 @@ function assertVariantSemantics(manifests) {
     const chromeFile = fs.readFileSync(path.join(chrome.target.cwd, 'js', file));
     if (!genericFile.equals(chromeFile)) fail(`generic and Chrome Store ${file} differ`);
   }
+
+  const chromeI18nSource = fs.readFileSync(path.join(chrome.target.cwd, 'js', 'i18n.js'), 'utf8');
+  const zhBaidu = chromeI18nSource.indexOf("'engine.baidu': '百度',");
+  const zhSettings = chromeI18nSource.indexOf("'settings.title': '设置',", zhBaidu);
+  const enBaidu = chromeI18nSource.indexOf("'engine.baidu': 'Baidu',");
+  const enSettings = chromeI18nSource.indexOf("'settings.title': 'Settings',", enBaidu);
+  if (
+    zhBaidu === -1 || zhSettings <= zhBaidu
+    || !chromeI18nSource.slice(zhBaidu, zhSettings).includes("'engine.default': '浏览器默认',")
+  ) {
+    fail("chrome-store/js/i18n.js zh-CN is missing preserved 'engine.default' translation");
+  }
+  if (
+    enBaidu === -1 || enSettings <= enBaidu
+    || !chromeI18nSource.slice(enBaidu, enSettings).includes("'engine.default': 'Browser Default',")
+  ) {
+    fail("chrome-store/js/i18n.js en is missing preserved 'engine.default' translation");
+  }
+  for (const [locale, expected] of [['zh-CN', '浏览器默认'], ['en-US', 'Browser Default']]) {
+    const sandbox = {
+      navigator: { language: locale },
+      document: {
+        readyState: 'complete',
+        documentElement: { dataset: {}, lang: locale, getAttribute() { return null; } },
+        querySelectorAll() { return []; },
+      },
+      window: {},
+    };
+    sandbox.window.window = sandbox.window;
+    sandbox.window.document = sandbox.document;
+    sandbox.window.navigator = sandbox.navigator;
+    vm.runInNewContext(chromeI18nSource, sandbox, { filename: 'chrome-store/js/i18n.js' });
+    if (sandbox.window.__i18n.t('engine.default') !== expected) {
+      fail(`chrome-store/js/i18n.js returned "${sandbox.window.__i18n.t('engine.default')}" for engine.default in ${locale}, expected "${expected}"`);
+    }
+  }
 }
 
 function main() {

@@ -1,4 +1,5 @@
 const assert = require('assert');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -150,6 +151,7 @@ function assertRuntimeWiring() {
     assert.match(search, /addEventListener\('storage'/);
     assert.match(search, /suggestionsEl\.addEventListener\('mousedown', \(event\) => \{\s*event\.preventDefault\(\);/);
     assert.match(search, /search\.toggleEngineCurrent/);
+    assert.match(search, /isZh \? '浏览器默认' : 'Browser Default'/, `${label} search.js must use locale-aware fallback for engine.default`);
 
     const theme = fs.readFileSync(path.join(root, prefix, 'js', 'theme.js'), 'utf8');
     assert.match(theme, /const DEFAULT_LIGHT_PALETTE = 'sky-aero'/);
@@ -362,6 +364,13 @@ function createMockElement(tagName, { id = '', className = '' } = {}) {
     classList: {
       add(...names) { names.forEach((n) => classes.add(n)); el.className = Array.from(classes).join(' '); },
       remove(...names) { names.forEach((n) => classes.delete(n)); el.className = Array.from(classes).join(' '); },
+      toggle(name, force) {
+        const shouldAdd = force === undefined ? !classes.has(name) : Boolean(force);
+        if (shouldAdd) classes.add(name);
+        else classes.delete(name);
+        el.className = Array.from(classes).join(' ');
+        return shouldAdd;
+      },
       contains(name) { return classes.has(name); },
     },
     setAttribute(name, value) {
@@ -377,6 +386,10 @@ function createMockElement(tagName, { id = '', className = '' } = {}) {
     addEventListener(type, listener) {
       if (!this.listeners[type]) this.listeners[type] = [];
       this.listeners[type].push(listener);
+    },
+    removeEventListener(type, listener) {
+      if (!this.listeners[type]) return;
+      this.listeners[type] = this.listeners[type].filter((fn) => fn !== listener);
     },
     prepend(node) { this.children.unshift(node); node.parentNode = this; },
     appendChild(node) { this.append(node); return node; },
@@ -751,6 +764,114 @@ function assertI18nInterpolation() {
   assert.strictEqual(i18n.t('bing.cachingCount', { count: 8, cached: 3 }), '近 8 天壁纸 · 已缓存 3/8');
   assert.strictEqual(i18n.t('onboarding.nextLocked', { seconds: 5 }), '下一步 (5s)');
   assert.strictEqual(i18n.list('greetings.dawn').length, 0, 'Removed clock greeting lists must not remain in i18n');
+  assert.doesNotMatch(i18n.t('bing.permissionDescGeneric'), /^默认关闭/, 'Generic Bing closed description must not claim off by default');
+  i18n.lang = 'en';
+  assert.doesNotMatch(i18n.t('bing.permissionDescGeneric'), /^Off by default\./i, 'English generic Bing closed description must not claim off by default');
+  assert.strictEqual(
+    i18n.t('bing.permissionDescGeneric'),
+    'Currently off. When enabled, WillowTab fetches recent Bing daily wallpapers directly from www.bing.com and caches them locally for offline viewing.',
+  );
+  i18n.lang = 'zh-CN';
+  assert.strictEqual(
+    i18n.t('bing.permissionDescGeneric'),
+    '当前已关闭。开启后将直接从 www.bing.com 获取最近 8 天的必应每日壁纸并缓存到本地，断网时仍可展示。',
+  );
+}
+
+function assertChromeStoreEngineDefaultI18n() {
+  const chromeI18nPath = path.join(root, 'chrome-store', 'js', 'i18n.js');
+  const chromeI18nSource = fs.readFileSync(chromeI18nPath, 'utf8');
+
+  // Verify 'engine.default' stays inside the preserved zone between 'engine.baidu' and 'settings.title'
+  const zhBaidu = chromeI18nSource.indexOf("'engine.baidu': '百度',");
+  const zhSettings = chromeI18nSource.indexOf("'settings.title': '设置',", zhBaidu);
+  assert(zhBaidu !== -1 && zhSettings > zhBaidu, 'chrome-store/js/i18n.js zh-CN preserved block boundaries missing');
+  assert(
+    chromeI18nSource.slice(zhBaidu, zhSettings).includes("'engine.default': '浏览器默认',"),
+    "chrome-store/js/i18n.js zh-CN must define 'engine.default' between 'engine.baidu' and 'settings.title'",
+  );
+
+  const enBaidu = chromeI18nSource.indexOf("'engine.baidu': 'Baidu',");
+  const enSettings = chromeI18nSource.indexOf("'settings.title': 'Settings',", enBaidu);
+  assert(enBaidu !== -1 && enSettings > enBaidu, 'chrome-store/js/i18n.js en preserved block boundaries missing');
+  assert(
+    chromeI18nSource.slice(enBaidu, enSettings).includes("'engine.default': 'Browser Default',"),
+    "chrome-store/js/i18n.js en must define 'engine.default' between 'engine.baidu' and 'settings.title'",
+  );
+
+  for (const [locale, expected] of [['zh-CN', '浏览器默认'], ['en-US', 'Browser Default']]) {
+    const sandbox = {
+      Math,
+      Intl,
+      navigator: { language: locale },
+      document: {
+        readyState: 'complete',
+        documentElement: { dataset: {}, lang: locale, getAttribute() { return null; } },
+        querySelectorAll() { return []; },
+      },
+      window: {},
+    };
+    sandbox.window.window = sandbox.window;
+    sandbox.window.document = sandbox.document;
+    sandbox.window.navigator = sandbox.navigator;
+    vm.runInNewContext(chromeI18nSource, sandbox, { filename: 'chrome-store/js/i18n.js' });
+    assert.strictEqual(
+      sandbox.window.__i18n.t('engine.default'),
+      expected,
+      `chrome-store/js/i18n.js engine.default mismatch for ${locale}`,
+    );
+  }
+}
+
+function listTrackedJsFiles() {
+  try {
+    const out = execFileSync('git', ['ls-files', '--', '*.js'], { cwd: root, encoding: 'utf8' });
+    return out.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  } catch (_) {
+    const found = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === '.git' || entry.name === 'node_modules') continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.isFile() && entry.name.endsWith('.js')) found.push(path.relative(root, full).replace(/\\/g, '/'));
+      }
+    };
+    walk(root);
+    return found;
+  }
+}
+
+function assertNoLocalAbsolutePaths() {
+  const forbiddenPatterns = [
+    { name: 'Windows local path prefix', re: /\b[A-Za-z]:[\\/]+(?:Users|VibeCoding|Documents|Desktop)\b/i },
+    { name: 'path.join Windows Users prefix', re: /path\.(?:join|resolve)\(\s*['"][A-Za-z]:['"]\s*,\s*['"]Users['"]/i },
+    { name: 'POSIX home directory prefix', re: /(?:^|['"`\s])\/(?:Users|home)\/[A-Za-z0-9._-]+\// },
+    { name: 'Local agent brain directory', re: new RegExp(['\\.gemini', 'antigravity', 'brain'].join('[\\\\/]+'), 'i') },
+  ];
+
+  // Self-check patterns catch representative leaked paths
+  assert(forbiddenPatterns[0].re.test(['C:', 'Users', 'dev', 'proj'].join('\\')), 'Windows local path scanner self-check failed');
+  assert(forbiddenPatterns[2].re.test(['', 'Users', 'dev', 'proj'].join('/')), 'POSIX home path scanner self-check failed');
+
+  const trackedJs = listTrackedJsFiles();
+  assert(trackedJs.length > 0, 'Expected tracked .js files to scan');
+  for (const relPath of trackedJs) {
+    const fullPath = path.join(root, relPath);
+    if (!fs.existsSync(fullPath)) continue;
+    const content = fs.readFileSync(fullPath, 'utf8');
+    for (const { name, re } of forbiddenPatterns) {
+      assert.strictEqual(re.test(content), false, `Tracked JS file ${relPath} contains forbidden ${name}`);
+    }
+  }
+
+  const e2eSource = fs.readFileSync(path.join(root, 'scripts', 'validate-e2e.js'), 'utf8');
+  assert.doesNotMatch(e2eSource, /DEFAULT_SCREENSHOT_DIR/, 'validate-e2e.js must not define hardcoded DEFAULT_SCREENSHOT_DIR');
+  assert.match(
+    e2eSource,
+    /const SCREENSHOT_DIR = \(process\.env\.AERO_SCREENSHOT_DIR \|\| ''\)\.trim\(\);/,
+    'validate-e2e.js must default SCREENSHOT_DIR to empty unless AERO_SCREENSHOT_DIR is set',
+  );
 }
 
 function assertBingProviderSecurity() {
@@ -854,6 +975,139 @@ function assertOnboardingLogic() {
   const storeRes = evalOnboarding('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', true);
   assert.strictEqual(storeRes.footerStep, true, 'Chrome Web Store build must include Chrome footer onboarding step');
   assert.deepStrictEqual(storeRes.stepIds, ['footer', 'engine'], 'Chrome Web Store onboarding must have exactly 2 steps');
+
+  // BFCache pagehide/pageshow, visibilitychange lock resume, and cross-tab storage completion sync
+  let now = 1_700_000_000_000;
+  let nextTimerId = 1;
+  const timers = new Map();
+  const winListeners = {};
+  const docListeners = {};
+  const storageMap = new Map();
+  const inertHistory = [];
+
+  function makeBtn(id) {
+    const el = createMockElement('button', { id });
+    el.disabled = false;
+    el.style = { removeProperty() {}, setProperty() {} };
+    el.focus = () => {};
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40 });
+    el.getClientRects = () => [{ width: 100, height: 40 }];
+    el.closest = () => null;
+    el.contains = (t) => t === el;
+    el.querySelectorAll = () => [];
+    return el;
+  }
+
+  const backdrop = makeBtn('onboarding-backdrop');
+  const card = makeBtn('onboarding-card');
+  const stepBadge = makeBtn('onboarding-step-badge');
+  const titleEl = makeBtn('onboarding-title');
+  const descEl = makeBtn('onboarding-desc');
+  const visualEl = makeBtn('onboarding-visual');
+  const actionHintEl = makeBtn('onboarding-action-hint');
+  const actionsEl = makeBtn('onboarding-actions');
+  const prevBtn = makeBtn('onboarding-prev');
+  const nextBtn = makeBtn('onboarding-next');
+  const engineToggle = makeBtn('engine-toggle');
+  const engineDropdown = makeBtn('engine-dropdown');
+  const elements = {
+    'onboarding-backdrop': backdrop,
+    'onboarding-card': card,
+    'onboarding-step-badge': stepBadge,
+    'onboarding-title': titleEl,
+    'onboarding-desc': descEl,
+    'onboarding-visual': visualEl,
+    'onboarding-action-hint': actionHintEl,
+    'onboarding-actions': actionsEl,
+    'onboarding-prev': prevBtn,
+    'onboarding-next': nextBtn,
+    'engine-toggle': engineToggle,
+    'engine-dropdown': engineDropdown,
+  };
+  const localStorageMock = {
+    getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
+    setItem(k, v) { storageMap.set(k, String(v)); },
+    removeItem(k) { storageMap.delete(k); },
+  };
+  const lifecycleSandbox = {
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    },
+    Element: Object,
+    navigator: { userAgent: 'Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36' },
+    localStorage: localStorageMock,
+    setTimeout(fn, delay) {
+      const id = nextTimerId++;
+      timers.set(id, { fn, delay });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    requestAnimationFrame() { return 1; },
+    focusWhenAvailable() {},
+    getFocusableElements() { return [nextBtn]; },
+    setPageInert(val) { inertHistory.push(Boolean(val)); },
+    document: {
+      hidden: false,
+      activeElement: card,
+      documentElement: { clientWidth: 1280, clientHeight: 800 },
+      getElementById(id) { return elements[id] || null; },
+      querySelector() { return null; },
+      createElement(tag) { return makeBtn(tag); },
+      createTextNode(text) { return { _text: text, textContent: text }; },
+      addEventListener(type, fn) { (docListeners[type] ||= []).push(fn); },
+    },
+    window: {
+      innerWidth: 1280,
+      innerHeight: 800,
+      __willowPreferences: { isChromeStore: false },
+      addEventListener(type, fn) { (winListeners[type] ||= []).push(fn); },
+    },
+  };
+  vm.runInNewContext(
+    `${source}\n__onboarding = initOnboarding({ t: (k, v) => v ? k + ':' + JSON.stringify(v) : k });`,
+    lifecycleSandbox,
+    { filename: 'js/modules/onboarding.js' },
+  );
+  const api = lifecycleSandbox.__onboarding;
+
+  // 1) pagehide clears timer; pageshow after partial elapsed time reschedules and unlocks on completion
+  api.start();
+  assert.strictEqual(nextBtn.disabled, true);
+  assert.strictEqual(timers.size, 1);
+  winListeners.pagehide.forEach((fn) => fn());
+  assert.strictEqual(timers.size, 0, 'pagehide must clear lock timer');
+  now += 2000;
+  winListeners.pageshow.forEach((fn) => fn({ persisted: true }));
+  assert.strictEqual(nextBtn.disabled, true, 'pageshow before 5s must keep button locked');
+  assert.strictEqual(timers.size, 1, 'pageshow before 5s must restart countdown timer');
+  now += 3100;
+  Array.from(timers.values()).forEach((entry) => entry.fn());
+  assert.strictEqual(nextBtn.disabled, false, 'resumed countdown must unlock #onboarding-next');
+
+  // 2) pagehide + elapsed >= 5s -> visibilitychange immediately unlocks
+  api.start();
+  assert.strictEqual(nextBtn.disabled, true);
+  winListeners.pagehide.forEach((fn) => fn());
+  now += 5200;
+  lifecycleSandbox.document.hidden = false;
+  docListeners.visibilitychange.forEach((fn) => fn());
+  assert.strictEqual(nextBtn.disabled, false, 'visibilitychange after lock expired must immediately unlock');
+
+  // 3) Cross-tab storage completion event closes onboarding and clears page inert
+  api.start();
+  assert.strictEqual(api.isOpen(), true);
+  assert.strictEqual(inertHistory.at(-1), true);
+  storageMap.set('willowtab-onboarding-v1', '1');
+  winListeners.storage.forEach((fn) => fn({
+    storageArea: localStorageMock,
+    key: 'willowtab-onboarding-v1',
+    newValue: '1',
+  }));
+  assert.strictEqual(api.isOpen(), false, 'storage completion event must close onboarding');
+  assert.strictEqual(card.hidden, true);
+  assert.strictEqual(backdrop.hidden, true);
+  assert.strictEqual(inertHistory.at(-1), false, 'storage completion event must release page inert');
 }
 
 function assertWallpaperHoverPolarityLock() {
@@ -1344,6 +1598,8 @@ async function main() {
   assertMinuteClock();
   assertClockSizeAndStartupHydration();
   assertI18nInterpolation();
+  assertChromeStoreEngineDefaultI18n();
+  assertNoLocalAbsolutePaths();
   assertBingProviderSecurity();
   await assertBingLibraryRotation();
   await assertStartupPreviewAndPreload();

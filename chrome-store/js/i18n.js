@@ -10,6 +10,7 @@
       'search.settings': '设置',
 
       'engine.baidu': '百度',
+      'engine.default': '浏览器默认',
 
       'settings.title': '设置',
       'settings.close': '关闭',
@@ -177,7 +178,7 @@
       'error.wallpaperBatchCount': '一次最多导入 {limit} 张壁纸，未导入任何文件。',
       'error.wallpaperBatchSize': '一次导入总大小不能超过 {limit}，未导入任何文件。',
 
-      'bing.permissionDescGeneric': '默认关闭，开启后将直接从 www.bing.com 获取最近 8 天的必应每日壁纸并缓存到本地，断网时仍可展示。',
+      'bing.permissionDescGeneric': '当前已关闭。开启后将直接从 www.bing.com 获取最近 8 天的必应每日壁纸并缓存到本地，断网时仍可展示。',
       'bing.permissionDescChrome': '默认关闭，开启时需要授权访问 www.bing.com 以获取最近 8 天的必应每日壁纸并缓存在本地；关闭后会自动撤销该权限。',
       'bing.recentCount': '近 {count} 天壁纸',
       'bing.cachingCount': '近 {count} 天壁纸 · 已缓存 {cached}/{count}',
@@ -258,6 +259,7 @@
       'search.settings': 'Settings',
 
       'engine.baidu': 'Baidu',
+      'engine.default': 'Browser Default',
 
       'settings.title': 'Settings',
       'settings.close': 'Close',
@@ -425,7 +427,7 @@
       'error.wallpaperBatchCount': 'You can import up to {limit} wallpapers at once. No files were imported.',
       'error.wallpaperBatchSize': 'A wallpaper batch cannot exceed {limit}. No files were imported.',
 
-      'bing.permissionDescGeneric': 'Off by default. When enabled, WillowTab fetches recent Bing daily wallpapers directly from www.bing.com and caches them locally for offline viewing.',
+      'bing.permissionDescGeneric': 'Currently off. When enabled, WillowTab fetches recent Bing daily wallpapers directly from www.bing.com and caches them locally for offline viewing.',
       'bing.permissionDescChrome': 'Off by default. Turning this on requests access to www.bing.com to fetch and cache recent Bing daily wallpapers locally; turning it off removes that permission.',
       'bing.recentCount': '{count} recent wallpapers',
       'bing.cachingCount': '{count} recent wallpapers · {cached}/{count} cached',

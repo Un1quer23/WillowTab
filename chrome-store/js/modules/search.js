@@ -56,7 +56,13 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   if (isChromeStore) {
     ENGINES.unshift({
       id: 'default',
-      get name() { return t('engine.default') === 'engine.default' ? '浏览器默认' : t('engine.default'); },
+      get name() {
+        const translated = t('engine.default');
+        if (translated !== 'engine.default') return translated;
+        const lang = window.__i18n?.lang || document.documentElement.lang || navigator.language || '';
+        const isZh = String(lang).toLowerCase().startsWith('zh');
+        return isZh ? '浏览器默认' : 'Browser Default';
+      },
       url: '',
       suggestUrl: '',
       iconClass: 'engine-icon-default',
