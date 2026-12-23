@@ -50,6 +50,40 @@ export function initWallpaperBing({
   let activeAbortController = null;
   let resumeBackoffState = { failures: 0, until: 0 };
   const inflightDownloads = new Map();
+  const bingThumbnailObjectUrls = new Map();
+
+  function revokeBingThumbnailUrl(id) {
+    const entry = bingThumbnailObjectUrls.get(id);
+    if (!entry) return;
+    bingThumbnailObjectUrls.delete(id);
+    try { URL.revokeObjectURL(entry.url); } catch (_) {}
+  }
+
+  function revokeAllBingThumbnailUrls() {
+    for (const entry of bingThumbnailObjectUrls.values()) {
+      try { URL.revokeObjectURL(entry.url); } catch (_) {}
+    }
+    bingThumbnailObjectUrls.clear();
+  }
+
+  function resolveBingThumbnailSrc(id, asset) {
+    if (!id || !asset) return '';
+    if (wallpaperAssets.isSafeImageDataUrl(asset)) {
+      revokeBingThumbnailUrl(id);
+      return asset;
+    }
+    if (wallpaperAssets.isSafeImageBlob?.(asset) && typeof URL?.createObjectURL === 'function') {
+      const existing = bingThumbnailObjectUrls.get(id);
+      if (existing && existing.asset === asset) {
+        return existing.url;
+      }
+      revokeBingThumbnailUrl(id);
+      const url = URL.createObjectURL(asset);
+      bingThumbnailObjectUrls.set(id, { asset, url });
+      return url;
+    }
+    return '';
+  }
 
   function readResumeBackoff() {
     try {
@@ -104,10 +138,13 @@ export function initWallpaperBing({
     for (const { isIntersecting, target: image } of entries) {
       if (!isIntersecting || !image.isConnected || !bingPanelVisible()) continue;
       thumbnailObserver.unobserve(image);
-      wallpaperAssets.getThumbnail(image.dataset.bingId).then((data) => {
-        if (data && image.isConnected && wallpaperAssets.isSafeImageDataUrl(data)) {
+      const id = image.dataset.bingId;
+      wallpaperAssets.getThumbnail(id).then((asset) => {
+        if (!asset || !image.isConnected) return;
+        const src = resolveBingThumbnailSrc(id, asset);
+        if (src) {
           bindBingThumbFadeIn(image);
-          image.src = data;
+          if (image.getAttribute('src') !== src) image.src = src;
           if (image.complete && image.naturalWidth > 0) image.classList.add('is-loaded');
           image.closest('.bing-thumb-visual')?.classList.remove('is-placeholder');
         }
@@ -494,9 +531,10 @@ export function initWallpaperBing({
     if (img) {
       bindBingThumbFadeIn(img);
       const cached = wallpaperAssets.getCachedThumbnail(item.id);
-      if (cached) {
+      const src = resolveBingThumbnailSrc(item.id, cached);
+      if (src) {
         thumbnailObserver.unobserve(img);
-        if (img.getAttribute('src') !== cached) img.src = cached;
+        if (img.getAttribute('src') !== src) img.src = src;
         if (img.complete && img.naturalWidth > 0) img.classList.add('is-loaded');
         visual?.classList.remove('is-placeholder');
       } else if (item.hasData) {
@@ -611,10 +649,14 @@ export function initWallpaperBing({
       if (!validIds.has(id)) {
         const img = el.querySelector('img');
         if (img) thumbnailObserver.unobserve(img);
+        revokeBingThumbnailUrl(id);
         el.remove();
         existing.delete(id);
       }
     });
+    for (const id of Array.from(bingThumbnailObjectUrls.keys())) {
+      if (!validIds.has(id)) revokeBingThumbnailUrl(id);
+    }
     Array.from(bingGallery.children).forEach((child) => {
       if (!child.classList.contains('bing-thumb')) child.remove();
     });
@@ -771,6 +813,12 @@ export function initWallpaperBing({
   if (permissionApi?.onRemoved?.addListener) {
     permissionApi.onRemoved.addListener((perms) => {
       if (!perms?.origins || perms.origins.includes(BING_HOST_PATTERN)) refreshAvailability();
+    });
+  }
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', (event) => {
+      if (!event.persisted) revokeAllBingThumbnailUrls();
     });
   }
 

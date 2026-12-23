@@ -10,6 +10,7 @@ const sharedFiles = [
   'icons/icon16.png',
   'icons/icon48.png',
   'js/assets.js',
+  'js/clock-renderers.js',
   'js/color.js',
   'js/main.js',
   'js/modules/clock.js',

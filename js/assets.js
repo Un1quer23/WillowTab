@@ -38,6 +38,8 @@
   const pendingThumbnails = new Map();
   const thumbnailCache = new Map();
 
+  const SAFE_IMAGE_MIME_RE = /^image\/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml)$/i;
+
   function normalizeDataUrl(value) {
     return typeof value === 'string' ? value.replace(/\s+/g, '') : '';
   }
@@ -45,6 +47,73 @@
   function isSafeImageDataUrl(value) {
     return typeof value === 'string'
       && /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|svg\+xml);base64,[a-z0-9+/=\s]+$/i.test(value.trim());
+  }
+
+  function isSafeImageBlob(value) {
+    if (typeof Blob === 'undefined' || !(value instanceof Blob) || value.size <= 0) return false;
+    const mime = String(value.type || '').split(';')[0].trim();
+    return SAFE_IMAGE_MIME_RE.test(mime);
+  }
+
+  function isSafeImageAsset(value) {
+    return isSafeImageBlob(value) || isSafeImageDataUrl(value);
+  }
+
+  function isSafeImageUrl(value) {
+    return isSafeImageDataUrl(value) || (typeof value === 'string' && /^blob:/i.test(value.trim()));
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    if (typeof Blob === 'undefined' || typeof atob !== 'function' || !isSafeImageDataUrl(dataUrl)) return null;
+    const normalized = normalizeDataUrl(dataUrl);
+    const commaIndex = normalized.indexOf(',');
+    if (commaIndex < 0) return null;
+    const header = normalized.slice(0, commaIndex);
+    const base64 = normalized.slice(commaIndex + 1);
+    const mimeMatch = /^data:([^;]+);base64$/i.exec(header);
+    if (!mimeMatch || !SAFE_IMAGE_MIME_RE.test(mimeMatch[1])) return null;
+    try {
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mimeMatch[1].toLowerCase() });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function toStorableBlob(value) {
+    if (isSafeImageBlob(value)) return value;
+    if (isSafeImageDataUrl(value)) {
+      return dataUrlToBlob(value) || normalizeDataUrl(value);
+    }
+    return null;
+  }
+
+  async function decodeImageAsset(asset) {
+    let tempUrl = '';
+    try {
+      let src = '';
+      if (isSafeImageBlob(asset)) {
+        if (typeof URL?.createObjectURL !== 'function') throw new Error('Object URL unavailable');
+        tempUrl = URL.createObjectURL(asset);
+        src = tempUrl;
+      } else if (isSafeImageDataUrl(asset)) {
+        src = normalizeDataUrl(asset);
+      } else {
+        throw new Error('Unsupported image asset');
+      }
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return image;
+    } finally {
+      if (tempUrl) {
+        try { URL.revokeObjectURL(tempUrl); } catch (_) {}
+      }
+    }
   }
 
   function getCachedThumbnail(id) {
@@ -56,7 +125,7 @@
   }
 
   function setCachedThumbnail(id, data) {
-    if (!id || !isSafeImageDataUrl(data)) return;
+    if (!id || !isSafeImageAsset(data)) return;
     if (thumbnailCache.has(id)) thumbnailCache.delete(id);
     thumbnailCache.set(id, data);
     while (thumbnailCache.size > THUMBNAIL_CACHE_LIMIT) {
@@ -390,7 +459,7 @@
       brightness: record.brightness,
       complexity: record.complexity,
       fetchedAt: Number(record.fetchedAt) || Date.now(),
-      hasData: Boolean(record.hasData || isSafeImageDataUrl(record.data)),
+      hasData: Boolean(record.hasData || isSafeImageAsset(record.data)),
     };
   }
 
@@ -637,8 +706,16 @@
   }
 
   async function imageHash(data) {
-    if (!data?.startsWith('data:')) return null;
-    const bytes = await (await fetch(data)).arrayBuffer();
+    if (typeof crypto === 'undefined' || !crypto.subtle?.digest) return null;
+    let bytes = null;
+    if (isSafeImageBlob(data)) {
+      bytes = await data.arrayBuffer();
+    } else if (typeof data === 'string' && data.startsWith('data:')) {
+      const blob = dataUrlToBlob(data);
+      bytes = blob ? await blob.arrayBuffer() : await (await fetch(data)).arrayBuffer();
+    } else {
+      return null;
+    }
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
   }
@@ -646,7 +723,9 @@
   async function addWallpaper(record, thumbnail, activate) {
     const policy = window.__willowWallpaperPolicy;
     const identity = policy.getFileIdentity(record);
-    const hash = await imageHash(record.data);
+    const storedData = toStorableBlob(record.data) || record.data;
+    const storedThumb = thumbnail ? (toStorableBlob(thumbnail) || thumbnail) : null;
+    const hash = await imageHash(storedData);
     const hashes = new Map();
     for (;;) {
       const result = await changeLibrary([WALLPAPERS, THUMBNAILS], async (state, tx) => {
@@ -663,9 +742,9 @@
         }
         if (hash && candidates.some((item) => item.hash === hash)) return { changed, duplicate: true };
 
-        const saved = { ...metadata({ ...record, hash }), data: record.data };
+        const saved = { ...metadata({ ...record, hash }), data: storedData };
         await resultOf(tx.objectStore(WALLPAPERS).add(saved));
-        if (thumbnail) await resultOf(tx.objectStore(THUMBNAILS).put(thumbnail, saved.id));
+        if (storedThumb) await resultOf(tx.objectStore(THUMBNAILS).put(storedThumb, saved.id));
         const first = state.wallpapers.length === 0;
         const shouldActivate = Boolean(activate) || (first && state.wallpaperSource !== 'bing');
         state.wallpapers.push(metadata(saved));
@@ -678,7 +757,7 @@
         return { changed: true, added: saved.id };
       });
       if (!result.missing) {
-        if (result.added && thumbnail) setCachedThumbnail(result.added, thumbnail);
+        if (result.added && storedThumb) setCachedThumbnail(result.added, storedThumb);
         return result;
       }
       for (const item of result.missing) {
@@ -856,7 +935,7 @@
       if (activateDateKey && sortedAll.some((item) => item.dateKey === activateDateKey)) {
         nextActiveDateKey = activateDateKey;
       } else if (!nextActiveDateKey || !sortedAll.some((item) => item.dateKey === nextActiveDateKey)) {
-        const preferred = sortedAll.find((item) => isSafeImageDataUrl(item.data)) || sortedAll[0];
+        const preferred = sortedAll.find((item) => isSafeImageAsset(item.data)) || sortedAll[0];
         nextActiveDateKey = preferred?.dateKey || '';
       }
 
@@ -899,7 +978,10 @@
   }
 
   async function setOnlineWallpaperAsset(id, { data, thumbnail, brightness, complexity }) {
-    if (!isBingId(id) || !isSafeImageDataUrl(data)) return { changed: false };
+    if (!isBingId(id) || !isSafeImageAsset(data)) return { changed: false };
+    const storedData = toStorableBlob(data);
+    if (!storedData) return { changed: false };
+    const storedThumb = isSafeImageAsset(thumbnail) ? toStorableBlob(thumbnail) : null;
     const result = await changeLibrary([ONLINE_WALLPAPERS], async (state, tx) => {
       const store = tx.objectStore(ONLINE_WALLPAPERS);
       const existing = await resultOf(store.get(id));
@@ -909,8 +991,8 @@
         ...(meta || {}),
         ...(existing || {}),
         id,
-        data,
-        thumbnail: isSafeImageDataUrl(thumbnail) ? thumbnail : (existing?.thumbnail || ''),
+        data: storedData,
+        thumbnail: storedThumb || (isSafeImageAsset(existing?.thumbnail) ? existing.thumbnail : ''),
         brightness,
         complexity,
         hasData: true,
@@ -924,8 +1006,8 @@
       else state.onlineWallpapers.push(summary);
       return { changed: true };
     });
-    if (result.changed && isSafeImageDataUrl(thumbnail)) {
-      setCachedThumbnail(id, thumbnail);
+    if (result.changed && storedThumb) {
+      setCachedThumbnail(id, storedThumb);
     }
     return result;
   }
@@ -966,15 +1048,13 @@
 
   async function saveOnlineToLocal(onlineId) {
     const record = await getOnlineWallpaper(onlineId);
-    if (!record || !isSafeImageDataUrl(record.data)) {
+    if (!record || !isSafeImageAsset(record.data)) {
       return { added: '', duplicate: false, unavailable: true };
     }
-    let thumb = isSafeImageDataUrl(record.thumbnail) ? record.thumbnail : '';
+    let thumb = isSafeImageAsset(record.thumbnail) ? record.thumbnail : '';
     if (!thumb) {
-      const image = new Image();
-      image.src = record.data;
-      await image.decode();
-      thumb = makeThumbnail(image);
+      const image = await decodeImageAsset(record.data);
+      thumb = toStorableBlob(makeThumbnail(image)) || makeThumbnail(image);
     }
     return addWallpaper({
       id: crypto.randomUUID(),
@@ -991,12 +1071,11 @@
     if (isBingId(id)) {
       const record = await getOnlineWallpaper(id);
       if (!record) return null;
-      if (isSafeImageDataUrl(record.thumbnail)) return record.thumbnail;
-      if (!isSafeImageDataUrl(record.data)) return null;
-      const image = new Image();
-      image.src = record.data;
-      await image.decode();
-      const data = makeThumbnail(image);
+      if (isSafeImageAsset(record.thumbnail)) return record.thumbnail;
+      if (!isSafeImageAsset(record.data)) return null;
+      const image = await decodeImageAsset(record.data);
+      const rawThumb = makeThumbnail(image);
+      const data = toStorableBlob(rawThumb) || rawThumb;
       return transact([ONLINE_WALLPAPERS], 'readwrite', async (tx) => {
         const latest = await resultOf(tx.objectStore(ONLINE_WALLPAPERS).get(id));
         if (!latest) return null;
@@ -1006,13 +1085,12 @@
       });
     }
     const thumbnail = await transact([THUMBNAILS], 'readonly', (tx) => resultOf(tx.objectStore(THUMBNAILS).get(id)));
-    if (thumbnail) return thumbnail;
+    if (isSafeImageAsset(thumbnail)) return thumbnail;
     const record = await get(id);
-    if (!record?.data) return null;
-    const image = new Image();
-    image.src = record.data;
-    await image.decode();
-    const data = makeThumbnail(image);
+    if (!isSafeImageAsset(record?.data)) return null;
+    const image = await decodeImageAsset(record.data);
+    const rawThumb = makeThumbnail(image);
+    const data = toStorableBlob(rawThumb) || rawThumb;
     return transact([WALLPAPERS, THUMBNAILS], 'readwrite', async (tx) => {
       if (!(await resultOf(tx.objectStore(WALLPAPERS).getKey(id)))) return null;
       await resultOf(tx.objectStore(THUMBNAILS).put(data, id));
@@ -1044,6 +1122,10 @@
       libraryListeners.add(listener);
     },
     isSafeImageDataUrl,
+    isSafeImageBlob,
+    isSafeImageAsset,
+    isSafeImageUrl,
+    dataUrlToBlob,
     getCachedThumbnail,
     readStartupLibrary,
     getStartupPreview,

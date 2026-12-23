@@ -345,7 +345,10 @@ async function checkWallpaperTransitions(page) {
         const observer = new MutationObserver(() => {
           const images = [...stage.querySelectorAll('.wallpaper-image')];
           const target = images.at(-1);
-          if (target?.src !== data) return;
+          const matches = target?.dataset?.wallpaperId === next
+            ? /^(?:blob:|data:image\/)/i.test(target.src || '')
+            : (typeof data === 'string' && target?.src === data);
+          if (!matches) return;
           clearTimeout(timeout);
           observer.disconnect();
           resolve([images.length, target.classList.contains('is-entering'), document.body.dataset.wallpaperTimeTone]);
@@ -780,8 +783,11 @@ async function checkWallpaperInteractionContrast(page, errors) {
       document.dispatchEvent(new Event('visibilitychange'));
     }, id);
     await page.waitForFunction(async (scene) => {
+      const img = document.querySelector('.wallpaper-image.is-ready');
+      if (!img || !img.complete || img.naturalWidth === 0) return false;
+      if (img.dataset.wallpaperId === scene) return /^(?:blob:|data:image\/)/i.test(img.src);
       const record = await window.__wallpaperAssets.get(scene);
-      return document.querySelector('.wallpaper-image.is-ready')?.src === record.data;
+      return typeof record?.data === 'string' && img.src === record.data;
     }, id);
   }
   async function check(label, selector, min, opaque = false) {
@@ -2789,17 +2795,116 @@ async function main() {
     await page.waitForSelector('.wallpaper-thumb[data-id]');
     assert.strictEqual(await page.locator('.wallpaper-thumb').count(), 2);
 
-    // Check tall portrait wallpaper was compressed along its long edge (height <= 1920)
+    // Check tall portrait wallpaper was compressed along its long edge (height <= 1920) and stored as native Blob
     const tallStoredHeight = await page.evaluate(async () => {
       const lib = await window.__wallpaperAssets.getLibrary();
       const tallItem = lib.wallpapers.find((w) => w.name === 'tall.png');
       const full = await window.__wallpaperAssets.get(tallItem.id);
+      const thumb = await window.__wallpaperAssets.getThumbnail(tallItem.id);
+      const isBlob = full.data instanceof Blob;
+      const thumbIsBlob = thumb instanceof Blob;
+      const src = isBlob ? URL.createObjectURL(full.data) : full.data;
       const img = new Image();
-      img.src = full.data;
-      await img.decode();
-      return { w: img.naturalWidth, h: img.naturalHeight };
+      img.src = src;
+      try {
+        await img.decode();
+        return { w: img.naturalWidth, h: img.naturalHeight, isBlob, thumbIsBlob };
+      } finally {
+        if (isBlob) URL.revokeObjectURL(src);
+      }
     });
+    assert.strictEqual(tallStoredHeight.isBlob, true, 'Imported wallpaper must be stored as native Blob in IndexedDB');
+    assert.strictEqual(tallStoredHeight.thumbIsBlob, true, 'Imported wallpaper thumbnail must be stored as native Blob in IndexedDB');
     assert(tallStoredHeight.h <= 1920, `Tall wallpaper should scale along long edge <= 1920, got ${tallStoredHeight.h}px`);
+
+    // Verify Phase 4 Blob Object URL crossfade revocation & legacy data:image/... backward compatibility
+    await page.evaluate(() => {
+      window.__phase4RevokedUrls = [];
+      const origRevoke = URL.revokeObjectURL.bind(URL);
+      URL.revokeObjectURL = (url) => {
+        window.__phase4RevokedUrls.push(String(url));
+        return origRevoke(url);
+      };
+    });
+    await page.locator('.wallpaper-thumb', { hasText: 'tall' }).locator('.wallpaper-thumb-main').click();
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.wallpaper-image.is-ready');
+      return img && !img.classList.contains('is-entering') && /^blob:/i.test(img.src) && img.naturalWidth > 0;
+    }, { timeout: 4000 });
+    await page.locator('.wallpaper-thumb', { hasText: 'split' }).locator('.wallpaper-thumb-main').click();
+    await page.waitForFunction(() => {
+      const imgs = document.querySelectorAll('.wallpaper-image');
+      return imgs.length === 1 && imgs[0].classList.contains('is-ready') && !imgs[0].classList.contains('is-entering')
+        && /^blob:/i.test(imgs[0].src) && imgs[0].naturalWidth > 0;
+    }, { timeout: 4000 });
+    const blobLifecycleState = await page.evaluate(() => {
+      const activeSrc = document.querySelector('.wallpaper-image.is-ready')?.src || '';
+      const startupPreviewData = localStorage.getItem('wallpaper-startup-preview-data') || '';
+      const revoked = window.__phase4RevokedUrls || [];
+      return {
+        activeSrc,
+        activeWasRevoked: revoked.includes(activeSrc),
+        revokedCount: revoked.length,
+        startupPreviewIsDataUrl: startupPreviewData.startsWith('data:image/'),
+      };
+    });
+    assert(blobLifecycleState.revokedCount >= 1, `Switching Blob wallpapers must revoke previous Object URL(s), got ${JSON.stringify(blobLifecycleState)}`);
+    assert.strictEqual(blobLifecycleState.activeWasRevoked, false, 'Active wallpaper Object URL must not be prematurely revoked');
+    assert.strictEqual(blobLifecycleState.startupPreviewIsDataUrl, true, '<head> startup preview in localStorage must remain lightweight Data URL');
+
+    // Inject a legacy data:image/png record directly into IndexedDB and verify seamless fallback rendering
+    await page.evaluate(async (pngB64) => {
+      const legacyDataUrl = `data:image/png;base64,${pngB64}`;
+      const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('willowtab-assets', 3);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(['wallpapers', 'thumbnails', 'library'], 'readwrite');
+        const wallId = 'legacy-phase4-wall';
+        tx.objectStore('wallpapers').put({
+          id: wallId,
+          name: 'legacy-b64.png',
+          sourcePath: 'legacy-b64.png',
+          brightness: 0.4,
+          complexity: 0.2,
+          createdAt: Date.now(),
+          data: legacyDataUrl,
+        });
+        tx.objectStore('thumbnails').put(legacyDataUrl, wallId);
+        const libReq = tx.objectStore('library').get('state');
+        libReq.onsuccess = () => {
+          const st = libReq.result;
+          st.wallpapers.push({
+            id: wallId,
+            name: 'legacy-b64.png',
+            sourcePath: 'legacy-b64.png',
+            brightness: 0.4,
+            complexity: 0.2,
+            createdAt: Date.now(),
+          });
+          st.revision += 1;
+          tx.objectStore('library').put(st, 'state');
+        };
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      await window.__wallpaperAssets.activate('legacy-phase4-wall');
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, splitPng.toString('base64'));
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.wallpaper-image.is-ready');
+      return img && img.dataset.wallpaperId === 'legacy-phase4-wall'
+        && img.src.startsWith('data:image/') && img.naturalWidth > 0;
+    }, { timeout: 4000 });
+    // Remove synthetic legacy record so subsequent tests see the exact 2 expected wallpapers (split + tall)
+    await page.evaluate(async () => {
+      await window.__wallpaperAssets.removeWallpapers(['legacy-phase4-wall']);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForFunction(() => document.querySelectorAll('.wallpaper-thumb[data-id]').length === 2, { timeout: 4000 });
 
     // Verify gallery thumbnail strips file extension from visible name while keeping raw filename in title, and rotation labels have clean zh spacing
     const galleryNameCheck = await page.evaluate(() => {
@@ -5674,17 +5779,28 @@ async function main() {
       await openSettings(uhdPage);
       await uhdPage.waitForTimeout(260);
 
-      const firstUseBackdrop = await uhdPage.evaluate(() => {
+      const firstUseBackdrop = await uhdPage.evaluate(async () => {
         const img = document.querySelector('#newtab-stage img.wallpaper-image.is-ready');
         const beforeStyle = getComputedStyle(document.body, '::before');
+        const rec = img?.dataset?.wallpaperId ? await window.__wallpaperAssets.get(img.dataset.wallpaperId) : null;
         return {
-          rawImgLen: img?.src?.length || 0,
+          imgSrc: img?.src || '',
+          naturalWidth: img?.naturalWidth || 0,
+          naturalHeight: img?.naturalHeight || 0,
+          storedIsBlob: rec?.data instanceof Blob,
+          storedBytes: rec?.data instanceof Blob ? rec.data.size : (typeof rec?.data === 'string' ? rec.data.length : 0),
           cssVar: document.body.style.getPropertyValue('--wallpaper').trim(),
           beforeBgImage: beforeStyle.backgroundImage,
           ambientColor: document.documentElement.style.getPropertyValue('--wallpaper-ambient-color').trim(),
         };
       });
-      assert(firstUseBackdrop.rawImgLen > 2_097_152, `Stage img must still render full >2MiB wallpaper, got ${firstUseBackdrop.rawImgLen}`);
+      assert.strictEqual(firstUseBackdrop.naturalWidth, 1920, `Stage img must render full 1920px width, got ${firstUseBackdrop.naturalWidth}`);
+      assert.strictEqual(firstUseBackdrop.naturalHeight, 1080, `Stage img must render full 1080px height, got ${firstUseBackdrop.naturalHeight}`);
+      assert(
+        (firstUseBackdrop.imgSrc.startsWith('blob:') && firstUseBackdrop.storedIsBlob && firstUseBackdrop.storedBytes === oversizedPng.length)
+          || firstUseBackdrop.imgSrc.length > 2_097_152,
+        `Stage img must render full >2MiB wallpaper via Blob URL or full data URL, got ${JSON.stringify(firstUseBackdrop)}`,
+      );
       assert(firstUseBackdrop.cssVar.startsWith('url("data:image/'), `First-use --wallpaper must be populated with compact data URL, got "${firstUseBackdrop.cssVar.slice(0, 40)}"`);
       assert(firstUseBackdrop.cssVar.length <= 200_000, `Compact --wallpaper CSS variable must stay well below Blink 2 MiB limit, got ${firstUseBackdrop.cssVar.length}`);
       assert(firstUseBackdrop.beforeBgImage.startsWith('url("data:image/'), `Settings ::before backdrop must render wallpaper image instead of black fallback, got "${firstUseBackdrop.beforeBgImage.slice(0, 40)}"`);

@@ -71,7 +71,7 @@ function assertRuntimeWiring() {
       `${label} #settings-about-card must expose an in-product link to privacy-policy.html`,
     );
     assert.match(html, /id="toast-region"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
-    assert.match(html, /<head>[\s\S]*?<script src="js\/preferences\.js"><\/script>\s*<script src="js\/assets\.js"><\/script>\s*<script src="js\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
+    assert.match(html, /<head>[\s\S]*?<script src="js\/preferences\.js"><\/script>\s*<script src="js\/assets\.js"><\/script>\s*<script src="js\/clock-renderers\.js"><\/script>\s*<script src="js\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
     assert.doesNotMatch(html.match(/<head>[\s\S]*?<\/head>/)[0], /js\/color\.js/, `${label} <head> must not block on color.js`);
     assert.match(html, /<script src="js\/i18n\.js"><\/script>\s*<script src="js\/color\.js"><\/script>\s*<script src="js\/wallpaper-policy\.js"><\/script>\s*<script src="js\/wallpaper-color\.js"><\/script>\s*<script type="module" src="js\/main\.js"><\/script>/);
     assert.match(html, /id="search-submit"[^>]*data-i18n-aria="search\.submit"[^>]*data-i18n-title="search\.submit"/);
@@ -183,6 +183,12 @@ function assertRuntimeWiring() {
     assert.match(theme, /html\.dataset\.font\s*=/);
     assert.doesNotMatch(theme, /SimSun|NSimSun|FangSong|STSong/, `${label} theme.js font stacks must avoid thin/bitmap CJK Songti fallbacks`);
     assert.doesNotMatch(theme, /applySolidPalette/);
+    assert.doesNotMatch(theme, /DOT_GLYPHS|ANALOG_NUMERAL_SPECS/, `${label} theme.js must delegate clock rendering to shared js/clock-renderers.js`);
+    const sharedClockRenderers = fs.readFileSync(path.join(root, prefix, 'js', 'clock-renderers.js'), 'utf8');
+    assert.match(sharedClockRenderers, /window\.__willowClockRenderers\s*=\s*api;/, `${label} js/clock-renderers.js must expose window.__willowClockRenderers`);
+    const moduleClockRenderers = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'clock-renderers.js'), 'utf8');
+    assert.match(moduleClockRenderers, /window\.__willowClockRenderers/, `${label} js/modules/clock-renderers.js must re-export from window.__willowClockRenderers`);
+    assert.doesNotMatch(moduleClockRenderers, /DOT_GLYPHS|ANALOG_NUMERAL_SPECS/, `${label} js/modules/clock-renderers.js must remain a thin re-export wrapper`);
 
     const wallpaperView = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-view.js'), 'utf8');
     assert.match(wallpaperView, /isSafeImageDataUrl/);
@@ -472,8 +478,10 @@ function rawDomTextContent(node) {
 }
 
 function assertMinuteClock() {
-  const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
-    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  const sharedRenderersSource = fs.readFileSync(path.join(root, 'js', 'clock-renderers.js'), 'utf8');
+  const moduleRenderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
+    .replace(/\bexport\s+const\b/g, 'var')
+    .replace(/\bexport\s+(?=function\b)/g, '');
   const clockSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock.js'), 'utf8')
     .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
     .replace(/\bexport\s+(?=(const|function)\b)/g, '');
@@ -525,8 +533,11 @@ function assertMinuteClock() {
     },
     clearTimeout(timer) { cleared.push(timer); },
   };
+  vm.runInNewContext(sharedRenderersSource, sandbox, { filename: 'js/clock-renderers.js' });
+  assert.strictEqual(Object.isFrozen(sandbox.window.__willowClockRenderers), true, 'window.__willowClockRenderers must be frozen');
+  assert.strictEqual(Object.isFrozen(sandbox.window.__willowClockRenderers.CLOCK_STYLES), true, 'CLOCK_STYLES must be frozen');
   const clockApi = vm.runInNewContext(
-    `${renderersSource}\n${clockSource}\nconst __clockApi = initClock(); __clockApi;`,
+    `${moduleRenderersSource}\n${clockSource}\nconst __clockApi = initClock(); __clockApi;`,
     sandbox,
     { filename: 'js/modules/clock.js' },
   );
@@ -682,94 +693,138 @@ function assertMinuteClock() {
   assert.strictEqual(countByClass(stageEl, 'clock-analog-pivot'), 1);
 }
 
+function serializeMockNode(node) {
+  if (!node) return null;
+  return {
+    tag: node.tagName,
+    id: node.id || '',
+    className: node.className || '',
+    hidden: Boolean(node.hidden),
+    dateTime: node.dateTime || '',
+    dataset: Object.fromEntries(Object.entries(node.dataset || {}).sort()),
+    attributes: Object.fromEntries(Object.entries(node.attributes || {}).sort()),
+    text: node.children && node.children.length > 0 ? '' : (node._text || ''),
+    children: (node.children || []).map(serializeMockNode),
+  };
+}
+
 function assertClockSizeAndStartupHydration() {
   const prefsSource = fs.readFileSync(path.join(root, 'js', 'preferences.js'), 'utf8');
   assert.match(prefsSource, /'clockSize'/, 'js/preferences.js must persist clockSize');
 
+  const sharedRenderersSource = fs.readFileSync(path.join(root, 'js', 'clock-renderers.js'), 'utf8');
   const themeSource = fs.readFileSync(path.join(root, 'js', 'theme.js'), 'utf8');
-  const renderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
-    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+  const moduleRenderersSource = fs.readFileSync(path.join(root, 'js', 'modules', 'clock-renderers.js'), 'utf8')
+    .replace(/\bexport\s+const\b/g, 'var')
+    .replace(/\bexport\s+(?=function\b)/g, '');
 
-  for (const cfg of [
-    { style: 'sans', size: 'compact', fmt: '24h', sec: false },
-    { style: 'flip', size: 'large', fmt: '12h', sec: true },
-    { style: 'analog', size: 'normal', fmt: '24h', sec: true },
-    { style: 'swiss', size: 'compact', fmt: '12h', sec: true },
-    { style: 'dotmatrix', size: 'normal', fmt: '24h', sec: true },
-  ]) {
-    const htmlEl = createMockElement('html');
-    htmlEl.style = {
-      setProperty() {},
-      removeProperty() {},
-    };
-    const timeEl = createMockElement('time', { id: 'time', className: 'time-display' });
-    const stageEl = createMockElement('div', { id: 'clock-stage', className: 'clock-stage' });
-    stageEl.append(timeEl);
-    const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
-    sectionEl.append(stageEl);
+  const fixedNow = new Date(2026, 0, 1, 15, 8, 9).getTime();
+  const allStyles = ['mono', 'serif', 'sans', 'stacked', 'analog', 'flip', 'swiss', 'dotmatrix', 'editorial'];
+  const sizes = ['compact', 'normal', 'large'];
+  let combinationCount = 0;
 
-    const els = { 'clock-section': sectionEl, 'clock-stage': stageEl, time: timeEl };
-    const sandbox = {
-      Date,
-      Math,
-      JSON,
-      Number,
-      String,
-      Object,
-      Array,
-      Set,
-      setTimeout,
-      clearTimeout,
-      localStorage: { getItem() { return null; }, setItem() {} },
-      document: {
-        documentElement: htmlEl,
-        getElementById(id) { return els[id] || null; },
-        createElement(tag) { return createMockElement(tag); },
-        createElementNS(_ns, tag) { return createMockElement(tag); },
-        addEventListener() {},
-      },
-      window: {
-        matchMedia() { return { matches: false, addEventListener() {} }; },
-        addEventListener() {},
-        __willowPreferences: {
-          read() {
-            return { clockStyle: cfg.style, clockSize: cfg.size, clockFormat: cfg.fmt, showSeconds: cfg.sec };
-          },
-          readEntry(key) {
-            return { value: key === 'clockSize' ? cfg.size : undefined };
-          },
-          subscribe() {},
-        },
-        __wallpaperAssets: { readStartupLibrary() { return {}; } },
-      },
-    };
-    sandbox.window.document = sandbox.document;
-    vm.runInNewContext(themeSource, sandbox, { filename: 'js/theme.js' });
+  // Exhaustively verify all 36 combinations (9 styles x 2 formats x 2 showSeconds):
+  // identical DOM serialization between <head> theme.js pre-hydration and runtime renderClockInto, plus zero-rebuild adoption.
+  for (const style of allStyles) {
+    for (const fmt of ['24h', '12h']) {
+      for (const sec of [false, true]) {
+        const size = sizes[combinationCount % sizes.length];
+        combinationCount += 1;
 
-    assert.deepStrictEqual(Array.from(sandbox.window.__theme.clockSizes), ['compact', 'normal', 'large']);
-    assert.strictEqual(sandbox.window.__theme.defaultClockSize, 'normal');
-    assert.strictEqual(htmlEl.dataset.clockSize, cfg.size);
-    assert.strictEqual(stageEl._clockRenderState.schemaVersion, 2);
+        const createClockSandbox = () => {
+          const htmlEl = createMockElement('html');
+          htmlEl.style = { setProperty() {}, removeProperty() {} };
+          const timeEl = createMockElement('time', { id: 'time', className: 'time-display' });
+          const stageEl = createMockElement('div', { id: 'clock-stage', className: 'clock-stage' });
+          stageEl.append(timeEl);
+          const sectionEl = createMockElement('header', { id: 'clock-section', className: 'clock-section' });
+          sectionEl.append(stageEl);
+          const els = { 'clock-section': sectionEl, 'clock-stage': stageEl, time: timeEl };
+          const sandbox = {
+            Date: class extends Date {
+              constructor(...args) { super(...(args.length ? args : [fixedNow])); }
+              static now() { return fixedNow; }
+            },
+            Math,
+            JSON,
+            Number,
+            String,
+            Object,
+            Array,
+            Set,
+            setTimeout,
+            clearTimeout,
+            localStorage: { getItem() { return null; }, setItem() {} },
+            document: {
+              documentElement: htmlEl,
+              getElementById(id) { return els[id] || null; },
+              createElement(tag) { return createMockElement(tag); },
+              createElementNS(_ns, tag) { return createMockElement(tag); },
+              addEventListener() {},
+            },
+            window: {
+              matchMedia() { return { matches: false, addEventListener() {} }; },
+              addEventListener() {},
+              __willowPreferences: {
+                read() {
+                  return { clockStyle: style, clockSize: size, clockFormat: fmt, showSeconds: sec };
+                },
+                readEntry(key) {
+                  return { value: key === 'clockSize' ? size : undefined };
+                },
+                subscribe() {},
+              },
+              __wallpaperAssets: { readStartupLibrary() { return {}; } },
+            },
+          };
+          sandbox.window.document = sandbox.document;
+          vm.runInNewContext(sharedRenderersSource, sandbox, { filename: 'js/clock-renderers.js' });
+          return { sandbox, htmlEl, timeEl, stageEl };
+        };
 
-    if (cfg.style === 'sans') {
-      assert.strictEqual(timeEl.getAttribute('aria-label'), rawDomTextContent(timeEl));
+        // 1) Pre-hydrate via <head> theme.js
+        const pre = createClockSandbox();
+        vm.runInNewContext(themeSource, pre.sandbox, { filename: 'js/theme.js' });
+        assert.deepStrictEqual(Array.from(pre.sandbox.window.__theme.clockSizes), ['compact', 'normal', 'large']);
+        assert.strictEqual(pre.sandbox.window.__theme.defaultClockSize, 'normal');
+        assert.strictEqual(pre.htmlEl.dataset.clockSize, size);
+        assert.strictEqual(pre.stageEl._clockRenderState.schemaVersion, 2);
+        const preSerialized = JSON.stringify(serializeMockNode(pre.stageEl));
+
+        // 2) Render fresh via thin ESM wrapper (simulating runtime without pre-hydration)
+        const fresh = createClockSandbox();
+        vm.runInNewContext(moduleRenderersSource, fresh.sandbox, { filename: 'js/modules/clock-renderers.js' });
+        const freshParts = fresh.sandbox.formatClockParts(new Date(fixedNow), { clockFormat: fmt, showSeconds: sec });
+        fresh.sandbox.renderClockInto(fresh.stageEl, freshParts, { clockStyle: style, showSeconds: sec, instant: true });
+        const freshSerialized = JSON.stringify(serializeMockNode(fresh.stageEl));
+        assert.strictEqual(
+          preSerialized,
+          freshSerialized,
+          `Pre-hydrated and runtime DOM mismatch for ${style}/${fmt}/sec=${sec}`,
+        );
+
+        // 3) Adopt pre-hydrated DOM without rebuilding nodes
+        const isTextClock = ['mono', 'serif', 'sans', 'stacked', 'editorial'].includes(style);
+        const preNode = isTextClock ? pre.timeEl.children[0] : pre.stageEl.children[pre.stageEl.children.length - 1];
+        vm.runInNewContext(moduleRenderersSource, pre.sandbox, { filename: 'js/modules/clock-renderers.js' });
+        const adoptParts = pre.sandbox.formatClockParts(new Date(fixedNow), { clockFormat: fmt, showSeconds: sec });
+        pre.sandbox.renderClockInto(pre.stageEl, adoptParts, { clockStyle: style, showSeconds: sec, instant: true });
+        const postNode = isTextClock ? pre.timeEl.children[0] : pre.stageEl.children[pre.stageEl.children.length - 1];
+        assert.strictEqual(postNode, preNode, `Startup pre-hydrated ${style}/${fmt}/sec=${sec} DOM must be adopted without rebuild`);
+
+        if (style === 'sans' && !sec && fmt === '24h') {
+          assert.strictEqual(rawDomTextContent(pre.timeEl), '15:08', 'Pre-hydrated sans clock without seconds must have clean raw textContent');
+        }
+        if (style === 'dotmatrix') {
+          const firstDot = pre.stageEl.children[1].children[0].children[0].children[0];
+          assert.strictEqual(firstDot.getAttribute('r'), '3.35', 'Dot-matrix must preserve r=3.35 optical whiteness');
+        }
+        pre.sandbox.window.__theme.setClockSize('invalid-size');
+        assert.strictEqual(pre.htmlEl.dataset.clockSize, 'normal', 'Invalid clockSize must normalize to normal');
+      }
     }
-    const preNode = cfg.style === 'sans' ? timeEl.children[0] : stageEl.children[stageEl.children.length - 1];
-    vm.runInNewContext(renderersSource, sandbox, { filename: 'js/modules/clock-renderers.js' });
-    const parts = sandbox.formatClockParts(new Date(2026, 0, 1, 8, 59, 5), { clockFormat: cfg.fmt, showSeconds: cfg.sec });
-    sandbox.renderClockInto(stageEl, parts, { clockStyle: cfg.style, showSeconds: cfg.sec, instant: true });
-    const postNode = cfg.style === 'sans' ? timeEl.children[0] : stageEl.children[stageEl.children.length - 1];
-    assert.strictEqual(postNode, preNode, `Startup pre-hydrated ${cfg.style} DOM must be adopted without rebuild`);
-    if (cfg.style === 'sans' && !cfg.sec) {
-      assert.strictEqual(rawDomTextContent(timeEl), '08:59', 'Pre-hydrated sans clock without seconds must have clean raw textContent');
-    }
-    if (cfg.style === 'dotmatrix') {
-      const firstDot = stageEl.children[1].children[0].children[0].children[0];
-      assert.strictEqual(firstDot.getAttribute('r'), '3.35', 'Dot-matrix must preserve r=3.35 optical whiteness');
-    }
-    sandbox.window.__theme.setClockSize('invalid-size');
-    assert.strictEqual(htmlEl.dataset.clockSize, 'normal', 'Invalid clockSize must normalize to normal');
   }
+  assert.strictEqual(combinationCount, 36, 'Expected 36 clock state combinations');
 }
 
 function assertI18nInterpolation() {
@@ -1725,7 +1780,10 @@ async function assertBingLibraryRotation() {
       Date,
       Math,
       JSON,
-      crypto: { randomUUID: () => 'uuid-test' },
+      Blob,
+      Uint8Array,
+      atob,
+      crypto: globalThis.crypto,
       indexedDB: mockIndexedDB,
       localStorage: {
         getItem(k) { return localStore.has(k) ? localStore.get(k) : null; },
@@ -1733,6 +1791,7 @@ async function assertBingLibraryRotation() {
         removeItem(k) { localStore.delete(k); },
       },
       window: {
+        __willowWallpaperPolicy: policy,
         __willowPreferences: {
           readLegacy() { return {}; },
           clearMigratedWallpaperData() {},
@@ -1824,6 +1883,74 @@ async function assertBingLibraryRotation() {
   const randRes = await assets.rotateIfDue(Date.now() + 93 * 60 * 1000);
   assert.strictEqual(randRes.changed, true);
   assert.notStrictEqual(randRes.state.activeBingDateKey, dk2);
+
+  // Verify Phase 4 IndexedDB Blob storage & legacy data:image/... backward compatibility + hash dedup
+  const storedBingRec = dbStores.get('onlineWallpapers').records.get(`bing:${dk0}`);
+  assert(storedBingRec.data instanceof Blob, 'New Bing wallpaper records must be stored as native Blob in IndexedDB');
+  assert(storedBingRec.thumbnail instanceof Blob, 'New Bing thumbnails must be stored as native Blob in IndexedDB');
+
+  // New local wallpaper stores native Blobs for both full image and thumbnail
+  const sampleDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const addBlobRes = await assets.addWallpaper({
+    id: 'local-blob-1',
+    data: sampleDataUrl,
+    name: 'sample.png',
+    sourcePath: 'sample.png',
+    brightness: 0.5,
+    complexity: 0.1,
+    createdAt: Date.now(),
+  }, sampleDataUrl, false);
+  assert.strictEqual(addBlobRes.added, 'local-blob-1');
+  assert(dbStores.get('wallpapers').records.get('local-blob-1').data instanceof Blob, 'Local wallpaper must be stored as Blob');
+  assert(dbStores.get('thumbnails').records.get('local-blob-1') instanceof Blob, 'Local thumbnail must be stored as Blob');
+
+  // Duplicate detection works across Blob & legacy data: URL records
+  const dupBlobRes = await assets.addWallpaper({
+    id: 'local-blob-dup',
+    data: new Blob([Uint8Array.from(atob(sampleDataUrl.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/png' }),
+    name: 'sample.png',
+    sourcePath: 'sample.png',
+    brightness: 0.5,
+    complexity: 0.1,
+    createdAt: Date.now(),
+  }, sampleDataUrl, false);
+  assert.strictEqual(dupBlobRes.duplicate, true, 'Identical Blob wallpaper must deduplicate against stored Blob');
+
+  // Legacy data:image/... string records remain readable and deduplicate against incoming Blob imports
+  const legacyDataUrl = 'data:image/png;base64,AAAA';
+  dbStores.get('wallpapers').records.set('legacy-wall-1', {
+    id: 'legacy-wall-1',
+    name: 'legacy.png',
+    sourcePath: 'legacy.png',
+    data: legacyDataUrl,
+    brightness: 0.4,
+    complexity: 0.2,
+    createdAt: Date.now(),
+  });
+  dbStores.get('thumbnails').records.set('legacy-wall-1', legacyDataUrl);
+  const libRec = dbStores.get('library').records.get('state');
+  libRec.wallpapers.push({
+    id: 'legacy-wall-1',
+    name: 'legacy.png',
+    sourcePath: 'legacy.png',
+    brightness: 0.4,
+    complexity: 0.2,
+    createdAt: Date.now(),
+  });
+  const readLegacyRec = await assets.get('legacy-wall-1');
+  assert.strictEqual(readLegacyRec.data, legacyDataUrl, 'Legacy data: wallpaper record must remain readable');
+  const readLegacyThumb = await assets.getThumbnail('legacy-wall-1');
+  assert.strictEqual(readLegacyThumb, legacyDataUrl, 'Legacy data: thumbnail record must remain readable');
+  const dupAgainstLegacy = await assets.addWallpaper({
+    id: 'legacy-dup-new',
+    data: legacyDataUrl,
+    name: 'legacy.png',
+    sourcePath: 'legacy.png',
+    brightness: 0.4,
+    complexity: 0.2,
+    createdAt: Date.now(),
+  }, legacyDataUrl, false);
+  assert.strictEqual(dupAgainstLegacy.duplicate, true, 'New Blob import must deduplicate against legacy data: string record');
 }
 
 async function assertStartupPreviewAndPreload() {

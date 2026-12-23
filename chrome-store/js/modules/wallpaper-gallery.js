@@ -70,6 +70,40 @@ export function initWallpaperGallery({
   let wallpaperDeleteInProgress = false;
   let fileDragDepth = 0;
   const selectedWallpaperIds = new Set();
+  const thumbnailObjectUrls = new Map();
+
+  function revokeThumbnailObjectUrl(id) {
+    const entry = thumbnailObjectUrls.get(id);
+    if (!entry) return;
+    thumbnailObjectUrls.delete(id);
+    try { URL.revokeObjectURL(entry.url); } catch (_) {}
+  }
+
+  function revokeAllThumbnailObjectUrls() {
+    for (const entry of thumbnailObjectUrls.values()) {
+      try { URL.revokeObjectURL(entry.url); } catch (_) {}
+    }
+    thumbnailObjectUrls.clear();
+  }
+
+  function resolveThumbnailSrc(id, asset) {
+    if (!id || !asset) return '';
+    if (wallpaperAssets.isSafeImageDataUrl(asset)) {
+      revokeThumbnailObjectUrl(id);
+      return asset;
+    }
+    if (wallpaperAssets.isSafeImageBlob?.(asset) && typeof URL?.createObjectURL === 'function') {
+      const existing = thumbnailObjectUrls.get(id);
+      if (existing && existing.asset === asset) {
+        return existing.url;
+      }
+      revokeThumbnailObjectUrl(id);
+      const url = URL.createObjectURL(asset);
+      thumbnailObjectUrls.set(id, { asset, url });
+      return url;
+    }
+    return '';
+  }
 
   function wallpaperLibraryVisible() {
     return !panel.hidden && !panel.classList.contains('is-closing')
@@ -119,10 +153,13 @@ export function initWallpaperGallery({
     for (const { isIntersecting, target: image } of entries) {
       if (!isIntersecting || !image.isConnected || !wallpaperLibraryVisible()) continue;
       thumbnailObserver.unobserve(image);
-      wallpaperAssets.getThumbnail(image.dataset.wallpaperId).then((data) => {
-        if (data && image.isConnected && wallpaperAssets.isSafeImageDataUrl(data)) {
+      const id = image.dataset.wallpaperId;
+      wallpaperAssets.getThumbnail(id).then((asset) => {
+        if (!asset || !image.isConnected) return;
+        const src = resolveThumbnailSrc(id, asset);
+        if (src) {
           bindThumbFadeIn(image);
-          image.src = data;
+          if (image.getAttribute('src') !== src) image.src = src;
           if (image.complete && image.naturalWidth > 0) image.classList.add('is-loaded');
         }
       }).catch(() => {});
@@ -131,9 +168,13 @@ export function initWallpaperGallery({
 
   function reconcileState() {
     if (!settings.wallpapers.length) wallpaperSelectionMode = false;
+    const validIds = new Set(settings.wallpapers.map((item) => item.id));
     selectedWallpaperIds.forEach((id) => {
-      if (!settings.wallpapers.some((item) => item.id === id)) selectedWallpaperIds.delete(id);
+      if (!validIds.has(id)) selectedWallpaperIds.delete(id);
     });
+    for (const id of Array.from(thumbnailObjectUrls.keys())) {
+      if (!validIds.has(id)) revokeThumbnailObjectUrl(id);
+    }
   }
 
   function syncWallpaperControls() {
@@ -258,11 +299,14 @@ export function initWallpaperGallery({
     const img = thumb.querySelector('img');
     if (img) {
       bindThumbFadeIn(img);
-      const inlineData = wallpaperAssets.isSafeImageDataUrl(wallpaper.data) ? wallpaper.data : '';
-      const cached = inlineData || wallpaperAssets.getCachedThumbnail(wallpaper.id);
-      if (cached && img.getAttribute('src') !== cached) {
+      const inlineAsset = wallpaperAssets.isSafeImageAsset?.(wallpaper.data)
+        ? wallpaper.data
+        : (wallpaperAssets.isSafeImageDataUrl(wallpaper.data) ? wallpaper.data : '');
+      const cachedAsset = inlineAsset || wallpaperAssets.getCachedThumbnail(wallpaper.id);
+      const src = resolveThumbnailSrc(wallpaper.id, cachedAsset);
+      if (src && img.getAttribute('src') !== src) {
         thumbnailObserver.unobserve(img);
-        img.src = cached;
+        img.src = src;
         if (img.complete && img.naturalWidth > 0) img.classList.add('is-loaded');
       } else if (img.complete && img.naturalWidth > 0) {
         img.classList.add('is-loaded');
@@ -440,6 +484,7 @@ export function initWallpaperGallery({
       if (!id || !validIds.has(id) || existingById.has(id)) {
         const img = thumb.querySelector('img');
         if (img) thumbnailObserver.unobserve(img);
+        if (id && !validIds.has(id)) revokeThumbnailObjectUrl(id);
         thumb.remove();
       } else {
         existingById.set(id, thumb);
@@ -457,9 +502,9 @@ export function initWallpaperGallery({
       } else {
         const created = createThumbElement(wallpaper, index, total);
         thumb = created.thumb;
-        const inlineData = wallpaperAssets.isSafeImageDataUrl(wallpaper.data);
+        const inlineAsset = wallpaperAssets.isSafeImageAsset?.(wallpaper.data) || wallpaperAssets.isSafeImageDataUrl(wallpaper.data);
         const cached = wallpaperAssets.getCachedThumbnail(wallpaper.id);
-        if (!inlineData && !cached) thumbnailObserver.observe(created.img);
+        if (!inlineAsset && !cached) thumbnailObserver.observe(created.img);
       }
       const currentAtPosition = wallpaperGallery.children[index];
       if (currentAtPosition !== thumb) {
@@ -1049,6 +1094,10 @@ export function initWallpaperGallery({
     }
     return false;
   }
+
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) revokeAllThumbnailObjectUrls();
+  });
 
   return {
     reconcileState,

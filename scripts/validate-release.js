@@ -238,6 +238,7 @@ function assertVariantSemantics(manifests) {
   }
   const sharedJsFiles = [
     'assets.js',
+    'clock-renderers.js',
     'color.js',
     'main.js',
     'modules/clock.js',
