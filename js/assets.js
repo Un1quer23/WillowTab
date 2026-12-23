@@ -474,6 +474,12 @@
     return Boolean(state.bingEnabled && state.onlineWallpapers.length >= 2);
   }
 
+  function bumpSelectionVersion(state) {
+    state.bingSelectionVersion = (Number.isInteger(state.bingSelectionVersion) && state.bingSelectionVersion >= 0
+      ? state.bingSelectionVersion
+      : 0) + 1;
+  }
+
   function normalizeLibrary(state) {
     state.wallpaperSource = state.wallpaperSource === 'bing' ? 'bing' : 'local';
     state.bingEnabled = state.bingEnabled === true;
@@ -481,6 +487,9 @@
     state.activeBingDateKey = typeof state.activeBingDateKey === 'string' ? state.activeBingDateKey : '';
     state.bingLastSyncDate = typeof state.bingLastSyncDate === 'string' ? state.bingLastSyncDate : '';
     state.showWallpaperAttribution = state.showWallpaperAttribution === true;
+    state.bingSelectionVersion = Number.isInteger(state.bingSelectionVersion) && state.bingSelectionVersion >= 0
+      ? state.bingSelectionVersion
+      : 0;
     state.onlineWallpapers = Array.isArray(state.onlineWallpapers)
       ? state.onlineWallpapers.map(onlineMetadata).sort((a, b) => b.dateKey.localeCompare(a.dateKey))
       : [];
@@ -754,6 +763,7 @@
           state.bgMode = 'wallpaper';
           state.activeWallpaperId = saved.id;
           state.lastWallpaperRotationAt = Date.now();
+          bumpSelectionVersion(state);
         }
         return { changed: true, added: saved.id };
       });
@@ -797,6 +807,7 @@
     return changeLibrary([], (state) => {
       if (state.bgMode === mode) return { changed: false };
       state.bgMode = mode;
+      bumpSelectionVersion(state);
       if (mode === 'wallpaper') state.lastWallpaperRotationAt = Date.now();
       return { changed: true };
     });
@@ -809,6 +820,7 @@
       state.activeWallpaperId = id;
       state.bgMode = 'wallpaper';
       state.lastWallpaperRotationAt = Date.now();
+      bumpSelectionVersion(state);
       return { changed: true };
     });
   }
@@ -855,6 +867,7 @@
             ? candidates[Math.floor(Math.random() * candidates.length)]
             : readyPool[(index >= 0 ? index + 1 : 0) % readyPool.length];
           state.activeBingDateKey = next.dateKey;
+          bumpSelectionVersion(state);
         }
         state.lastWallpaperRotationAt = now;
         return { changed: true };
@@ -908,6 +921,9 @@
     activateSource,
     activateTodayIfViewingBing = false,
     todayDateKey = '',
+    manual = false,
+    expectedSelectionVersion,
+    expectedActiveBingDateKey,
   } = {}) {
     const incomingList = Array.isArray(items) ? items : [];
     const now = Date.now();
@@ -945,6 +961,11 @@
       }
 
       const sortedAll = Array.from(byId.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      const currentSelectionVersion = Number.isInteger(state.bingSelectionVersion) ? state.bingSelectionVersion : 0;
+      const selectionChanged = (expectedSelectionVersion !== undefined && currentSelectionVersion !== expectedSelectionVersion)
+        || (expectedActiveBingDateKey !== undefined && state.activeBingDateKey !== expectedActiveBingDateKey);
+      const allowAutoAdvance = Boolean(manual) || state.bingAutoDaily !== false;
+
       let nextActiveDateKey = state.activeBingDateKey;
       const effectiveTodayKey = (todayDateKey && sortedAll.some((item) => item.dateKey === todayDateKey))
         ? todayDateKey
@@ -953,6 +974,8 @@
         nextActiveDateKey = activateDateKey;
       } else if (
         activateTodayIfViewingBing
+        && allowAutoAdvance
+        && !selectionChanged
         && effectiveTodayKey
         && state.bgMode === 'wallpaper'
         && state.wallpaperSource === 'bing'
@@ -960,7 +983,6 @@
       ) {
         const shouldAdvanceToToday = !state.activeBingDateKey
           || !prevActiveRec
-          || !isSafeImageAsset(prevActiveRec.data)
           || (prevLatestDateKey && state.activeBingDateKey === prevLatestDateKey);
         if (shouldAdvanceToToday) {
           nextActiveDateKey = effectiveTodayKey;
@@ -1059,6 +1081,7 @@
       const prevActiveDateKey = state.activeBingDateKey;
       const prevSource = state.wallpaperSource;
       const prevMode = state.bgMode;
+      const prevEnabled = state.bingEnabled;
       for (const key of allowed) {
         if (!Object.hasOwn(patch, key)) continue;
         if (state[key] !== patch[key]) {
@@ -1067,6 +1090,14 @@
         }
       }
       if (!changed) return { changed: false };
+      if (
+        state.activeBingDateKey !== prevActiveDateKey
+        || state.wallpaperSource !== prevSource
+        || state.bgMode !== prevMode
+        || state.bingEnabled !== prevEnabled
+      ) {
+        bumpSelectionVersion(state);
+      }
       if (
         state.activeBingDateKey !== prevActiveDateKey
         || (state.wallpaperSource === 'bing' && prevSource !== 'bing')

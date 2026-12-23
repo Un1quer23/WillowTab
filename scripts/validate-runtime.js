@@ -1744,10 +1744,16 @@ async function assertBingResumeAndCompliance() {
             hasData: Boolean(existingById.get(item.id)?.hasData),
           }));
           if (opts.syncDate) sharedSettings.bingLastSyncDate = opts.syncDate;
+          const curSelVer = Number.isInteger(sharedSettings.bingSelectionVersion) ? sharedSettings.bingSelectionVersion : 0;
+          const selectionChanged = (opts.expectedSelectionVersion !== undefined && curSelVer !== opts.expectedSelectionVersion)
+            || (opts.expectedActiveBingDateKey !== undefined && sharedSettings.activeBingDateKey !== opts.expectedActiveBingDateKey);
+          const allowAutoAdvance = Boolean(opts.manual) || sharedSettings.bingAutoDaily !== false;
           if (opts.activateDateKey) {
             sharedSettings.activeBingDateKey = opts.activateDateKey;
           } else if (
             opts.activateTodayIfViewingBing
+            && allowAutoAdvance
+            && !selectionChanged
             && sharedSettings.bgMode === 'wallpaper'
             && sharedSettings.wallpaperSource === 'bing'
             && sharedSettings.bingEnabled !== false
@@ -1757,7 +1763,6 @@ async function assertBingResumeAndCompliance() {
               todayKey
               && (!sharedSettings.activeBingDateKey
                 || !prevActive
-                || !prevActive.hasData
                 || (prevLatestKey && sharedSettings.activeBingDateKey === prevLatestKey))
             ) {
               sharedSettings.activeBingDateKey = todayKey;
@@ -1772,7 +1777,19 @@ async function assertBingResumeAndCompliance() {
           return { changed: true, state: structuredClone(sharedSettings) };
         },
         async setBingConfig(patch) {
+          const prevKey = sharedSettings.activeBingDateKey;
+          const prevSrc = sharedSettings.wallpaperSource;
+          const prevMode = sharedSettings.bgMode;
+          const prevEnabled = sharedSettings.bingEnabled;
           Object.assign(sharedSettings, patch);
+          if (
+            sharedSettings.activeBingDateKey !== prevKey
+            || sharedSettings.wallpaperSource !== prevSrc
+            || sharedSettings.bgMode !== prevMode
+            || sharedSettings.bingEnabled !== prevEnabled
+          ) {
+            sharedSettings.bingSelectionVersion = (Number(sharedSettings.bingSelectionVersion) || 0) + 1;
+          }
           applyLibrary(sharedSettings);
           return { changed: true, state: structuredClone(sharedSettings) };
         },
@@ -2390,6 +2407,44 @@ async function assertBingResumeAndCompliance() {
     assert.strictEqual(world.calls.toasts[0]?.msg, 'error.wallpaperStorageUnavailable', 'Manual refresh must notify user when storage is unavailable');
     assert.strictEqual(world.calls.toasts[0]?.opts?.isError, true);
   }
+
+  // Case 13 (Round3 P2-1): Turning off ONLY bingAutoDaily while awaiting auto-sync feed must keep cached yesterday wallpaper with 0 image downloads
+  {
+    let markFeedStarted;
+    let releaseFeed;
+    const feedStarted = new Promise((resolve) => { markFeedStarted = resolve; });
+    const feedGate = new Promise((resolve) => { releaseFeed = resolve; });
+    const world = createSharedWorld({
+      initialSettings: {
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+        bingAutoDaily: true,
+        bingLastSyncDate: '20261222',
+        activeBingDateKey: '20261222',
+        bingSelectionVersion: 1,
+        wallpapers: [],
+        onlineWallpapers: [
+          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/t1.jpg', hasData: true },
+        ],
+      },
+      async onFetchFeed({ defaultFeed }) {
+        markFeedStarted();
+        await feedGate;
+        return defaultFeed.slice(0, 2);
+      },
+    });
+    const tab = world.createTab();
+    const runPromise = tab.api.maybeAutoSyncOnStartup();
+    await feedStarted;
+    world.sharedSettings.bingAutoDaily = false;
+    tab.settings.bingAutoDaily = false;
+    releaseFeed();
+    await runPromise;
+    assert.strictEqual(world.calls.fetchFeed, 1);
+    assert.deepStrictEqual(world.calls.downloads, [], 'Closing bingAutoDaily while awaiting auto-sync feed must make 0 image downloads');
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261222', 'Cached yesterday wallpaper must remain selected');
+  }
 }
 
 async function assertBingLibraryRotation() {
@@ -2636,6 +2691,68 @@ async function assertBingLibraryRotation() {
     createdAt: Date.now(),
   }, legacyDataUrl, false);
   assert.strictEqual(dupAgainstLegacy.duplicate, true, 'New Blob import must deduplicate against legacy data: string record');
+
+  // Verify real assets.js transaction guards for Round 3 P2-1 & P2-2:
+  // 1) Auto-sync upsert (manual=false) when bingAutoDaily=false must NOT advance activeBingDateKey from cached yesterday to new today
+  await assets.setBingConfig({
+    bingEnabled: true,
+    wallpaperSource: 'bing',
+    bgMode: 'wallpaper',
+    bingAutoDaily: false,
+    activeBingDateKey: dk1,
+  });
+  const libBeforeAutoUpsert = await assets.getLibrary();
+  const autoUpsertRes = await assets.upsertOnlineWallpapers([
+    { id: `bing:${dk0}`, provider: 'bing', dateKey: dk0, title: 'Day 0', imageUrl: 'https://www.bing.com/d0.jpg' },
+    { id: `bing:${dk1}`, provider: 'bing', dateKey: dk1, title: 'Day 1', imageUrl: 'https://www.bing.com/d1.jpg' },
+  ], {
+    syncDate: dk0,
+    activateTodayIfViewingBing: true,
+    todayDateKey: dk0,
+    manual: false,
+    expectedSelectionVersion: libBeforeAutoUpsert.bingSelectionVersion,
+    expectedActiveBingDateKey: dk1,
+  });
+  assert.strictEqual(
+    autoUpsertRes.state.activeBingDateKey,
+    dk1,
+    'Auto-sync upsert with bingAutoDaily=false must keep existing cached activeBingDateKey',
+  );
+
+  // 2) Manual refresh started while viewing today (dk0), then user selects uncached older date (dk3) -> feed returning first must keep dk3
+  const dk3 = formatDateKey(3);
+  await assets.setBingConfig({ bingAutoDaily: true, activeBingDateKey: dk0 });
+  await assets.upsertOnlineWallpapers([
+    { id: `bing:${dk0}`, provider: 'bing', dateKey: dk0, title: 'Day 0', imageUrl: 'https://www.bing.com/d0.jpg' },
+    { id: `bing:${dk3}`, provider: 'bing', dateKey: dk3, title: 'Day 3 Uncached', imageUrl: 'https://www.bing.com/d3.jpg' },
+  ], { syncDate: dk0 });
+  const beforeManualRefresh = await assets.getLibrary();
+  const beforeVersion = beforeManualRefresh.bingSelectionVersion;
+  const beforeDateKey = beforeManualRefresh.activeBingDateKey;
+  assert.strictEqual(beforeDateKey, dk0);
+  // User selects uncached dk3 while refresh feed request is in flight
+  const afterUserPick = await assets.setBingConfig({ activeBingDateKey: dk3 });
+  assert(
+    afterUserPick.state.bingSelectionVersion > beforeVersion,
+    'Selecting another Bing wallpaper must increment bingSelectionVersion',
+  );
+  // Feed returns BEFORE dk3 image finishes downloading
+  const manualUpsertRes = await assets.upsertOnlineWallpapers([
+    { id: `bing:${dk0}`, provider: 'bing', dateKey: dk0, title: 'Day 0', imageUrl: 'https://www.bing.com/d0.jpg' },
+    { id: `bing:${dk3}`, provider: 'bing', dateKey: dk3, title: 'Day 3 Uncached', imageUrl: 'https://www.bing.com/d3.jpg' },
+  ], {
+    syncDate: dk0,
+    activateTodayIfViewingBing: true,
+    todayDateKey: dk0,
+    manual: true,
+    expectedSelectionVersion: beforeVersion,
+    expectedActiveBingDateKey: beforeDateKey,
+  });
+  assert.strictEqual(
+    manualUpsertRes.state.activeBingDateKey,
+    dk3,
+    'Manual refresh feed returning while user-selected older wallpaper is still downloading must keep dk3',
+  );
 }
 
 async function assertStartupPreviewAndPreload() {

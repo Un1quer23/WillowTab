@@ -6761,6 +6761,271 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
     }
   }
 
+  // Helper to create a context with granted Bing permission when testing chrome-store variant
+  async function createVariantBingContext(variantPath) {
+    const isStore = variantPath.startsWith('chrome-store/');
+    if (!isStore) {
+      return setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    }
+    const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    await ctx.addInitScript(() => {
+      localStorage.setItem('willowtab-onboarding-v1', '1');
+      window.chrome = {
+        ...(window.chrome || {}),
+        permissions: {
+          async contains() { return true; },
+          async request() { return true; },
+          async remove() { return true; },
+          onAdded: { addListener() {} },
+          onRemoved: { addListener() {} },
+        },
+      };
+    });
+    return ctx;
+  }
+
+  // 11) Round3 P2-1 (generic + chrome-store): Turning off ONLY bingAutoDaily while awaiting auto-sync feed keeps cached yesterday wallpaper with 0 image requests
+  for (const variantPath of ['newtab.html', 'chrome-store/newtab.html']) {
+    const ctx = await createVariantBingContext(variantPath);
+    let releaseFeed = () => {};
+    try {
+      const yesterday = dateKeys[1];
+      const today = dateKeys[0];
+      await seedBingState(ctx, `${baseUrl}/${variantPath}`, {
+        dateKeys: [yesterday],
+        cachedCount: 1,
+        bingAutoDaily: true,
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+      });
+
+      let markFeedStarted;
+      const feedStarted = new Promise((resolve) => { markFeedStarted = resolve; });
+      const feedGate = new Promise((resolve) => { releaseFeed = resolve; });
+      const imageRequests = [];
+      const feedPayload = {
+        images: [
+          {
+            startdate: today,
+            enddate: today,
+            url: '/th?id=OHR.PR33R3_Today_1920x1080.jpg',
+            title: 'Round3 Today',
+            copyright: 'Round3 Today',
+            copyrightlink: 'https://www.bing.com/search?q=today',
+          },
+          {
+            startdate: yesterday,
+            enddate: yesterday,
+            url: '/th?id=OHR.PR33_0_1920x1080.jpg',
+            title: 'Round3 Yesterday',
+            copyright: 'Round3 Yesterday',
+            copyrightlink: 'https://www.bing.com/search?q=yesterday',
+          },
+        ],
+      };
+      await ctx.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('HPImageArchive.aspx')) {
+          markFeedStarted();
+          await feedGate;
+          await route.fulfill({ status: 200, contentType: 'application/json', headers: corsHeaders, body: JSON.stringify(feedPayload) });
+          return;
+        }
+        imageRequests.push(url);
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+      });
+
+      const page = await ctx.newPage();
+      page.on('pageerror', (err) => errors.push(`pr33-r3-p2-1 (${variantPath}) pageerror: ${err.message}`));
+      await page.goto(`${baseUrl}/${variantPath}`, { waitUntil: 'domcontentloaded' });
+      await withTimeout(feedStarted, 10000, `Round3 P2-1 (${variantPath}) HPImageArchive.aspx request`);
+      await page.waitForFunction((yKey) => {
+        const img = document.querySelector('#newtab-stage img.wallpaper-image.is-ready');
+        return img?.dataset?.wallpaperId === `bing:${yKey}`;
+      }, yesterday, { timeout: 10000 });
+
+      // Only turn off bingAutoDaily, keeping wallpaper mode and Bing source active
+      await openSettings(page);
+      await page.click('#settings-tab-wallpaper');
+      await page.waitForSelector('#bing-auto-daily-toggle:checked');
+      await page.click('#bing-auto-daily-toggle');
+      await waitForAsyncCondition(page, async () => (await window.__wallpaperAssets.getLibrary()).bingAutoDaily === false);
+
+      releaseFeed();
+      await waitForAsyncCondition(page, async () => {
+        const locks = await navigator.locks.query();
+        const lib = await window.__wallpaperAssets.getLibrary();
+        return lib.onlineWallpapers.length === 2
+          && !locks.held.some((l) => l.name === 'willowtab-bing-download');
+      });
+      await page.waitForTimeout(300);
+
+      const afterState = await page.evaluate(async () => {
+        const lib = await window.__wallpaperAssets.getLibrary();
+        const img = document.querySelector('#newtab-stage img.wallpaper-image.is-ready');
+        return {
+          activeBingDateKey: lib.activeBingDateKey,
+          bingAutoDaily: lib.bingAutoDaily,
+          bgMode: lib.bgMode,
+          stageWallpaperId: img?.dataset?.wallpaperId || '',
+        };
+      });
+      assert.strictEqual(
+        imageRequests.length,
+        0,
+        `Round3 P2-1 (${variantPath}): expected 0 image downloads after disabling bingAutoDaily while awaiting feed, got ${JSON.stringify(imageRequests)}`,
+      );
+      assert.strictEqual(afterState.activeBingDateKey, yesterday, `Round3 P2-1 (${variantPath}): activeBingDateKey must remain yesterday`);
+      assert.strictEqual(afterState.stageWallpaperId, `bing:${yesterday}`, `Round3 P2-1 (${variantPath}): displayed wallpaper must remain yesterday`);
+
+      await page.reload({ waitUntil: 'networkidle' });
+      assert.strictEqual(
+        await page.evaluate(async () => (await window.__wallpaperAssets.getLibrary()).activeBingDateKey),
+        yesterday,
+        `Round3 P2-1 (${variantPath}): reloaded tab must still keep yesterday`,
+      );
+    } finally {
+      releaseFeed();
+      await ctx.close();
+    }
+  }
+
+  // 12) Round3 P2-2 (generic + chrome-store, both response orders): Selecting an uncached older wallpaper during refresh must keep it regardless of feed/image order
+  for (const variantPath of ['newtab.html', 'chrome-store/newtab.html']) {
+    for (const order of ['feed-first', 'image-first']) {
+      const ctx = await createVariantBingContext(variantPath);
+      let releaseFeed = () => {};
+      let releaseImage = () => {};
+      try {
+        const today = dateKeys[0];
+        const yesterday = dateKeys[1];
+        await seedBingState(ctx, `${baseUrl}/${variantPath}`, {
+          dateKeys: [today, yesterday],
+          cachedCount: 1, // today cached, yesterday metadata-only
+          bingAutoDaily: false, // prevent automatic background resume before manual refresh
+          bgMode: 'wallpaper',
+          wallpaperSource: 'bing',
+          bingEnabled: true,
+        });
+
+        let markFeedStarted;
+        let markImageStarted;
+        const feedStarted = new Promise((resolve) => { markFeedStarted = resolve; });
+        const imageStarted = new Promise((resolve) => { markImageStarted = resolve; });
+        const feedGate = new Promise((resolve) => { releaseFeed = resolve; });
+        const imageGate = new Promise((resolve) => { releaseImage = resolve; });
+        const yesterdayPng = encodePng(16, 16, () => [32, 148, 96, 255]);
+        const feedPayload = {
+          images: [
+            {
+              startdate: today,
+              enddate: today,
+              url: '/th?id=OHR.PR33_0_1920x1080.jpg',
+              title: 'Bing Day 0',
+              copyright: 'Bing Day 0',
+              copyrightlink: 'https://www.bing.com/search?q=day0',
+            },
+            {
+              startdate: yesterday,
+              enddate: yesterday,
+              url: '/th?id=OHR.PR33_1_1920x1080.jpg',
+              title: 'Bing Day 1',
+              copyright: 'Bing Day 1',
+              copyrightlink: 'https://www.bing.com/search?q=day1',
+            },
+          ],
+        };
+        await ctx.route('https://www.bing.com/**', async (route) => {
+          const url = route.request().url();
+          if (url.includes('HPImageArchive.aspx')) {
+            markFeedStarted();
+            await feedGate;
+            await route.fulfill({ status: 200, contentType: 'application/json', headers: corsHeaders, body: JSON.stringify(feedPayload) });
+            return;
+          }
+          if (url.includes('OHR.PR33_1_')) {
+            markImageStarted();
+            await imageGate;
+            await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: yesterdayPng });
+            return;
+          }
+          await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+        });
+
+        const page = await ctx.newPage();
+        page.on('pageerror', (err) => errors.push(`pr33-r3-p2-2 (${variantPath}/${order}) pageerror: ${err.message}`));
+        await page.goto(`${baseUrl}/${variantPath}`, { waitUntil: 'networkidle' });
+        await openSettings(page);
+        await page.click('#settings-tab-wallpaper');
+        await page.waitForSelector(`#bing-gallery .bing-thumb[data-date-key="${yesterday}"]`);
+
+        // Click Refresh and hold feed response
+        await page.click('#bing-refresh-btn');
+        await withTimeout(feedStarted, 10000, `Round3 P2-2 (${variantPath}/${order}) feed start`);
+
+        // Select uncached yesterday wallpaper and hold its image download
+        await page.click(`#bing-gallery .bing-thumb[data-date-key="${yesterday}"] [data-bing-action="activate"]`);
+        await withTimeout(imageStarted, 10000, `Round3 P2-2 (${variantPath}/${order}) yesterday image start`);
+        await waitForAsyncCondition(page, async (yKey) => (await window.__wallpaperAssets.getLibrary()).activeBingDateKey === yKey, yesterday);
+
+        if (order === 'feed-first') {
+          releaseFeed();
+          // Give upsertOnlineWallpapers time to commit while yesterday image is still paused
+          await page.waitForTimeout(250);
+          const midCheck = await page.evaluate(async (yKey) => {
+            const lib = await window.__wallpaperAssets.getLibrary();
+            const activeCard = document.querySelector('#bing-gallery .bing-thumb.active');
+            return {
+              libDateKey: lib.activeBingDateKey,
+              cardDateKey: activeCard?.dataset?.dateKey || '',
+              expected: yKey,
+            };
+          }, yesterday);
+          assert.strictEqual(
+            midCheck.libDateKey,
+            yesterday,
+            `Round3 P2-2 (${variantPath}/feed-first): feed returning before image must NOT revert activeBingDateKey (${JSON.stringify(midCheck)})`,
+          );
+          assert.strictEqual(
+            midCheck.cardDateKey,
+            yesterday,
+            `Round3 P2-2 (${variantPath}/feed-first): active Bing card must stay on yesterday (${JSON.stringify(midCheck)})`,
+          );
+          releaseImage();
+        } else {
+          releaseImage();
+          await waitForAsyncCondition(page, async (yKey) => {
+            const lib = await window.__wallpaperAssets.getLibrary();
+            return lib.onlineWallpapers.find((item) => item.dateKey === yKey)?.hasData === true;
+          }, yesterday);
+          releaseFeed();
+        }
+
+        await page.waitForFunction(() => document.getElementById('bing-refresh-btn')?.disabled === false, undefined, { timeout: 10000 });
+        await waitForAsyncCondition(page, async (yKey) => {
+          const lib = await window.__wallpaperAssets.getLibrary();
+          const img = document.querySelector('#newtab-stage img.wallpaper-image.is-ready');
+          return lib.activeBingDateKey === yKey
+            && lib.onlineWallpapers.find((item) => item.dateKey === yKey)?.hasData === true
+            && img?.dataset?.wallpaperId === `bing:${yKey}`;
+        }, yesterday);
+
+        await page.reload({ waitUntil: 'networkidle' });
+        const reloadedKey = await page.evaluate(async () => (await window.__wallpaperAssets.getLibrary()).activeBingDateKey);
+        assert.strictEqual(
+          reloadedKey,
+          yesterday,
+          `Round3 P2-2 (${variantPath}/${order}): reloaded tab must preserve selected yesterday wallpaper`,
+        );
+      } finally {
+        releaseFeed();
+        releaseImage();
+        await ctx.close();
+      }
+    }
+  }
+
   console.log('#pr33-review regressions passed');
 }
 

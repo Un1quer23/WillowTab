@@ -410,7 +410,12 @@ export function initWallpaperBing({
     return { hadFailure };
   }
 
-  async function runBingSyncOrResume({ manual = false, activeOnly = false } = {}) {
+  async function runBingSyncOrResume({
+    manual = false,
+    activeOnly = false,
+    expectedSelectionVersion,
+    expectedActiveBingDateKey,
+  } = {}) {
     if (!manual && (syncingFeed || queuedAutoSync || pendingManualPromise)) return false;
     if (!savedBingEnabled().enabled) return false;
     const prePerm = await bingWallpaperProvider.hasPermission();
@@ -531,6 +536,13 @@ export function initWallpaperBing({
         activeAbortControllers.add(controller);
         syncUI();
 
+        const baseSelectionVersion = expectedSelectionVersion !== undefined
+          ? expectedSelectionVersion
+          : (Number.isInteger(settings.bingSelectionVersion) ? settings.bingSelectionVersion : undefined);
+        const baseActiveBingDateKey = expectedActiveBingDateKey !== undefined
+          ? expectedActiveBingDateKey
+          : (typeof settings.activeBingDateKey === 'string' ? settings.activeBingDateKey : undefined);
+
         try {
           const fetchedItems = await bingWallpaperProvider.fetchFeed(currentLang(), controller.signal);
           if (controller.signal.aborted || !(await verifyLiveEnabled())) return false;
@@ -541,6 +553,9 @@ export function initWallpaperBing({
             syncDate: getLocalDateKey(),
             activateTodayIfViewingBing: true,
             todayDateKey: todayKey,
+            manual,
+            expectedSelectionVersion: baseSelectionVersion,
+            expectedActiveBingDateKey: baseActiveBingDateKey,
           }), false);
           if (!upsertResult?.state || controller.signal.aborted) {
             if (!upsertResult?.state && manual && !controller.signal.aborted) {
@@ -634,7 +649,18 @@ export function initWallpaperBing({
   function syncBingFeed(options = {}) {
     if (options.manual) {
       if (pendingManualPromise) return pendingManualPromise;
-      const task = runBingSyncOrResume({ ...options, manual: true }).finally(() => {
+      const expectedSelectionVersion = Number.isInteger(settings.bingSelectionVersion)
+        ? settings.bingSelectionVersion
+        : undefined;
+      const expectedActiveBingDateKey = typeof settings.activeBingDateKey === 'string'
+        ? settings.activeBingDateKey
+        : undefined;
+      const task = runBingSyncOrResume({
+        ...options,
+        manual: true,
+        expectedSelectionVersion,
+        expectedActiveBingDateKey,
+      }).finally(() => {
         if (pendingManualPromise === task) pendingManualPromise = null;
         syncUI();
       });
