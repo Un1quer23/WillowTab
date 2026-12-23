@@ -6,6 +6,7 @@ import {
 import { showToast } from './toast.js';
 import {
   BING_HOST_PATTERN,
+  BING_HOST_PATTERNS,
   bingWallpaperProvider,
   getLocalDateKey,
 } from './wallpaper-providers/bing.js';
@@ -119,6 +120,7 @@ export function initWallpaperBing({
 
   let permissionRequestPending = false;
   let disablingBing = false;
+  let updatingBingEnabled = false;
   let syncingFeed = false;
   let queuedAutoSync = false;
   let pendingManualPromise = null;
@@ -447,7 +449,7 @@ export function initWallpaperBing({
       const activeWaiters = new Set();
       const promise = (async () => {
         if (sharedController.signal.aborted || !(await verifyLiveEnabled())) return null;
-        const asset = await bingWallpaperProvider.downloadImage(item, sharedController.signal);
+        const asset = await bingWallpaperProvider.downloadImage(item, sharedController.signal, { lang: currentLang() });
         if (sharedController.signal.aborted || !(await verifyLiveEnabled())) return null;
         await ensureLibrary();
         const result = await wallpaperAssets.setOnlineWallpaperAsset(item.id, asset);
@@ -964,12 +966,15 @@ export function initWallpaperBing({
 
   async function refreshAvailability() {
     const checkId = ++availabilityCheckId;
+    if (updatingBingEnabled || permissionRequestPending || disablingBing) {
+      return;
+    }
     const { enabled } = savedBingEnabled();
     if (!enabled) {
       abortAllSync();
     }
     const perm = !isChromeStore || await bingWallpaperProvider.hasPermission();
-    if (checkId !== availabilityCheckId) return;
+    if (checkId !== availabilityCheckId || updatingBingEnabled || permissionRequestPending || disablingBing) return;
     hasGrantedPermission = perm;
     const effective = enabled && perm;
 
@@ -978,6 +983,7 @@ export function initWallpaperBing({
     }
     try {
       await ensureLibrary();
+      if (checkId !== availabilityCheckId || updatingBingEnabled || permissionRequestPending || disablingBing) return;
       const needsResetSource = !effective && settings.wallpaperSource === 'bing';
       if (settings.bingEnabled !== effective || needsResetSource) {
         await updateLibrary(() => wallpaperAssets.setBingConfig({ bingEnabled: effective }), false);
@@ -987,23 +993,24 @@ export function initWallpaperBing({
   }
 
   async function setBingEnabled(turningOn) {
-    if (permissionRequestPending || disablingBing) return;
+    if (permissionRequestPending || disablingBing || updatingBingEnabled) return;
+    updatingBingEnabled = true;
     try {
       if (!isChromeStore) {
-        preferences.write('bingEnabled', turningOn);
         if (!turningOn) {
+          preferences.write('bingEnabled', false);
           abortAllSync();
           broadcastBingControl('disable');
-        }
-        await ensureLibrary();
-        if (!turningOn) {
+          await ensureLibrary();
           await updateLibrary(() => wallpaperAssets.setBingConfig({ bingEnabled: false }), false);
           abortAllSync();
           onSyncUI();
           return;
         }
-
+        await ensureLibrary();
         const isFirstEnable = !settings.bingHasEverEnabled;
+        preferences.write('bingEnabled', true);
+
         const patch = isFirstEnable
           ? {
             bingEnabled: true,
@@ -1021,6 +1028,7 @@ export function initWallpaperBing({
             bgMode: 'wallpaper',
           };
         await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
+        updatingBingEnabled = false;
         onSyncUI();
         if (isFirstEnable || canAutoNetwork(settings)) {
           await syncBingFeed({ manual: false, userInitiated: isFirstEnable || settings.bingSwitchMode === 'daily' });
@@ -1093,6 +1101,7 @@ export function initWallpaperBing({
           };
         await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
         permissionRequestPending = false;
+        updatingBingEnabled = false;
         onSyncUI();
         if (isFirstEnable || canAutoNetwork(settings)) {
           await syncBingFeed({ manual: false, userInitiated: isFirstEnable || settings.bingSwitchMode === 'daily' });
@@ -1104,6 +1113,7 @@ export function initWallpaperBing({
     } finally {
       permissionRequestPending = false;
       disablingBing = false;
+      updatingBingEnabled = false;
       await refreshAvailability();
     }
   }
@@ -1671,14 +1681,16 @@ export function initWallpaperBing({
     }
   });
 
+  const bingHostPatterns = Array.isArray(BING_HOST_PATTERNS) ? BING_HOST_PATTERNS : [BING_HOST_PATTERN];
+
   if (permissionApi?.onAdded?.addListener) {
     permissionApi.onAdded.addListener((perms) => {
-      if (!perms?.origins || perms.origins.includes(BING_HOST_PATTERN)) refreshAvailability();
+      if (!perms?.origins || perms.origins.some((origin) => bingHostPatterns.includes(origin))) refreshAvailability();
     });
   }
   if (permissionApi?.onRemoved?.addListener) {
     permissionApi.onRemoved.addListener((perms) => {
-      if (!perms?.origins || perms.origins.includes(BING_HOST_PATTERN)) {
+      if (!perms?.origins || perms.origins.some((origin) => bingHostPatterns.includes(origin))) {
         hasGrantedPermission = false;
         abortAllSync();
         refreshAvailability();

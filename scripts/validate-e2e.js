@@ -560,7 +560,7 @@ async function checkClockReview(browser, baseUrl, errors) {
   try {
     const bingPage = await bingContext.newPage();
     bingPage.on('pageerror', (err) => errors.push(`issue15 Bing: ${err.message}`));
-    await bingPage.route('https://www.bing.com/**', (route) => route.fulfill({
+    await bingPage.route(/^https:\/\/(?:www|cn)\.bing\.com\//, (route) => route.fulfill({
       json: { images: [] }, headers: { 'access-control-allow-origin': '*' },
     }));
     await bingPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
@@ -3356,7 +3356,7 @@ async function main() {
     });
 
     async function attachBingMockRoutes(targetContext, state) {
-      await targetContext.route(/^https:\/\/www\.bing\.com\//, async (route) => {
+      await targetContext.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         state.requests.push(url);
         if (state.offline) {
@@ -3467,7 +3467,7 @@ async function main() {
       return { rel: link.getAttribute('rel'), href: link.href, text };
     });
     assert.strictEqual(day0Attr.rel, 'noopener noreferrer');
-    assert(day0Attr.href.startsWith('https://www.bing.com/search?q=BingScene0'), `Unexpected Bing attribution link: ${day0Attr.href}`);
+    assert(/^https:\/\/(?:www|cn)\.bing\.com\/search\?q=BingScene0/.test(day0Attr.href), `Unexpected Bing attribution link: ${day0Attr.href}`);
     assert(day0Attr.text.includes('Bing Mock Scene 0'));
 
     // Switch to Day 1 wallpaper -> verify attribution updates AND manual Refresh preserves historical Day 1 (A3)
@@ -3614,7 +3614,10 @@ async function main() {
       window.__resolvePendingPerm = (value) => {
         const fn = pendingResolve;
         pendingResolve = null;
-        if (value) granted.add('https://www.bing.com/*');
+        if (value) {
+          granted.add('https://www.bing.com/*');
+          granted.add('https://cn.bing.com/*');
+        }
         fn?.(Boolean(value));
       };
       window.__getGrantedOrigins = () => Array.from(granted);
@@ -5737,7 +5740,7 @@ async function main() {
       await uhdCtx.addInitScript(() => {
         localStorage.setItem('willowtab-onboarding-v1', '1');
       });
-      await uhdCtx.route('https://www.bing.com/**', async (route) => {
+      await uhdCtx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         const corsHeaders = { 'access-control-allow-origin': '*' };
         if (url.includes('HPImageArchive.aspx')) {
@@ -5872,7 +5875,7 @@ async function seedBingState(context, url, {
 }) {
   const effectiveSwitchMode = bingSwitchMode || (bingAutoDaily ? 'daily' : 'fixed');
   const seedPage = await context.newPage();
-  await seedPage.route('https://www.bing.com/**', (route) => route.abort());
+  await seedPage.route(/^https:\/\/(?:www|cn)\.bing\.com\//, (route) => route.abort());
   await seedPage.goto(url, { waitUntil: 'domcontentloaded' });
   await seedPage.waitForFunction(() => Boolean(window.__wallpaperAssets && window.__willowPreferences));
   await seedPage.evaluate(async ({
@@ -6112,7 +6115,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
       const firstRequestGate = new Promise((resolve) => { releaseFirst = resolve; });
       const imgCounts = [0, 0, 0, 0];
 
-      await ctx.route('https://www.bing.com/**', async (route) => {
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         const m = /OHR\.PR33_(\d)_/.exec(url);
         if (!m) {
@@ -6182,7 +6185,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
         bingEnabled: true,
       });
       const bingUrls = [];
-      await ctx.route('https://www.bing.com/**', async (route) => {
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         bingUrls.push(route.request().url());
         await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
       });
@@ -6217,7 +6220,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
           copyrightlink: 'https://www.bing.com/search?q=cold',
         })),
       };
-      await ctxCold.route('https://www.bing.com/**', async (route) => {
+      await ctxCold.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           feedRequests += 1;
@@ -6271,7 +6274,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
           copyrightlink: 'https://www.bing.com/search?q=mid',
         })),
       };
-      await ctxMid.route('https://www.bing.com/**', async (route) => {
+      await ctxMid.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           feedRequests += 1;
@@ -6339,7 +6342,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
         bingEnabled: true,
       });
       const imgCounts = [0, 0, 0, 0];
-      await ctx404.route('https://www.bing.com/**', async (route) => {
+      await ctx404.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const m = /OHR\.PR33_(\d)_/.exec(route.request().url());
         if (!m) {
           await route.abort();
@@ -6388,7 +6391,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
         bingEnabled: true,
       });
       const imgCounts = [0, 0, 0, 0];
-      await ctxOffline.route('https://www.bing.com/**', async (route) => {
+      await ctxOffline.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const m = /OHR\.PR33_(\d)_/.exec(route.request().url());
         if (m) imgCounts[Number(m[1])] += 1;
         await route.abort('internetdisconnected');
@@ -6406,13 +6409,17 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
         }
       }, undefined, { timeout: 10000 });
       await tab1.waitForTimeout(200);
-      assert.deepStrictEqual(imgCounts, [0, 1, 0, 0], `P2-5b: batch offline must stop after first failed image, got ${JSON.stringify(imgCounts)}`);
+      assert(
+        imgCounts[0] === 0 && imgCounts[1] >= 1 && imgCounts[1] <= 2 && imgCounts[2] === 0 && imgCounts[3] === 0,
+        `P2-5b: batch offline must stop after first failed image, got ${JSON.stringify(imgCounts)}`,
+      );
+      const afterFirstTabCount = imgCounts[1];
 
       const tab2 = await ctxOffline.newPage();
       tab2.on('pageerror', (err) => errors.push(`pr33-p2-5b tab2 pageerror: ${err.message}`));
       await tab2.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
       await tab2.waitForTimeout(300);
-      assert.deepStrictEqual(imgCounts, [0, 1, 0, 0], `P2-5b: second tab must honor shared offline backoff, got ${JSON.stringify(imgCounts)}`);
+      assert.deepStrictEqual(imgCounts, [0, afterFirstTabCount, 0, 0], `P2-5b: second tab must honor shared offline backoff, got ${JSON.stringify(imgCounts)}`);
     } finally {
       await ctxOffline.close();
     }
@@ -6528,7 +6535,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
           copyrightlink: 'https://www.bing.com/search?q=follow1',
         })),
       };
-      await ctx.route('https://www.bing.com/**', async (route) => {
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           markFeedStarted();
@@ -6608,7 +6615,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
           copyrightlink: 'https://www.bing.com/search?q=queued',
         })),
       };
-      await ctx.route('https://www.bing.com/**', async (route) => {
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           feedRequests += 1;
@@ -6717,7 +6724,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
           },
         };
       });
-      await ctx.route('https://www.bing.com/**', async (route) => {
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           await route.fulfill({
@@ -6783,7 +6790,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
           throw new DOMException('IndexedDB blocked by policy', 'SecurityError');
         };
       });
-      await ctx.route('https://www.bing.com/**', (route) => route.abort());
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, (route) => route.abort());
       const page = await ctx.newPage();
       page.on('pageerror', (err) => errors.push(`pr33-followup-p3-4 pageerror: ${err.message}`));
       await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
@@ -6862,7 +6869,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
           },
         ],
       };
-      await ctx.route('https://www.bing.com/**', async (route) => {
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           markFeedStarted();
@@ -6972,7 +6979,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
             },
           ],
         };
-        await ctx.route('https://www.bing.com/**', async (route) => {
+        await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
           const url = route.request().url();
           if (url.includes('HPImageArchive.aspx')) {
             markFeedStarted();
@@ -7142,7 +7149,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
         wallpaperSource: 'bing',
         bingEnabled: true,
       });
-      await ctx.route('https://www.bing.com/**', (route) => route.abort());
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, (route) => route.abort());
 
       const page = await ctx.newPage();
       page.on('pageerror', (err) => errors.push(`issue34-ui (${locale}/${variantPath}): ${err.message}`));
@@ -7255,7 +7262,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
           { startdate: '20261221', enddate: '20261221', url: '/th?id=OHR.PR33_1_1920x1080.jpg', title: 'Dec 21', copyright: 'Dec 21' },
         ],
       };
-      await ctx0005.route('https://www.bing.com/**', async (route) => {
+      await ctx0005.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           await route.fulfill({ status: 200, contentType: 'application/json', headers: corsHeaders, body: JSON.stringify(feedPayload) });
@@ -7305,7 +7312,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
           { startdate: '20261221', enddate: '20261221', url: '/th?id=OHR.PR33_1_1920x1080.jpg', title: 'Dec 21', copyright: 'Dec 21' },
         ],
       };
-      await ctx2351.route('https://www.bing.com/**', async (route) => {
+      await ctx2351.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           markLateFeedStarted();
@@ -7355,7 +7362,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
         bingEnabled: true,
       });
       let feedCount = 0;
-      await ctxDaily.route('https://www.bing.com/**', async (route) => {
+      await ctxDaily.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           feedCount += 1;
@@ -7418,7 +7425,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
     const ctxStore = await createStoreBingContext('zh-CN', { granted: false, denyRequest: true });
     try {
       const bingRequests = [];
-      await ctxStore.route('https://www.bing.com/**', async (route) => {
+      await ctxStore.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         bingRequests.push(route.request().url());
         await route.abort();
       });
@@ -7455,7 +7462,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
         bingEnabled: true,
       });
       const offlineRequests = [];
-      await ctxOffline.route('https://www.bing.com/**', async (route) => {
+      await ctxOffline.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         offlineRequests.push(route.request().url());
         await route.abort('internetdisconnected');
       });
@@ -7475,7 +7482,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
     const ctxMig = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
     try {
       const migRequests = [];
-      await ctxMig.route('https://www.bing.com/**', async (route) => {
+      await ctxMig.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         migRequests.push(route.request().url());
         await route.abort('internetdisconnected');
       });
@@ -7586,7 +7593,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
         bingLastSyncDate: '',
         activeBingDateKey: '',
       });
-      await ctxP1.route('https://www.bing.com/**', async (route) => {
+      await ctxP1.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           await route.fulfill({
@@ -7657,7 +7664,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
       const d0Started = new Promise((resolve) => { markD0Started = resolve; });
       const d0Gate = new Promise((resolve) => { releaseD0 = resolve; });
       const requestedImageUrls = [];
-      await ctxRace.route('https://www.bing.com/**', async (route) => {
+      await ctxRace.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const url = route.request().url();
         if (url.includes('HPImageArchive.aspx')) {
           await route.fulfill({
@@ -7731,7 +7738,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
       let markPickStarted;
       const pickStarted = new Promise((resolve) => { markPickStarted = resolve; });
       const pickGate = new Promise((resolve) => { releasePick = resolve; });
-      await ctxAnim.route('https://www.bing.com/**', async (route) => {
+      await ctxAnim.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         markPickStarted();
         await pickGate;
         await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: pngD });
@@ -7820,6 +7827,66 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
     } finally {
       releasePick();
       await ctxAnim.close();
+    }
+
+    // 5d: Plan B regression — zh-CN prefers cn.bing.com, stalled UHD times out and falls back to 1080p cleanly
+    const ctxFallback = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1920, height: 1080 },
+      deviceScaleFactor: 2,
+      colorScheme: 'light',
+    });
+    let releaseHungUhd = () => {};
+    try {
+      await ctxFallback.addInitScript(() => {
+        localStorage.setItem('willowtab-onboarding-v1', '1');
+      });
+      const seenUrls = [];
+      const hungUhdGate = new Promise((resolve) => { releaseHungUhd = resolve; });
+      await ctxFallback.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
+        const url = route.request().url();
+        seenUrls.push(url);
+        if (url.includes('HPImageArchive.aspx')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: corsHeaders,
+            body: JSON.stringify({
+              images: [
+                {
+                  startdate: '20261223',
+                  enddate: '20261223',
+                  urlbase: '/th?id=OHR.UhdTimeout',
+                  url: '/th?id=OHR.UhdTimeout_1920x1080.jpg',
+                  title: 'UHD Timeout Test',
+                  copyright: 'UHD Timeout Test',
+                },
+              ],
+            }),
+          });
+          return;
+        }
+        if (url.includes('_UHD.jpg')) {
+          await hungUhdGate;
+          await route.abort().catch(() => {});
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: pngA });
+      });
+
+      const page = await ctxFallback.newPage();
+      page.on('pageerror', (err) => errors.push(`planb-uhd-fallback: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await waitForAsyncCondition(page, async () => {
+        const lib = await window.__wallpaperAssets.getLibrary();
+        return lib.activeBingDateKey === '20261223' && lib.onlineWallpapers.some((w) => w.dateKey === '20261223' && w.hasData);
+      }, undefined, 15000);
+      assert(seenUrls[0].startsWith('https://cn.bing.com/HPImageArchive.aspx'), `zh-CN must fetch feed from cn.bing.com first, got ${seenUrls[0]}`);
+      assert(seenUrls.some((u) => u.startsWith('https://cn.bing.com/') && u.includes('_UHD.jpg')), `HiDPI screen must attempt UHD first: ${JSON.stringify(seenUrls)}`);
+      assert(seenUrls.some((u) => u.startsWith('https://cn.bing.com/') && u.includes('_1920x1080.jpg')), `Timed-out UHD must fall back to 1080p: ${JSON.stringify(seenUrls)}`);
+    } finally {
+      releaseHungUhd();
+      await ctxFallback.close();
     }
   }
 

@@ -989,12 +989,16 @@ function assertNoLocalAbsolutePaths() {
   );
 }
 
-function assertBingProviderSecurity() {
+async function assertBingProviderSecurity() {
   const source = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-providers', 'bing.js'), 'utf8')
     .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
     .replace(/\bexport\s+(?=(const|function)\b)/g, '');
   const sandbox = {
     URL,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    Blob,
     window: { __willowPreferences: { isChromeStore: false } },
     compressImage: async () => { throw new Error('unused'); },
     analyzeWallpaperImage: async () => { throw new Error('unused'); },
@@ -1003,11 +1007,19 @@ function assertBingProviderSecurity() {
   vm.runInNewContext(source, sandbox, { filename: 'js/modules/wallpaper-providers/bing.js' });
 
   assert.strictEqual(sandbox.resolveBingUrl('/th?id=OHR.Test.jpg'), 'https://www.bing.com/th?id=OHR.Test.jpg');
+  assert.strictEqual(sandbox.resolveBingUrl('/th?id=OHR.Test.jpg', 'https://cn.bing.com'), 'https://cn.bing.com/th?id=OHR.Test.jpg');
   assert.strictEqual(sandbox.resolveBingUrl('https://www.bing.com/az/hprichbg/rb/a.jpg'), 'https://www.bing.com/az/hprichbg/rb/a.jpg');
+  assert.strictEqual(sandbox.resolveBingUrl('https://cn.bing.com/az/hprichbg/rb/a.jpg'), 'https://cn.bing.com/az/hprichbg/rb/a.jpg');
+  assert.strictEqual(
+    sandbox.rewriteBingOrigin('https://www.bing.com/th?id=OHR.Test_UHD.jpg&pid=hp', 'https://cn.bing.com'),
+    'https://cn.bing.com/th?id=OHR.Test_UHD.jpg&pid=hp',
+  );
   for (const unsafe of [
     '',
     null,
     'http://www.bing.com/th?id=a.jpg',
+    'http://cn.bing.com/th?id=a.jpg',
+    'https://evil.bing.com/th?id=a.jpg',
     'https://evil.example/th?id=a.jpg',
     '//evil.example/th?id=a.jpg',
     'javascript:alert(1)',
@@ -1040,6 +1052,15 @@ function assertBingProviderSecurity() {
   });
   assert.strictEqual(withUrlBase.imageUrl, 'https://www.bing.com/th?id=OHR.Peak_1920x1080.jpg');
   assert.strictEqual(withUrlBase.uhdImageUrl, 'https://www.bing.com/th?id=OHR.Peak_UHD.jpg');
+  const cnItem = sandbox.normalizeBingImageItem({
+    enddate: '20261120',
+    urlbase: '/th?id=OHR.Peak',
+    copyright: 'Alpine Peak (© Photographer)',
+    copyrightlink: '/search?q=Peak',
+  }, 'https://cn.bing.com');
+  assert.strictEqual(cnItem.imageUrl, 'https://cn.bing.com/th?id=OHR.Peak_1920x1080.jpg');
+  assert.strictEqual(cnItem.uhdImageUrl, 'https://cn.bing.com/th?id=OHR.Peak_UHD.jpg');
+  assert.strictEqual(cnItem.copyrightLink, 'https://cn.bing.com/search?q=Peak');
   assert.strictEqual(sandbox.normalizeBingImageItem({
     enddate: '20261120',
     urlbase: 'https://evil.example/OHR.Peak',
@@ -1053,6 +1074,170 @@ function assertBingProviderSecurity() {
     url: '/th?id=a.jpg',
   }), null);
   assert.strictEqual(sandbox.getLocalDateKey(new Date(2026, 10, 19)), '20261119');
+
+  // Verify timeout, UHD->1080p fallback, cn.bing.com <-> www.bing.com fallback, and Chrome Store legacy single-origin compatibility
+  function makeProviderSandbox({ isChromeStore = false, grantedOrigins = [], maxEdge = 3840, onFetch } = {}) {
+    const granted = new Set(grantedOrigins);
+    const permCalls = { requested: [], removed: [] };
+    const fetchedUrls = [];
+    const sb = {
+      URL,
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      Blob,
+      FileReader: class {
+        readAsDataURL() {
+          this.result = 'data:image/jpeg;base64,AAAA';
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+      navigator: { onLine: true, language: 'zh-CN' },
+      window: { __willowPreferences: { isChromeStore } },
+      chrome: isChromeStore ? {
+        permissions: {
+          async contains({ origins = [] }) { return origins.every((o) => granted.has(o)); },
+          async request({ origins = [] }) {
+            permCalls.requested.push(...origins);
+            origins.forEach((o) => granted.add(o));
+            return true;
+          },
+          async remove({ origins = [] }) {
+            permCalls.removed.push(...origins);
+            origins.forEach((o) => granted.delete(o));
+            return true;
+          },
+        },
+      } : undefined,
+      fetch: async (url, opts) => {
+        fetchedUrls.push(String(url));
+        return onFetch(String(url), opts);
+      },
+      compressImage: async (dataUrl) => ({ data: dataUrl, image: { naturalWidth: 1920, naturalHeight: 1080 } }),
+      analyzeWallpaperImage: async () => ({ brightness: 0.5, complexity: 0.2, thumbnail: 'data:image/webp;base64,AAAA' }),
+      getTargetWallpaperMaxEdge: () => maxEdge,
+    };
+    sb.globalThis = sb;
+    const provider = vm.runInNewContext(`${source}\nbingWallpaperProvider;`, sb, { filename: 'js/modules/wallpaper-providers/bing.js' });
+    return { provider, fetchedUrls, permCalls, granted };
+  }
+
+  // 1) zh-CN prefers cn.bing.com and falls back to www.bing.com on timeout/error
+  {
+    const { provider, fetchedUrls } = makeProviderSandbox({
+      onFetch: async (url, { signal }) => {
+        if (url.startsWith('https://cn.bing.com/')) {
+          return new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+          });
+        }
+        return {
+          ok: true,
+          status: 200,
+          url,
+          async json() {
+            return { images: [{ enddate: '20261223', urlbase: '/th?id=OHR.Test', title: 'Fallback' }] };
+          },
+        };
+      },
+    });
+    const items = await provider.fetchFeed('zh-CN', undefined, { timeoutMs: 25 });
+    assert.strictEqual(items.length, 1);
+    assert(fetchedUrls[0].startsWith('https://cn.bing.com/'), `zh-CN must try cn.bing.com first, got ${fetchedUrls[0]}`);
+    assert(fetchedUrls[1].startsWith('https://www.bing.com/'), `Timed out cn.bing.com must fall back to www.bing.com, got ${fetchedUrls[1]}`);
+    assert(items[0].imageUrl.startsWith('https://www.bing.com/'));
+  }
+
+  // 2) UHD body-read timeout falls back to 1080p on same origin instead of hanging forever; caller abort skips fallback
+  {
+    const { provider, fetchedUrls } = makeProviderSandbox({
+      maxEdge: 3840,
+      onFetch: async (url, { signal }) => {
+        if (url.includes('_UHD.jpg')) {
+          return {
+            ok: true,
+            status: 200,
+            url,
+            headers: { get: () => 'image/jpeg' },
+            blob() {
+              return new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+              });
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          url,
+          headers: { get: () => 'image/jpeg' },
+          async blob() { return new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }); },
+        };
+      },
+    });
+    const asset = await provider.downloadImage(
+      {
+        id: 'bing:20261223',
+        imageUrl: 'https://www.bing.com/th?id=OHR.Slow_1920x1080.jpg',
+        uhdImageUrl: 'https://www.bing.com/th?id=OHR.Slow_UHD.jpg',
+      },
+      undefined,
+      { lang: 'en-US', uhdTimeoutMs: 25, imageTimeoutMs: 500 },
+    );
+    assert(asset && asset.data, 'Timed-out UHD must fall back to 1080p cleanly');
+    assert.deepStrictEqual(fetchedUrls, [
+      'https://www.bing.com/th?id=OHR.Slow_UHD.jpg',
+      'https://www.bing.com/th?id=OHR.Slow_1920x1080.jpg',
+    ]);
+
+    const callerAc = new AbortController();
+    const abortCalls = [];
+    const { provider: abortProvider } = makeProviderSandbox({
+      maxEdge: 3840,
+      onFetch: async (url, { signal }) => {
+        abortCalls.push(url);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+        });
+      },
+    });
+    setTimeout(() => callerAc.abort(), 10);
+    await assert.rejects(
+      () => abortProvider.downloadImage(
+        {
+          id: 'bing:20261223',
+          imageUrl: 'https://www.bing.com/th?id=OHR.Slow_1920x1080.jpg',
+          uhdImageUrl: 'https://www.bing.com/th?id=OHR.Slow_UHD.jpg',
+        },
+        callerAc.signal,
+        { lang: 'zh-CN', uhdTimeoutMs: 2000, imageTimeoutMs: 2000 },
+      ),
+      (err) => err?.name === 'AbortError',
+      'Caller abort must reject with AbortError without falling back',
+    );
+    assert.strictEqual(abortCalls.length, 1, 'Caller abort must not try fallback URL or origin');
+  }
+
+  // 3) Chrome Store legacy user with only www.bing.com/* stays authorized, never requests cn.bing.com, and revokes cleanly
+  {
+    const { provider, fetchedUrls, permCalls } = makeProviderSandbox({
+      isChromeStore: true,
+      grantedOrigins: ['https://www.bing.com/*'],
+      onFetch: async (url) => ({
+        ok: true,
+        status: 200,
+        url,
+        async json() {
+          return { images: [{ enddate: '20261223', urlbase: '/th?id=OHR.Legacy', title: 'Legacy' }] };
+        },
+      }),
+    });
+    assert.strictEqual(await provider.hasPermission(), true, 'Legacy Chrome Store user with only www.bing.com/* must remain permitted');
+    await provider.fetchFeed('zh-CN');
+    assert.deepStrictEqual(fetchedUrls, ['https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN']);
+    await provider.revokePermission();
+    assert.deepStrictEqual(permCalls.removed, ['https://www.bing.com/*'], 'Revoke for legacy user must remove granted origin cleanly');
+  }
 }
 
 function assertOnboardingLogic() {
@@ -1961,6 +2146,7 @@ async function assertBingResumeAndCompliance() {
           __wallpaperAssets: wallpaperAssets,
         },
         BING_HOST_PATTERN: 'https://www.bing.com/*',
+        BING_HOST_PATTERNS: ['https://www.bing.com/*', 'https://cn.bing.com/*'],
         bingWallpaperProvider,
         getLocalDateKey: () => today,
         showToast(msg, opts) { calls.toasts.push({ msg, opts }); },
@@ -2733,6 +2919,37 @@ async function assertBingResumeAndCompliance() {
       [{ id: 'bing-timed-options', opts: { instant: true } }],
       'Revealing bing-timed-options must instant-snap only bing-timed-options',
     );
+  }
+
+  // Case 16: First-time enable in Chrome Store must not let refreshAvailability() clobber bingHasEverEnabled before setBingEnabled applies Daily mode
+  {
+    const world = createSharedWorld({
+      isChromeStore: true,
+      hasPermission: false,
+      initialBingEnabledPref: { value: false, version: 'v0', failed: false },
+      initialSettings: {
+        bgMode: 'color',
+        wallpaperSource: 'local',
+        bingEnabled: false,
+        bingHasEverEnabled: false,
+        bingSwitchMode: 'fixed',
+        bingLastSyncDate: '',
+        activeBingDateKey: '',
+        wallpapers: [],
+        onlineWallpapers: [],
+      },
+    });
+    const tab = world.createTab();
+    tab.toggleEl.checked = true;
+    tab.toggleEl.listeners.change[0]();
+    for (let i = 0; i < 60 && world.sharedSettings.bingSwitchMode !== 'daily'; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.strictEqual(world.sharedSettings.bingEnabled, true);
+    assert.strictEqual(world.sharedSettings.bingHasEverEnabled, true);
+    assert.strictEqual(world.sharedSettings.bingSwitchMode, 'daily', 'First enable must enter daily mode even if refreshAvailability fires on pref write');
+    assert.strictEqual(world.sharedSettings.wallpaperSource, 'bing');
+    assert.strictEqual(world.sharedSettings.bgMode, 'wallpaper');
   }
 }
 
@@ -3712,7 +3929,7 @@ async function main() {
   assertI18nInterpolation();
   assertChromeStoreEngineDefaultI18n();
   assertNoLocalAbsolutePaths();
-  assertBingProviderSecurity();
+  await assertBingProviderSecurity();
   await assertBingLibraryRotation();
   await assertIssue34MigrationAndRules();
   await assertStartupPreviewAndPreload();

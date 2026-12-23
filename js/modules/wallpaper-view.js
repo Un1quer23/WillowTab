@@ -351,7 +351,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     if (active.copyrightLink) {
       try {
         const parsed = new URL(active.copyrightLink, 'https://www.bing.com');
-        if (parsed.protocol === 'https:' && parsed.origin === 'https://www.bing.com') {
+        if (parsed.protocol === 'https:' && (parsed.origin === 'https://www.bing.com' || parsed.origin === 'https://cn.bing.com')) {
           safeHref = parsed.href;
         }
       } catch (_) {}
