@@ -230,6 +230,7 @@ export function initWallpaperGallery({
       syncRadioOptions(localSwitchModeOptions, '.theme-option', 'localSwitchMode', localSwitchMode);
     }
     const showLocalTimed = localSwitchMode === 'timed';
+    const localTimedWasHidden = Boolean(localTimedOptions?.hidden);
     if (localTimedOptions) {
       localTimedOptions.hidden = !showLocalTimed;
     }
@@ -257,8 +258,8 @@ export function initWallpaperGallery({
         localRotationStatus.textContent = nextText ? t('hint.nextSwitchAt', { time: nextText }) : '';
       }
     }
-    if (wallpaperLibraryVisible() && wallpaperLibraryPanel) {
-      syncContainerSegmentedIndicators(wallpaperLibraryPanel, { instant: true });
+    if (wallpaperLibraryVisible() && showLocalTimed && localTimedWasHidden && localTimedOptions) {
+      syncContainerSegmentedIndicators(localTimedOptions, { instant: true });
     }
     const isEmpty = wallpaperCount === 0;
     const hideLibraryHeader = wallpaperSelectionMode || isEmpty;
@@ -600,6 +601,10 @@ export function initWallpaperGallery({
     wallpaperSubView = nextView;
     clearFileDropState();
     closeWallpaperAddMenu(false);
+    const targetPanel = nextView === 'preferences'
+      ? wallpaperPreferencesPanel
+      : (nextView === 'library' ? wallpaperLibraryPanel : wallpaperBingPanel);
+    const targetWasHidden = Boolean(targetPanel?.hidden);
     if (wallpaperLibraryPanel) wallpaperLibraryPanel.hidden = nextView !== 'library';
     if (wallpaperBingPanel) wallpaperBingPanel.hidden = nextView !== 'bing';
     if (wallpaperPreferencesPanel) wallpaperPreferencesPanel.hidden = nextView !== 'preferences';
@@ -613,16 +618,12 @@ export function initWallpaperGallery({
       });
       syncSegmentedIndicator(wallpaperTabs);
     }
-    if (nextView === 'preferences' && wallpaperPreferencesPanel) {
-      syncContainerSegmentedIndicators(wallpaperPreferencesPanel, { instant: true });
-    } else if (nextView === 'library' && wallpaperLibraryPanel) {
-      syncContainerSegmentedIndicators(wallpaperLibraryPanel, { instant: true });
-    } else if (nextView === 'bing' && wallpaperBingPanel) {
-      syncContainerSegmentedIndicators(wallpaperBingPanel, { instant: true });
-    }
     renderWallpaperGallery();
     syncWallpaperControls();
     onSubViewChange?.(nextView);
+    if (targetPanel && targetWasHidden) {
+      syncContainerSegmentedIndicators(targetPanel, { instant: true });
+    }
   }
 
   function openWallpaperDeleteConfirm(ids, returnFocus = document.activeElement) {

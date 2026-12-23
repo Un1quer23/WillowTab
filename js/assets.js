@@ -758,9 +758,9 @@
     }
     if (state.onlineWallpapers.length === 0) {
       state.activeBingDateKey = '';
-    } else if (state.activeBingDateKey && !state.onlineWallpapers.some((item) => item.dateKey === state.activeBingDateKey)) {
-      const preferred = state.onlineWallpapers.find((item) => item.hasData) || state.onlineWallpapers[0];
-      state.activeBingDateKey = preferred.dateKey;
+    } else if (!state.activeBingDateKey || !state.onlineWallpapers.some((item) => item.dateKey === state.activeBingDateKey)) {
+      const preferredCached = state.onlineWallpapers.find((item) => item.hasData);
+      state.activeBingDateKey = preferredCached ? preferredCached.dateKey : '';
     }
 
     const readyBingKeys = getReadyOnlineWallpapers(state).map((item) => item.dateKey);
@@ -1252,6 +1252,9 @@
         state.wallpaperSource = 'bing';
         state.localLastRotationAt = 0;
         const readyKeys = getReadyOnlineWallpapers(state).map((w) => w.dateKey);
+        if (!state.activeBingDateKey || !readyKeys.includes(state.activeBingDateKey)) {
+          state.activeBingDateKey = readyKeys[0] || '';
+        }
         state.bingLastRotationAt = state.bingSwitchMode === 'timed' && readyKeys.length >= 2 ? now : 0;
         if (state.bingSwitchMode === 'timed' && state.bingRotationOrder === 'random' && state.bingRandomQueue.length === 0) {
           state.bingRandomQueue = buildInitialRandomQueue(readyKeys, state.activeBingDateKey);
@@ -1534,7 +1537,6 @@
         }
         state.activeBingDateKey = nextKey;
         state.bingLastRotationAt = now;
-        bumpSelectionVersion(state);
         await pruneExpiredOnlineWallpapers(state, tx.objectStore(ONLINE_WALLPAPERS), now);
         return { changed: true };
       }
@@ -1573,7 +1575,6 @@
       }
       state.activeWallpaperId = nextId;
       state.localLastRotationAt = now;
-      bumpSelectionVersion(state);
       return { changed: true };
     });
   }
@@ -1653,7 +1654,7 @@
 
       state.onlineWallpapers = surviving.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
       if (state.activeBingDateKey && !state.onlineWallpapers.some((item) => item.dateKey === state.activeBingDateKey)) {
-        const fallback = state.onlineWallpapers.find((item) => item.hasData) || state.onlineWallpapers[0];
+        const fallback = state.onlineWallpapers.find((item) => item.hasData);
         state.activeBingDateKey = fallback?.dateKey || '';
       }
       if (typeof syncDate === 'string' && syncDate) {
@@ -1697,6 +1698,9 @@
       else state.onlineWallpapers.push(summary);
 
       const readyKeys = getReadyOnlineWallpapers(state).map((item) => item.dateKey);
+      if (!state.activeBingDateKey || !readyKeys.includes(state.activeBingDateKey)) {
+        state.activeBingDateKey = summary.dateKey;
+      }
       if (
         state.bgMode === 'wallpaper'
         && state.wallpaperSource === 'bing'
@@ -1793,6 +1797,9 @@
       } else if (state.wallpaperSource === 'bing' && state.bingEnabled) {
         state.localLastRotationAt = 0;
         const readyKeys = getReadyOnlineWallpapers(state).map((w) => w.dateKey);
+        if ((!state.activeBingDateKey || !readyKeys.includes(state.activeBingDateKey)) && readyKeys.length > 0) {
+          state.activeBingDateKey = readyKeys[0];
+        }
         if (state.bingSwitchMode === 'timed' && readyKeys.length >= 2) {
           if (
             state.activeBingDateKey !== prevActiveDateKey

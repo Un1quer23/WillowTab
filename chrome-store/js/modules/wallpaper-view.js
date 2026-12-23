@@ -393,9 +393,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       return false;
     }
     if (settings.wallpaperSource === 'bing') {
-      return Boolean(settings.bingEnabled && settings.activeBingDateKey);
+      return Boolean(settings.bingEnabled);
     }
-    return Boolean(settings.activeWallpaperId);
+    return true;
   }
 
   function pauseRotationTimer() {

@@ -5926,8 +5926,8 @@ async function seedBingState(context, url, {
       bingManualOverrideDate: manualOverrideDate,
       bgMode: mode,
       wallpaperSource: source,
-      activeBingDateKey: keys[0],
-      bingLastSyncDate: keys[0],
+      activeBingDateKey: keys[0] || '',
+      bingLastSyncDate: keys[0] || '',
     });
     localStorage.removeItem('willowtab-bing-resume-backoff');
     window.__willowPreferences.write('bingEnabled', enabled);
@@ -7563,6 +7563,263 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
       assert.strictEqual(migRequests.length, 0, 'Offline timed rotation after migration must make 0 Bing requests');
     } finally {
       await ctxMig.close();
+    }
+  }
+
+  // 5) PR #35 review regressions: P1 empty activeBingDateKey + timed rotation, P2 daily pick race & mid-download rotateIfDue, P3 pill slide animation
+  {
+    // 5a: P1 — Empty activeBingDateKey initialized on Refresh Gallery -> gallery highlight, random queue excludes active, reload rotates past interval
+    const tStart = new Date(2026, 11, 23, 9, 0, 0).getTime();
+    const ctxP1 = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    try {
+      await installMockClock(ctxP1, tStart);
+      await seedBingState(ctxP1, `${baseUrl}/newtab.html`, {
+        dateKeys: [],
+        cachedCount: 0,
+        bingSwitchMode: 'timed',
+        bingRotationInterval: '1h',
+        bingRotationOrder: 'random',
+        bingAutoReplenish: false,
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+        bingLastSyncDate: '',
+        activeBingDateKey: '',
+      });
+      await ctxP1.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('HPImageArchive.aspx')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: corsHeaders,
+            body: JSON.stringify({
+              images: [
+                { startdate: '20261223', enddate: '20261223', url: '/th?id=OHR.P1_0_1920x1080.jpg', title: 'P1 Day 0', copyright: 'P1 Day 0' },
+                { startdate: '20261222', enddate: '20261222', url: '/th?id=OHR.P1_1_1920x1080.jpg', title: 'P1 Day 1', copyright: 'P1 Day 1' },
+                { startdate: '20261221', enddate: '20261221', url: '/th?id=OHR.P1_2_1920x1080.jpg', title: 'P1 Day 2', copyright: 'P1 Day 2' },
+              ],
+            }),
+          });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: pngA });
+      });
+
+      const page = await ctxP1.newPage();
+      page.on('pageerror', (err) => errors.push(`pr35-p1: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await openSettings(page);
+      await page.click('#settings-tab-wallpaper');
+      await page.click('#bing-refresh-btn');
+      await waitForAsyncCondition(page, async () => {
+        const lib = await window.__wallpaperAssets.getLibrary();
+        return lib.onlineWallpapers.length === 3 && lib.onlineWallpapers.every((w) => w.hasData);
+      });
+
+      const afterRefresh = await page.evaluate(async () => {
+        const lib = await window.__wallpaperAssets.getLibrary();
+        const activeCards = Array.from(document.querySelectorAll('#bing-gallery .bing-thumb.active')).map((el) => el.dataset.dateKey);
+        return { activeBingDateKey: lib.activeBingDateKey, bingRandomQueue: lib.bingRandomQueue, activeCards };
+      });
+      assert.strictEqual(afterRefresh.activeBingDateKey, '20261223', 'Refresh Gallery from empty state must initialize activeBingDateKey');
+      assert.deepStrictEqual(afterRefresh.activeCards, ['20261223'], 'Bing gallery must highlight initialized active card');
+      assert.strictEqual(afterRefresh.bingRandomQueue.includes('20261223'), false, 'Initial random queue must exclude initialized active image');
+
+      // Advance past 1h interval and reload -> real canRotateWallpaper() + rotateIfDue must rotate away from 20261223
+      await page.addInitScript((ts) => localStorage.setItem('__issue34_mock_now__', String(ts)), tStart + 65 * 60 * 1000);
+      await page.reload({ waitUntil: 'networkidle' });
+      await waitForAsyncCondition(page, async () => {
+        const lib = await window.__wallpaperAssets.getLibrary();
+        return lib.activeBingDateKey && lib.activeBingDateKey !== '20261223';
+      });
+    } finally {
+      await ctxP1.close();
+    }
+
+    // 5b: P2 (#2) — Manual pick of uncached 404 image during cross-day daily auto-sync preserves original wallpaper & makes 0 remaining downloads
+    const tDay1 = new Date(2026, 11, 22, 10, 0, 0).getTime();
+    const tDay2 = new Date(2026, 11, 23, 10, 0, 0).getTime();
+    const ctxRace = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    let releaseD0 = () => {};
+    try {
+      await installMockClock(ctxRace, tDay1);
+      await seedBingState(ctxRace, `${baseUrl}/newtab.html`, {
+        dateKeys: ['20261222'],
+        cachedCount: 1,
+        bingSwitchMode: 'daily',
+        bingDailyAppliedDate: '20261222',
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+      });
+      let markD0Started;
+      const d0Started = new Promise((resolve) => { markD0Started = resolve; });
+      const d0Gate = new Promise((resolve) => { releaseD0 = resolve; });
+      const requestedImageUrls = [];
+      await ctxRace.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('HPImageArchive.aspx')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: corsHeaders,
+            body: JSON.stringify({
+              images: [
+                { startdate: '20261223', enddate: '20261223', url: '/th?id=OHR.Race_D0_1920x1080.jpg', title: 'Race D0', copyright: 'Race D0' },
+                { startdate: '20261222', enddate: '20261222', url: '/th?id=OHR.PR33_0_1920x1080.jpg', title: 'Race D1', copyright: 'Race D1' },
+                { startdate: '20261221', enddate: '20261221', url: '/th?id=OHR.Race_D2_1920x1080.jpg', title: 'Race D2', copyright: 'Race D2' },
+                { startdate: '20261220', enddate: '20261220', url: '/th?id=OHR.Race_D3_1920x1080.jpg', title: 'Race D3', copyright: 'Race D3' },
+              ],
+            }),
+          });
+          return;
+        }
+        requestedImageUrls.push(url);
+        if (url.includes('Race_D0')) {
+          markD0Started();
+          await d0Gate;
+          await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: pngB }).catch(() => {});
+          return;
+        }
+        if (url.includes('Race_D2')) {
+          await route.fulfill({ status: 404, contentType: 'text/plain', headers: corsHeaders, body: 'Not Found' });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: pngC });
+      });
+
+      const page = await ctxRace.newPage();
+      page.on('pageerror', (err) => errors.push(`pr35-p2-race: ${err.message}`));
+      await page.addInitScript((ts) => localStorage.setItem('__issue34_mock_now__', String(ts)), tDay2);
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await withTimeout(d0Started, 10000, 'PR35 race D0 request');
+      await openSettings(page);
+      await page.click('#settings-tab-wallpaper');
+      await page.waitForSelector('#bing-gallery .bing-thumb[data-date-key="20261221"]');
+      await page.click('#bing-gallery .bing-thumb[data-date-key="20261221"] [data-bing-action="activate"]');
+      await page.waitForSelector('#toast-region.visible[data-tone="error"]');
+      releaseD0();
+      await page.waitForTimeout(250);
+
+      const raceLib = await page.evaluate(() => window.__wallpaperAssets.getLibrary());
+      assert.strictEqual(raceLib.activeBingDateKey, '20261222', 'Failed manual pick during daily sync must keep original 20261222 wallpaper');
+      assert.strictEqual(raceLib.bingDailyAppliedDate, '20261222', 'Aborted daily sync must not mark 20261223 applied');
+      assert.strictEqual(requestedImageUrls.some((u) => u.includes('Race_D3')), false, 'Aborted daily sync must not download remaining background items');
+    } finally {
+      releaseD0();
+      await ctxRace.close();
+    }
+
+    // 5c: P2 (#3) + P3 — Timed rotateIfDue mid-pick must not reject user's uncached pick; segmented control clicks preserve sliding animation
+    const tTimed = new Date(2026, 11, 23, 12, 0, 0).getTime();
+    const ctxAnim = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    let releasePick = () => {};
+    try {
+      await installMockClock(ctxAnim, tTimed);
+      await seedBingState(ctxAnim, `${baseUrl}/newtab.html`, {
+        dateKeys: ['20261223', '20261222', '20261221'],
+        cachedCount: 2,
+        bingSwitchMode: 'timed',
+        bingRotationInterval: '1h',
+        bingRotationOrder: 'sequence',
+        bingAutoReplenish: false,
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+      });
+      let markPickStarted;
+      const pickStarted = new Promise((resolve) => { markPickStarted = resolve; });
+      const pickGate = new Promise((resolve) => { releasePick = resolve; });
+      await ctxAnim.route('https://www.bing.com/**', async (route) => {
+        markPickStarted();
+        await pickGate;
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: pngD });
+      });
+
+      const page = await ctxAnim.newPage();
+      page.on('pageerror', (err) => errors.push(`pr35-p2-p3: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await openSettings(page);
+      await page.click('#settings-tab-wallpaper');
+      await page.waitForSelector('#bing-gallery .bing-thumb[data-date-key="20261221"]');
+
+      // Click uncached 20261221, trigger rotateIfDue while downloading, then release image -> 20261221 must still commit!
+      await page.click('#bing-gallery .bing-thumb[data-date-key="20261221"] [data-bing-action="activate"]');
+      await withTimeout(pickStarted, 10000, 'PR35 uncached pick start');
+      const midRotateKey = await page.evaluate(async (ts) => {
+        const res = await window.__wallpaperAssets.rotateIfDue(ts);
+        return res.state.activeBingDateKey;
+      }, tTimed + 2 * 60 * 60 * 1000);
+      assert.strictEqual(midRotateKey, '20261222', 'Background timed rotation should advance to 20261222 mid-download');
+      releasePick();
+      await waitForAsyncCondition(page, async () => (await window.__wallpaperAssets.getLibrary()).activeBingDateKey === '20261221');
+
+      // P3: Verify clicking segmented controls in Bing & Local panels does NOT stamp .is-instant on the clicked control
+      await page.evaluate(() => {
+        window.__pr35InstantHits = {};
+        const instrumentIndicator = (containerId) => {
+          const indicator = document.querySelector(`#${containerId} > .segment-indicator`);
+          if (!indicator) return;
+          window.__pr35InstantHits[containerId] = 0;
+          const origAdd = indicator.classList.add.bind(indicator.classList);
+          indicator.classList.add = (...tokens) => {
+            if (tokens.includes('is-instant')) {
+              window.__pr35InstantHits[containerId] += 1;
+            }
+            return origAdd(...tokens);
+          };
+        };
+        instrumentIndicator('bing-switch-mode-options');
+        instrumentIndicator('bing-rotation-interval-options');
+      });
+      await page.click('#bing-rotation-interval-options [data-bing-rotation-interval="2h"]');
+      const intervalClickHits = await page.evaluate(() => window.__pr35InstantHits['bing-rotation-interval-options']);
+      assert.strictEqual(intervalClickHits, 0, 'Clicking Bing rotation interval must not stamp .is-instant on pill');
+
+      await page.click('#bing-switch-mode-options [data-bing-switch-mode="fixed"]');
+      await page.click('#bing-switch-mode-options [data-bing-switch-mode="timed"]');
+      await page.waitForSelector('#bing-timed-options:not([hidden])');
+      const bingAnimState = await page.evaluate(() => {
+        const timedIndicator = document.querySelector('#bing-rotation-interval-options > .segment-indicator');
+        return {
+          hits: { ...window.__pr35InstantHits },
+          timedVisible: timedIndicator?.classList.contains('is-visible'),
+          timedWidth: parseFloat(timedIndicator?.style.width || '0'),
+        };
+      });
+      assert.strictEqual(bingAnimState.hits['bing-switch-mode-options'], 0, 'Clicking Bing switch mode must not stamp .is-instant on pill');
+      assert(bingAnimState.hits['bing-rotation-interval-options'] >= 1, 'Re-revealing #bing-timed-options should snap newly visible interval pill');
+      assert.strictEqual(bingAnimState.timedVisible, true, 'Re-revealing #bing-timed-options must keep interval pill visible');
+      assert(bingAnimState.timedWidth > 0, `Re-revealing #bing-timed-options must measure interval pill width, got ${bingAnimState.timedWidth}`);
+
+      await page.click('#wallpaper-library-tab');
+      await page.waitForSelector('#local-switch-mode-options > .segment-indicator.is-visible');
+      await page.evaluate(() => {
+        window.__pr35LocalInstantHits = 0;
+        const indicator = document.querySelector('#local-switch-mode-options > .segment-indicator');
+        const origAdd = indicator.classList.add.bind(indicator.classList);
+        indicator.classList.add = (...tokens) => {
+          if (tokens.includes('is-instant')) window.__pr35LocalInstantHits += 1;
+          return origAdd(...tokens);
+        };
+      });
+      await page.click('#local-switch-mode-options [data-local-switch-mode="timed"]');
+      await page.waitForSelector('#local-timed-options:not([hidden])');
+      const localAnimState = await page.evaluate(() => {
+        const localIntervalInd = document.querySelector('#local-rotation-interval-options > .segment-indicator');
+        return {
+          hits: window.__pr35LocalInstantHits,
+          intervalVisible: localIntervalInd?.classList.contains('is-visible'),
+          intervalWidth: parseFloat(localIntervalInd?.style.width || '0'),
+        };
+      });
+      assert.strictEqual(localAnimState.hits, 0, 'Clicking Local switch mode must not stamp .is-instant on pill');
+      assert.strictEqual(localAnimState.intervalVisible, true, 'Revealing #local-timed-options must position interval pill');
+      assert(localAnimState.intervalWidth > 0, `Revealing #local-timed-options must measure interval pill width, got ${localAnimState.intervalWidth}`);
+    } finally {
+      releasePick();
+      await ctxAnim.close();
     }
   }
 

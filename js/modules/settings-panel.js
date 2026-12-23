@@ -232,12 +232,22 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     const attributionChanged = settings.showWallpaperAttribution !== state.showWallpaperAttribution
       || previous?.title !== active?.title
       || previous?.copyright !== active?.copyright;
+    const wasBingActive = settings.bgMode === 'wallpaper' && settings.wallpaperSource === 'bing' && settings.bingEnabled;
+    const isNextBingActive = state.bgMode === 'wallpaper' && state.wallpaperSource === 'bing' && state.bingEnabled;
+    const shouldAbortBingPick = !state.bingEnabled
+      || (wasBingActive && !isNextBingActive)
+      || (settings.bgMode !== state.bgMode && state.bgMode === 'color')
+      || (settings.wallpaperSource !== state.wallpaperSource && state.wallpaperSource === 'local')
+      || settings.bingSwitchMode !== state.bingSwitchMode;
     const { revision, ...snapshot } = state;
     libraryRevision = revision;
     Object.assign(settings, snapshot);
     gallery?.reconcileState();
     if (!wallpaperBing?.canAutoNetwork?.(settings)) {
       wallpaperBing?.abortAutoSync?.();
+    }
+    if (shouldAbortBingPick) {
+      wallpaperBing?.abortPickDownloads?.();
     }
     if (!render) return;
     if (backgroundChanged || (settings.bgMode === 'wallpaper' && active && !wallpaperView.hasActiveWallpaperData())) {
@@ -305,6 +315,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     },
     onLocalSourceActivated() {
       wallpaperBing?.abortAutoSync(true);
+      wallpaperBing?.abortPickDownloads?.();
     },
     panel,
     closeBtn,
@@ -629,6 +640,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     const nextMode = opt.dataset.mode;
     if (nextMode === 'color') {
       wallpaperBing.abortAutoSync(true);
+      wallpaperBing.abortPickDownloads?.();
     }
     await updateLibrary(() => wallpaperAssets.setMode(nextMode));
     if (nextMode === 'wallpaper' && wallpaperBing.canAutoNetwork(settings)) {

@@ -125,6 +125,7 @@ export function initWallpaperBing({
   let hasGrantedPermission = !isChromeStore;
   let availabilityCheckId = 0;
   let activePickToken = 0;
+  let autoSyncGeneration = 0;
   let memoryBackoffState = createEmptyBackoffState();
   const activeAutoAbortControllers = new Set();
   const activeManualAbortControllers = new Set();
@@ -337,7 +338,9 @@ export function initWallpaperBing({
 
   function canAutoNetwork(state = settings) {
     if (!isBingWallpaperActive(state)) return false;
-    if (state.bingSwitchMode === 'daily') return true;
+    if (state.bingSwitchMode === 'daily') {
+      return state.bingManualOverrideDate !== getLocalDateKey();
+    }
     if (state.bingSwitchMode === 'timed' && state.bingAutoReplenish === true) return true;
     return false;
   }
@@ -366,12 +369,24 @@ export function initWallpaperBing({
     }
   }
 
+  function isAutoSyncStale(startAutoGen, startPickToken) {
+    return autoSyncGeneration !== startAutoGen || activePickToken !== startPickToken;
+  }
+
   function abortAutoSync(broadcast = false) {
+    autoSyncGeneration += 1;
     abortControllerSet(activeAutoAbortControllers);
     if (broadcast) broadcastBingControl('stop-auto');
   }
 
+  function abortPickDownloads(bumpToken = true) {
+    if (bumpToken) activePickToken += 1;
+    abortControllerSet(activePickAbortControllers);
+  }
+
   function abortAllSync() {
+    autoSyncGeneration += 1;
+    activePickToken += 1;
     abortControllerSet(activeAutoAbortControllers);
     abortControllerSet(activeManualAbortControllers);
     abortControllerSet(activePickAbortControllers);
@@ -491,12 +506,24 @@ export function initWallpaperBing({
     });
   }
 
-  async function downloadMissingQueue(queue, { manual = false, userInitiated = false, controller } = {}) {
+  async function downloadMissingQueue(queue, {
+    manual = false,
+    userInitiated = false,
+    controller,
+    startAutoGen,
+    startPickToken,
+  } = {}) {
     let hadFailure = false;
     let networkBroken = false;
     for (const item of queue) {
       if (!item?.id) continue;
-      if (controller.signal.aborted || !(await verifyLiveEnabled())) break;
+      if (
+        controller.signal.aborted
+        || (!manual && startAutoGen !== undefined && isAutoSyncStale(startAutoGen, startPickToken))
+        || !(await verifyLiveEnabled())
+      ) {
+        break;
+      }
 
       if (!manual) {
         let live;
@@ -505,7 +532,14 @@ export function initWallpaperBing({
         } catch (_) {
           break;
         }
-        if (controller.signal.aborted || !(await verifyLiveEnabled()) || !canAutoNetwork(live)) break;
+        if (
+          controller.signal.aborted
+          || (startAutoGen !== undefined && isAutoSyncStale(startAutoGen, startPickToken))
+          || !(await verifyLiveEnabled())
+          || !canAutoNetwork(live)
+        ) {
+          break;
+        }
         if (live.bingSwitchMode === 'daily' && live.bingManualOverrideDate === getLocalDateKey()) break;
         if (live.onlineWallpapers?.find((w) => w.id === item.id)?.hasData) continue;
         if (!userInitiated) {
@@ -553,6 +587,8 @@ export function initWallpaperBing({
 
     if (manual || userInitiated) clearResumeBackoff();
 
+    const startAutoGen = autoSyncGeneration;
+    const startPickToken = activePickToken;
     if (!manual) queuedAutoSync = true;
     syncUI();
     try {
@@ -651,6 +687,7 @@ export function initWallpaperBing({
 
         // Automatic / user-triggered Daily Apply or Timed Auto-Replenish
         if (!userInitiated && typeof document !== 'undefined' && document.hidden) return false;
+        if (isAutoSyncStale(startAutoGen, startPickToken)) return false;
         if (!canAutoNetwork(live)) return false;
 
         if (live.bingSwitchMode === 'daily' && live.bingManualOverrideDate === today) {
@@ -701,14 +738,18 @@ export function initWallpaperBing({
         try {
           if (needFeed) {
             const fetchedItems = await bingWallpaperProvider.fetchFeed(currentLang(), controller.signal);
-            if (controller.signal.aborted || !(await verifyLiveEnabled())) return false;
+            if (controller.signal.aborted || isAutoSyncStale(startAutoGen, startPickToken) || !(await verifyLiveEnabled())) {
+              return false;
+            }
             clearFeedBackoff();
 
             const upsertResult = await updateLibrary(
               () => wallpaperAssets.upsertOnlineWallpapers(fetchedItems, { syncDate: today }),
               false,
             );
-            if (!upsertResult?.state || controller.signal.aborted) return false;
+            if (!upsertResult?.state || controller.signal.aborted || isAutoSyncStale(startAutoGen, startPickToken)) {
+              return false;
+            }
 
             const storedItems = Array.isArray(upsertResult.state.onlineWallpapers)
               ? upsertResult.state.onlineWallpapers
@@ -717,7 +758,12 @@ export function initWallpaperBing({
 
             // Checkpoint 2: re-read latest state after awaiting feed before any image download.
             live = await readLiveState();
-            if (controller.signal.aborted || !(await verifyLiveEnabled()) || !canAutoNetwork(live)) {
+            if (
+              controller.signal.aborted
+              || isAutoSyncStale(startAutoGen, startPickToken)
+              || !(await verifyLiveEnabled())
+              || !canAutoNetwork(live)
+            ) {
               return false;
             }
           }
@@ -726,7 +772,7 @@ export function initWallpaperBing({
           let hadFailure = false;
 
           if (live.bingSwitchMode === 'daily') {
-            if (live.bingManualOverrideDate === today) return true;
+            if (live.bingManualOverrideDate === today) return false;
 
             const items = Array.isArray(live.onlineWallpapers) ? live.onlineWallpapers : [];
             const hasCurrentValid = Boolean(items.find((w) => w.dateKey === live.activeBingDateKey && w.hasData));
@@ -739,6 +785,7 @@ export function initWallpaperBing({
                 const preDownload = await readLiveState();
                 if (
                   controller.signal.aborted
+                  || isAutoSyncStale(startAutoGen, startPickToken)
                   || !(await verifyLiveEnabled())
                   || !canAutoNetwork(preDownload)
                   || preDownload.bingSwitchMode !== 'daily'
@@ -753,7 +800,9 @@ export function initWallpaperBing({
                     const asset = await downloadAndStoreItem(latestItem, controller.signal);
                     if (asset) clearItemBackoff(latestItem.id);
                   } catch (error) {
-                    if (error?.name === 'AbortError' || controller.signal.aborted) return false;
+                    if (error?.name === 'AbortError' || controller.signal.aborted || isAutoSyncStale(startAutoGen, startPickToken)) {
+                      return false;
+                    }
                     hadFailure = true;
                     if (isConnectivityError(error)) {
                       networkBroken = true;
@@ -769,6 +818,7 @@ export function initWallpaperBing({
               const postLatest = await readLiveState();
               if (
                 controller.signal.aborted
+                || isAutoSyncStale(startAutoGen, startPickToken)
                 || !(await verifyLiveEnabled())
                 || !canAutoNetwork(postLatest)
                 || postLatest.bingSwitchMode !== 'daily'
@@ -788,9 +838,16 @@ export function initWallpaperBing({
                 // No valid image on screen yet (e.g. fresh install where newest item failed): find newest valid fallback.
                 let fallbackCommitted = false;
                 for (const candidate of (postLatest.onlineWallpapers || []).slice(1)) {
-                  if (controller.signal.aborted || !(await verifyLiveEnabled())) break;
+                  if (controller.signal.aborted || isAutoSyncStale(startAutoGen, startPickToken) || !(await verifyLiveEnabled())) break;
                   const cur = await readLiveState();
-                  if (!canAutoNetwork(cur) || cur.bingSwitchMode !== 'daily' || cur.bingManualOverrideDate === today) break;
+                  if (
+                    isAutoSyncStale(startAutoGen, startPickToken)
+                    || !canAutoNetwork(cur)
+                    || cur.bingSwitchMode !== 'daily'
+                    || cur.bingManualOverrideDate === today
+                  ) {
+                    break;
+                  }
                   if (baseSelectionVersion !== undefined && cur.bingSelectionVersion !== baseSelectionVersion) break;
 
                   if (!candidate.hasData) {
@@ -802,7 +859,7 @@ export function initWallpaperBing({
                       const asset = await downloadAndStoreItem(candidate, controller.signal);
                       if (asset) clearItemBackoff(candidate.id);
                     } catch (error) {
-                      if (error?.name === 'AbortError' || controller.signal.aborted) break;
+                      if (error?.name === 'AbortError' || controller.signal.aborted || isAutoSyncStale(startAutoGen, startPickToken)) break;
                       hadFailure = true;
                       if (isConnectivityError(error)) {
                         networkBroken = true;
@@ -813,6 +870,7 @@ export function initWallpaperBing({
                       continue;
                     }
                   }
+                  if (controller.signal.aborted || isAutoSyncStale(startAutoGen, startPickToken)) break;
                   const updated = await readLiveState();
                   if (updated.onlineWallpapers?.find((w) => w.dateKey === candidate.dateKey)?.hasData) {
                     await updateLibrary(() => wallpaperAssets.commitDailyBingWallpaper(candidate.dateKey, {
@@ -825,20 +883,25 @@ export function initWallpaperBing({
                     break;
                   }
                 }
-                if (!fallbackCommitted && userInitiated) {
+                if (!fallbackCommitted && userInitiated && !controller.signal.aborted && !isAutoSyncStale(startAutoGen, startPickToken)) {
                   showToast(t('toast.bingSyncFailed'), { isError: true });
                 }
-              } else if (userInitiated) {
+              } else if (userInitiated && !controller.signal.aborted && !isAutoSyncStale(startAutoGen, startPickToken)) {
                 showToast(t('toast.bingSyncFailed'), { isError: true });
               }
             }
           }
 
-          if (networkBroken) return false;
+          if (networkBroken || controller.signal.aborted || isAutoSyncStale(startAutoGen, startPickToken)) return false;
 
           // Continue caching remaining missing gallery items if auto-networking is still permitted.
           const afterDaily = await readLiveState();
-          if (controller.signal.aborted || !(await verifyLiveEnabled()) || !canAutoNetwork(afterDaily)) {
+          if (
+            controller.signal.aborted
+            || isAutoSyncStale(startAutoGen, startPickToken)
+            || !(await verifyLiveEnabled())
+            || !canAutoNetwork(afterDaily)
+          ) {
             return !hadFailure;
           }
           if (afterDaily.bingSwitchMode === 'daily' && afterDaily.bingManualOverrideDate === today) {
@@ -851,13 +914,15 @@ export function initWallpaperBing({
               manual: false,
               userInitiated: false,
               controller,
+              startAutoGen,
+              startPickToken,
             });
             if (queueResult.hadFailure) hadFailure = true;
           }
 
           const finalState = await readLiveState().catch(() => settings);
           const finalItems = Array.isArray(finalState.onlineWallpapers) ? finalState.onlineWallpapers : [];
-          if (!controller.signal.aborted && finalItems.length > 0 && finalItems.every((item) => item.hasData)) {
+          if (!controller.signal.aborted && !isAutoSyncStale(startAutoGen, startPickToken) && finalItems.length > 0 && finalItems.every((item) => item.hasData)) {
             clearResumeBackoff();
           }
           return !hadFailure;
@@ -1045,7 +1110,9 @@ export function initWallpaperBing({
 
   async function activateBingItem(item) {
     if (!item || !isEffectivelyEnabled()) return;
+    abortPickDownloads(false);
     const pickToken = ++activePickToken;
+    abortAutoSync(true);
     const expectedSelectionVersion = Number.isInteger(settings.bingSelectionVersion)
       ? settings.bingSelectionVersion
       : undefined;
@@ -1088,6 +1155,7 @@ export function initWallpaperBing({
 
   async function handleRestoreToday() {
     if (!isEffectivelyEnabled()) return;
+    abortPickDownloads();
     await updateLibrary(() => wallpaperAssets.clearBingDailyOverride());
     onSyncUI();
     if (isBingWallpaperActive(settings) && settings.bingSwitchMode === 'daily') {
@@ -1097,6 +1165,7 @@ export function initWallpaperBing({
 
   async function handleUseBingSource() {
     if (!isEffectivelyEnabled()) return;
+    abortPickDownloads();
     await updateLibrary(() => wallpaperAssets.useSource('bing'));
     onSyncUI();
     if (canAutoNetwork(settings)) {
@@ -1326,6 +1395,9 @@ export function initWallpaperBing({
     const cached = items.filter((item) => item?.hasData).length;
     const today = getLocalDateKey();
 
+    const enabledOptionsWasHidden = Boolean(bingEnabledOptions?.hidden);
+    const timedOptionsWasHidden = Boolean(bingTimedOptions?.hidden);
+
     if (bingPermissionDesc) {
       bingPermissionDesc.textContent = t(isChromeStore ? 'bing.permissionDescChrome' : 'bing.permissionDescGeneric');
     }
@@ -1413,8 +1485,12 @@ export function initWallpaperBing({
       bingRefreshBtn.disabled = !enabled || refreshing || busy;
       bingRefreshBtn.textContent = t(refreshing ? 'settings.bingRefreshing' : 'settings.bingRefresh');
     }
-    if (enabled && bingPanelVisible() && bingPanel && typeof syncContainerSegmentedIndicators === 'function') {
-      syncContainerSegmentedIndicators(bingPanel, { instant: true });
+    if (enabled && bingPanelVisible() && typeof syncContainerSegmentedIndicators === 'function') {
+      if (enabledOptionsWasHidden && bingEnabledOptions) {
+        syncContainerSegmentedIndicators(bingEnabledOptions, { instant: true });
+      } else if (showTimed && timedOptionsWasHidden && bingTimedOptions) {
+        syncContainerSegmentedIndicators(bingTimedOptions, { instant: true });
+      }
     }
     renderBingGallery();
   }
@@ -1487,9 +1563,11 @@ export function initWallpaperBing({
       if (!opt || opt.disabled) return;
       const nextMode = opt.dataset.bingSwitchMode;
       if (!['daily', 'timed', 'fixed'].includes(nextMode)) return;
+      if (nextMode !== settings.bingSwitchMode) {
+        abortPickDownloads();
+      }
       if (nextMode === 'fixed' || (nextMode === 'timed' && !settings.bingAutoReplenish)) {
-        abortAutoSync();
-        broadcastBingControl('stop-auto');
+        abortAutoSync(true);
       }
       await updateLibrary(() => wallpaperAssets.setBingSwitchConfig({ bingSwitchMode: nextMode }));
       onSyncUI();
@@ -1534,8 +1612,7 @@ export function initWallpaperBing({
     bingAutoReplenishToggle.addEventListener('change', async () => {
       const nextVal = bingAutoReplenishToggle.checked;
       if (!nextVal) {
-        abortAutoSync();
-        broadcastBingControl('stop-auto');
+        abortAutoSync(true);
       }
       await updateLibrary(() => wallpaperAssets.setBingSwitchConfig({ bingAutoReplenish: nextVal }));
       onSyncUI();
@@ -1626,6 +1703,7 @@ export function initWallpaperBing({
     refreshAvailability,
     canAutoNetwork,
     abortAutoSync,
+    abortPickDownloads,
     abortAllSync,
   };
 }
