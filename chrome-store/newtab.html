@@ -202,12 +202,48 @@
 
         <section id="settings-pane-wallpaper" class="settings-content settings-pane wallpaper-settings-content" role="tabpanel" aria-labelledby="settings-tab-wallpaper" tabindex="0" hidden>
           <div id="wallpaper-tabs" class="wallpaper-tabs" role="tablist" data-i18n-aria="settings.wallpaperSettings" aria-label="壁纸设置">
-            <button id="wallpaper-bing-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-bing-panel" tabindex="0" data-wallpaper-tab="bing" data-i18n="settings.wallpaperBing">必应每日</button>
+            <button id="wallpaper-bing-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-bing-panel" tabindex="0" data-wallpaper-tab="bing" data-i18n="settings.wallpaperBing">必应壁纸</button>
             <button id="wallpaper-library-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-library-panel" tabindex="-1" data-wallpaper-tab="library" data-i18n="settings.wallpaperLibrary">本地壁纸库</button>
-            <button id="wallpaper-preferences-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-preferences-panel" tabindex="-1" data-wallpaper-tab="preferences" data-i18n="settings.wallpaperPreferences">显示与轮播</button>
+            <button id="wallpaper-preferences-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-preferences-panel" tabindex="-1" data-wallpaper-tab="preferences" data-i18n="settings.wallpaperPreferences">显示调节</button>
           </div>
 
           <section id="wallpaper-library-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-library-tab" tabindex="0" hidden>
+            <section class="setting-group setting-card local-settings-card">
+              <div id="local-source-bar" class="wallpaper-source-bar">
+                <span id="local-source-status" class="wallpaper-source-badge"></span>
+                <button id="local-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useThisSource" hidden>使用此来源</button>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label" data-i18n="settings.switchMode">换图方式</div>
+                <div class="theme-options" id="local-switch-mode-options" role="radiogroup" data-i18n-aria="settings.switchMode" aria-label="换图方式">
+                  <button type="button" class="theme-option active" data-local-switch-mode="fixed" data-i18n="settings.switchModeFixed">固定壁纸</button>
+                  <button type="button" class="theme-option" data-local-switch-mode="timed" data-i18n="settings.switchModeTimed">定时轮播</button>
+                </div>
+              </div>
+
+              <div id="local-timed-options" class="wallpaper-timed-options" hidden>
+                <div class="setting-row">
+                  <div class="setting-label" data-i18n="settings.rotationInterval">切换间隔</div>
+                  <div class="theme-options compact" id="local-rotation-interval-options" role="radiogroup" data-i18n-aria="settings.rotationInterval" aria-label="切换间隔">
+                    <button type="button" class="theme-option" data-local-rotation-interval="30m" data-i18n="settings.rotation30m">30 分钟</button>
+                    <button type="button" class="theme-option active" data-local-rotation-interval="1h" data-i18n="settings.rotation1h">1 小时</button>
+                    <button type="button" class="theme-option" data-local-rotation-interval="2h" data-i18n="settings.rotation2h">2 小时</button>
+                    <button type="button" class="theme-option" data-local-rotation-interval="24h" data-i18n="settings.rotation24h">24 小时</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-label" data-i18n="settings.wallpaperRotationMode">轮播顺序</div>
+                  <div class="theme-options" id="local-rotation-order-options" role="radiogroup" data-i18n-aria="settings.wallpaperRotationMode" aria-label="轮播顺序">
+                    <button type="button" class="theme-option active" data-local-rotation-order="sequence" data-i18n="settings.rotationSequence">顺序</button>
+                    <button type="button" class="theme-option" data-local-rotation-order="random" data-i18n="settings.rotationRandom">随机</button>
+                  </div>
+                </div>
+                <p id="local-rotation-status" class="settings-inline-hint" hidden></p>
+              </div>
+            </section>
+
             <div class="wallpaper-library-header">
               <span id="wallpaper-library-count" class="wallpaper-library-count"></span>
               <div class="wallpaper-library-actions">
@@ -245,7 +281,7 @@
             <section class="setting-group setting-card bing-settings-card">
               <div class="setting-row">
                 <label class="setting-toggle-row" for="bing-enable-toggle">
-                  <span data-i18n="settings.bingEnable">启用必应每日壁纸</span>
+                  <span data-i18n="settings.bingEnable">启用必应壁纸</span>
                   <input type="checkbox" id="bing-enable-toggle" class="setting-switch">
                 </label>
               </div>
@@ -255,27 +291,71 @@
               </div>
 
               <div id="bing-enabled-options" class="bing-enabled-options" hidden>
-                <div class="setting-row">
-                  <label class="setting-toggle-row" for="bing-auto-daily-toggle">
-                    <span data-i18n="settings.bingAutoDaily">每日自动更新</span>
-                    <input type="checkbox" id="bing-auto-daily-toggle" class="setting-switch" checked>
-                  </label>
+                <div id="bing-source-bar" class="wallpaper-source-bar">
+                  <span id="bing-source-status" class="wallpaper-source-badge"></span>
+                  <button id="bing-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useThisSource" hidden>使用此来源</button>
                 </div>
+
+                <div class="setting-row">
+                  <div class="setting-label" data-i18n="settings.switchMode">换图方式</div>
+                  <div class="theme-options" id="bing-switch-mode-options" role="radiogroup" data-i18n-aria="settings.switchMode" aria-label="换图方式">
+                    <button type="button" class="theme-option active" data-bing-switch-mode="daily" data-i18n="settings.switchModeDaily">每日一图</button>
+                    <button type="button" class="theme-option" data-bing-switch-mode="timed" data-i18n="settings.switchModeTimed">定时轮播</button>
+                    <button type="button" class="theme-option" data-bing-switch-mode="fixed" data-i18n="settings.switchModeFixed">固定壁纸</button>
+                  </div>
+                </div>
+
+                <div id="bing-daily-status-row" class="bing-daily-status-row" hidden>
+                  <p id="bing-daily-override-text" class="settings-inline-hint"></p>
+                  <button type="button" id="bing-restore-today-btn" class="action-btn small" data-i18n="bing.restoreToday">恢复今日壁纸</button>
+                </div>
+
+                <div id="bing-timed-options" class="wallpaper-timed-options" hidden>
+                  <div class="setting-row">
+                    <div class="setting-label" data-i18n="settings.rotationInterval">切换间隔</div>
+                    <div class="theme-options compact" id="bing-rotation-interval-options" role="radiogroup" data-i18n-aria="settings.rotationInterval" aria-label="切换间隔">
+                      <button type="button" class="theme-option" data-bing-rotation-interval="30m" data-i18n="settings.rotation30m">30 分钟</button>
+                      <button type="button" class="theme-option active" data-bing-rotation-interval="1h" data-i18n="settings.rotation1h">1 小时</button>
+                      <button type="button" class="theme-option" data-bing-rotation-interval="2h" data-i18n="settings.rotation2h">2 小时</button>
+                      <button type="button" class="theme-option" data-bing-rotation-interval="24h" data-i18n="settings.rotation24h">24 小时</button>
+                    </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <div class="setting-label" data-i18n="settings.wallpaperRotationMode">轮播顺序</div>
+                    <div class="theme-options" id="bing-rotation-order-options" role="radiogroup" data-i18n-aria="settings.wallpaperRotationMode" aria-label="轮播顺序">
+                      <button type="button" class="theme-option active" data-bing-rotation-order="sequence" data-i18n="settings.rotationSequence">顺序</button>
+                      <button type="button" class="theme-option" data-bing-rotation-order="random" data-i18n="settings.rotationRandom">随机</button>
+                    </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <label class="setting-toggle-row" for="bing-auto-replenish-toggle">
+                      <span data-i18n="settings.bingAutoReplenish">自动补充最新壁纸</span>
+                      <input type="checkbox" id="bing-auto-replenish-toggle" class="setting-switch">
+                    </label>
+                    <p class="setting-hint-copy" data-i18n="settings.bingAutoReplenishDesc">开启后按本地自然日自动补充必应图库，不切换当前壁纸也不重置计时；关闭后仅离线轮播已缓存壁纸。</p>
+                  </div>
+                  <p id="bing-rotation-status" class="settings-inline-hint" hidden></p>
+                </div>
+
                 <div class="setting-row">
                   <label class="setting-toggle-row" for="bing-attribution-toggle">
                     <span data-i18n="settings.bingShowAttribution">显示壁纸出处</span>
                     <input type="checkbox" id="bing-attribution-toggle" class="setting-switch">
                   </label>
                 </div>
+
+                <p id="bing-cache-notice" class="setting-hint-copy bing-cache-notice" data-i18n="bing.cacheNotice">未收藏缓存保留 14 天，仅当前选中的必应壁纸例外；改选或关闭必应后不再豁免，已过期缓存将被清理。</p>
               </div>
             </section>
 
             <div id="bing-enabled-controls" hidden>
               <div class="bing-header">
                 <span id="bing-status-text" class="wallpaper-library-count"></span>
-                <button id="bing-refresh-btn" class="action-btn small" type="button" data-i18n="settings.bingRefresh">刷新</button>
+                <button id="bing-refresh-btn" class="action-btn small" type="button" data-i18n="settings.bingRefresh">刷新图库</button>
               </div>
-              <div class="wallpaper-gallery bing-gallery" id="bing-gallery" role="list" data-i18n-aria="settings.wallpaperBing" aria-label="必应每日"></div>
+              <div class="wallpaper-gallery bing-gallery" id="bing-gallery" role="list" data-i18n-aria="settings.wallpaperBing" aria-label="必应壁纸"></div>
             </div>
           </section>
 
@@ -293,28 +373,6 @@
                 <input type="range" id="readability-slider" class="range-slider" data-i18n-aria="settings.readabilityStrength" aria-label="可读性保护" aria-valuetext="100%" aria-describedby="readability-hint" min="0" max="100" value="100" step="5">
                 <p id="readability-hint" class="setting-hint-copy" data-i18n="settings.readabilityStrengthDesc">在亮色或复杂壁纸下自动增强时钟与搜索框对比度；调至 0% 可关闭局部保护，保留原图通透感。</p>
               </div>
-            </section>
-
-            <section class="setting-group setting-card">
-              <h3 class="setting-group-title" data-i18n="settings.wallpaperRotation">自动切换</h3>
-              <div class="setting-row">
-                <div class="theme-options compact" id="wallpaper-rotation-options" role="radiogroup" data-i18n-aria="settings.wallpaperRotation" aria-label="自动切换">
-                  <button type="button" class="theme-option active" data-rotation="off" data-i18n="settings.rotationOff">关闭</button>
-                  <button type="button" class="theme-option" data-rotation="30m" data-i18n="settings.rotation30m">30 分钟</button>
-                  <button type="button" class="theme-option" data-rotation="1h" data-i18n="settings.rotation1h">1 小时</button>
-                  <button type="button" class="theme-option" data-rotation="2h" data-i18n="settings.rotation2h">2 小时</button>
-                  <button type="button" class="theme-option" data-rotation="24h" data-i18n="settings.rotation24h">24 小时</button>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-label" data-i18n="settings.wallpaperRotationMode">轮播模式</div>
-                <div class="theme-options" id="wallpaper-rotation-mode-options" role="radiogroup" data-i18n-aria="settings.wallpaperRotationMode" aria-label="轮播模式">
-                  <button type="button" class="theme-option active" data-rotation-mode="sequence" data-i18n="settings.rotationSequence">顺序</button>
-                  <button type="button" class="theme-option" data-rotation-mode="random" data-i18n="settings.rotationRandom">随机</button>
-                </div>
-              </div>
-              <p id="wallpaper-rotation-hint" class="settings-inline-hint" hidden></p>
             </section>
           </section>
         </section>

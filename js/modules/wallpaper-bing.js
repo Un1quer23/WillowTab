@@ -1,3 +1,8 @@
+import {
+  enableRadioKeyboard,
+  syncContainerSegmentedIndicators,
+  syncRadioOptions,
+} from './modal.js';
 import { showToast } from './toast.js';
 import {
   BING_HOST_PATTERN,
@@ -69,6 +74,12 @@ function isConnectivityError(error) {
   );
 }
 
+function makeAbortError() {
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
 export function initWallpaperBing({
   settings,
   t,
@@ -90,7 +101,17 @@ export function initWallpaperBing({
   const bingDisabledCard = document.getElementById('bing-disabled-card');
   const bingEnabledOptions = document.getElementById('bing-enabled-options');
   const bingEnabledControls = document.getElementById('bing-enabled-controls');
-  const bingAutoDailyToggle = document.getElementById('bing-auto-daily-toggle');
+  const bingSourceStatus = document.getElementById('bing-source-status');
+  const bingUseSourceBtn = document.getElementById('bing-use-source-btn');
+  const bingSwitchModeOptions = document.getElementById('bing-switch-mode-options');
+  const bingDailyStatusRow = document.getElementById('bing-daily-status-row');
+  const bingDailyOverrideText = document.getElementById('bing-daily-override-text');
+  const bingRestoreTodayBtn = document.getElementById('bing-restore-today-btn');
+  const bingTimedOptions = document.getElementById('bing-timed-options');
+  const bingRotationIntervalOptions = document.getElementById('bing-rotation-interval-options');
+  const bingRotationOrderOptions = document.getElementById('bing-rotation-order-options');
+  const bingAutoReplenishToggle = document.getElementById('bing-auto-replenish-toggle');
+  const bingRotationStatus = document.getElementById('bing-rotation-status');
   const bingAttributionToggle = document.getElementById('bing-attribution-toggle');
   const bingStatusText = document.getElementById('bing-status-text');
   const bingRefreshBtn = document.getElementById('bing-refresh-btn');
@@ -103,8 +124,11 @@ export function initWallpaperBing({
   let pendingManualPromise = null;
   let hasGrantedPermission = !isChromeStore;
   let availabilityCheckId = 0;
+  let activePickToken = 0;
   let memoryBackoffState = createEmptyBackoffState();
-  const activeAbortControllers = new Set();
+  const activeAutoAbortControllers = new Set();
+  const activeManualAbortControllers = new Set();
+  const activePickAbortControllers = new Set();
   const inflightDownloads = new Map();
   const bingThumbnailObjectUrls = new Map();
   const controlChannel = typeof BroadcastChannel === 'function'
@@ -307,8 +331,15 @@ export function initWallpaperBing({
     return savedBingEnabled().enabled && hasGrantedPermission;
   }
 
-  function isBingWallpaperActive() {
-    return settings.bgMode === 'wallpaper' && settings.wallpaperSource === 'bing';
+  function isBingWallpaperActive(state = settings) {
+    return Boolean(state && state.bgMode === 'wallpaper' && state.wallpaperSource === 'bing' && state.bingEnabled);
+  }
+
+  function canAutoNetwork(state = settings) {
+    if (!isBingWallpaperActive(state)) return false;
+    if (state.bingSwitchMode === 'daily') return true;
+    if (state.bingSwitchMode === 'timed' && state.bingAutoReplenish === true) return true;
+    return false;
   }
 
   async function verifyLiveEnabled() {
@@ -321,16 +352,37 @@ export function initWallpaperBing({
     return hasPerm && savedBingEnabled().enabled;
   }
 
-  function abortActiveSync() {
-    for (const controller of Array.from(activeAbortControllers)) {
-      activeAbortControllers.delete(controller);
+  async function readLiveState() {
+    await ensureLibrary();
+    const latest = await wallpaperAssets.getLibrary?.();
+    if (latest) applyLibrary(latest);
+    return latest || settings;
+  }
+
+  function abortControllerSet(set) {
+    for (const controller of Array.from(set)) {
+      set.delete(controller);
       try { controller.abort(); } catch (_) {}
     }
   }
 
-  function broadcastBingDisabled() {
+  function abortAutoSync(broadcast = false) {
+    abortControllerSet(activeAutoAbortControllers);
+    if (broadcast) broadcastBingControl('stop-auto');
+  }
+
+  function abortAllSync() {
+    abortControllerSet(activeAutoAbortControllers);
+    abortControllerSet(activeManualAbortControllers);
+    abortControllerSet(activePickAbortControllers);
+    for (const entry of Array.from(inflightDownloads.values())) {
+      try { entry.controller.abort(); } catch (_) {}
+    }
+  }
+
+  function broadcastBingControl(type) {
     try {
-      controlChannel?.postMessage({ type: 'disable' });
+      controlChannel?.postMessage({ type });
     } catch (_) {}
   }
 
@@ -353,70 +405,143 @@ export function initWallpaperBing({
     return window.__i18n?.lang || document.documentElement.lang || 'zh-CN';
   }
 
-  async function downloadAndStoreItem(item, signal) {
-    if (!item?.id) return null;
-    if (inflightDownloads.has(item.id)) {
-      return inflightDownloads.get(item.id);
+  function formatNextSwitchTime(timestampMs) {
+    if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '';
+    try {
+      return new Intl.DateTimeFormat(currentLang(), {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(new Date(timestampMs));
+    } catch (_) {
+      const d = new Date(timestampMs);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
-    const localController = signal ? null : new AbortController();
-    const effectiveSignal = signal || localController.signal;
-    if (localController) activeAbortControllers.add(localController);
-
-    const promise = (async () => {
-      if (effectiveSignal?.aborted || !(await verifyLiveEnabled())) return null;
-      const asset = await bingWallpaperProvider.downloadImage(item, effectiveSignal);
-      if (effectiveSignal?.aborted || !(await verifyLiveEnabled())) return null;
-      await ensureLibrary();
-      const result = await wallpaperAssets.setOnlineWallpaperAsset(item.id, asset);
-      if (result?.state) applyLibrary(result.state);
-      return asset;
-    })().finally(() => {
-      inflightDownloads.delete(item.id);
-      if (localController) activeAbortControllers.delete(localController);
-    });
-    inflightDownloads.set(item.id, promise);
-    return promise;
   }
 
-  async function downloadMissingQueue(queue, { activeOnly = false, manual = false, controller } = {}) {
+  function downloadAndStoreItem(item, callerSignal) {
+    if (!item?.id) return Promise.resolve(null);
+    if (callerSignal?.aborted) return Promise.reject(makeAbortError());
+
+    let entry = inflightDownloads.get(item.id);
+    if (!entry) {
+      const sharedController = new AbortController();
+      const activeWaiters = new Set();
+      const promise = (async () => {
+        if (sharedController.signal.aborted || !(await verifyLiveEnabled())) return null;
+        const asset = await bingWallpaperProvider.downloadImage(item, sharedController.signal);
+        if (sharedController.signal.aborted || !(await verifyLiveEnabled())) return null;
+        await ensureLibrary();
+        const result = await wallpaperAssets.setOnlineWallpaperAsset(item.id, asset);
+        if (result?.state) applyLibrary(result.state);
+        return asset;
+      })().finally(() => {
+        if (inflightDownloads.get(item.id)?.promise === promise) {
+          inflightDownloads.delete(item.id);
+        }
+      });
+      // Prevent unhandled rejection if every caller aborts before the shared download rejects.
+      promise.catch(() => {});
+      entry = { promise, controller: sharedController, activeWaiters };
+      inflightDownloads.set(item.id, entry);
+    }
+
+    const waiter = {};
+    entry.activeWaiters.add(waiter);
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        entry.activeWaiters.delete(waiter);
+        if (callerSignal) callerSignal.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (entry.activeWaiters.size === 0) {
+          try { entry.controller.abort(); } catch (_) {}
+        }
+        reject(makeAbortError());
+      };
+      if (callerSignal) {
+        if (callerSignal.aborted) {
+          onAbort();
+          return;
+        }
+        callerSignal.addEventListener('abort', onAbort, { once: true });
+      }
+      entry.promise.then(
+        (asset) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(asset);
+        },
+        (error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(error);
+        },
+      );
+    });
+  }
+
+  async function downloadMissingQueue(queue, { manual = false, userInitiated = false, controller } = {}) {
     let hadFailure = false;
+    let networkBroken = false;
     for (const item of queue) {
       if (!item?.id) continue;
       if (controller.signal.aborted || !(await verifyLiveEnabled())) break;
-      if (!manual && settings.bingAutoDaily === false) {
-        if (!activeOnly || !isBingWallpaperActive()) break;
+
+      if (!manual) {
+        let live;
+        try {
+          live = await readLiveState();
+        } catch (_) {
+          break;
+        }
+        if (controller.signal.aborted || !(await verifyLiveEnabled()) || !canAutoNetwork(live)) break;
+        if (live.bingSwitchMode === 'daily' && live.bingManualOverrideDate === getLocalDateKey()) break;
+        if (live.onlineWallpapers?.find((w) => w.id === item.id)?.hasData) continue;
+        if (!userInitiated) {
+          const backoff = readResumeBackoff();
+          const now = Date.now();
+          if (isNetworkBackedOff(backoff, now)) break;
+          if (isItemBackedOff(backoff, item.id, now)) continue;
+        }
+      } else if (settings.onlineWallpapers?.find((w) => w.id === item.id)?.hasData) {
+        continue;
       }
-      if (!manual && !activeOnly) {
-        const backoff = readResumeBackoff();
-        const now = Date.now();
-        if (isNetworkBackedOff(backoff, now)) break;
-        if (isItemBackedOff(backoff, item.id, now)) continue;
-      }
+
       try {
         const asset = await downloadAndStoreItem(item, controller.signal);
         if (asset) clearItemBackoff(item.id);
       } catch (error) {
         if (error?.name === 'AbortError' || controller.signal.aborted) break;
         hadFailure = true;
-        if (!activeOnly) {
-          if (isConnectivityError(error)) {
-            recordNetworkBackoff();
-            break;
-          }
-          recordItemBackoff(item.id);
+        if (isConnectivityError(error)) {
+          networkBroken = true;
+          if (!manual) recordNetworkBackoff();
+          break;
         }
+        if (!manual) recordItemBackoff(item.id);
       }
     }
-    return { hadFailure };
+    return { hadFailure, networkBroken };
   }
 
-  async function runBingSyncOrResume({
-    manual = false,
-    activeOnly = false,
-    expectedSelectionVersion,
-    expectedActiveBingDateKey,
-  } = {}) {
-    if (!manual && (syncingFeed || queuedAutoSync || pendingManualPromise)) return false;
+  async function runBingSyncOrResume({ manual = false, userInitiated = false } = {}) {
+    if (!manual && !userInitiated && typeof document !== 'undefined' && document.hidden) {
+      return false;
+    }
+    if (!manual && !userInitiated && (syncingFeed || queuedAutoSync || pendingManualPromise)) {
+      return false;
+    }
     if (!savedBingEnabled().enabled) return false;
     const prePerm = await bingWallpaperProvider.hasPermission();
     hasGrantedPermission = prePerm;
@@ -426,7 +551,7 @@ export function initWallpaperBing({
       return false;
     }
 
-    if (manual) clearResumeBackoff();
+    if (manual || userInitiated) clearResumeBackoff();
 
     if (!manual) queuedAutoSync = true;
     syncUI();
@@ -446,10 +571,9 @@ export function initWallpaperBing({
           return false;
         }
 
+        let live;
         try {
-          await ensureLibrary();
-          const latest = await wallpaperAssets.getLibrary?.();
-          if (latest) applyLibrary(latest);
+          live = await readLiveState();
         } catch (error) {
           console.error('Failed to read Bing wallpaper storage', error);
           if (manual) showToast(t('error.wallpaperStorageUnavailable'), { isError: true });
@@ -458,180 +582,293 @@ export function initWallpaperBing({
         if (!(await verifyLiveEnabled())) return false;
 
         const today = getLocalDateKey();
-        const currentItems = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
-        const currentActiveMeta = currentItems.find((item) => item.dateKey === settings.activeBingDateKey)
-          || currentItems[0];
-        const autoDaily = settings.bingAutoDaily !== false;
-        const bingActive = isBingWallpaperActive();
-        const activeNeedsData = bingActive && (!currentActiveMeta || !currentActiveMeta.hasData);
 
-        let needFetchFeed = false;
-        let effectiveActiveOnly = Boolean(activeOnly);
-
+        // Manual "Refresh Gallery": updates gallery feed & cache ONLY, never changes wallpaper or timer.
         if (manual) {
-          needFetchFeed = true;
-        } else if (autoDaily) {
-          effectiveActiveOnly = false;
-          needFetchFeed = settings.bingLastSyncDate !== today || currentItems.length === 0;
-        } else {
-          // Strict compliance boundary: when bingAutoDaily === false, only fetch the currently displayed Bing wallpaper.
-          if (!activeNeedsData) return false;
-          effectiveActiveOnly = true;
-          needFetchFeed = !currentActiveMeta || !currentActiveMeta.imageUrl;
-        }
-
-        const now = Date.now();
-        const backoff = readResumeBackoff();
-
-        if (!manual && !effectiveActiveOnly) {
-          if (needFetchFeed && isFeedBackedOff(backoff, now)) return false;
-          if (!needFetchFeed && isNetworkBackedOff(backoff, now)) return false;
-        }
-
-        if (!needFetchFeed) {
-          pruneItemBackoffs(new Set(currentItems.map((item) => item.id)));
-          let queue;
-          if (effectiveActiveOnly) {
-            queue = bingActive && currentActiveMeta && !currentActiveMeta.hasData ? [currentActiveMeta] : [];
-          } else {
-            const missing = currentItems.filter((item) => !item.hasData);
-            const ordered = bingActive && currentActiveMeta && !currentActiveMeta.hasData
-              ? [currentActiveMeta, ...missing.filter((item) => item.id !== currentActiveMeta.id)]
-              : missing;
-            queue = ordered.filter((item) => !isItemBackedOff(backoff, item.id, now));
-          }
-
-          if (queue.length === 0) {
-            if (currentItems.length > 0 && currentItems.every((item) => item.hasData)) {
-              clearResumeBackoff();
-            }
-            return currentItems.length > 0 && currentItems.every((item) => item.hasData);
-          }
-
-          syncingFeed = true;
           const controller = new AbortController();
-          activeAbortControllers.add(controller);
+          activeManualAbortControllers.add(controller);
+          syncingFeed = true;
           syncUI();
-
           try {
-            const { hadFailure } = await downloadMissingQueue(queue, {
-              activeOnly: effectiveActiveOnly,
-              manual: false,
+            const fetchedItems = await bingWallpaperProvider.fetchFeed(currentLang(), controller.signal);
+            if (controller.signal.aborted || !(await verifyLiveEnabled())) return false;
+            clearFeedBackoff();
+
+            const upsertResult = await updateLibrary(
+              () => wallpaperAssets.upsertOnlineWallpapers(fetchedItems, { syncDate: today }),
+              false,
+            );
+            if (!upsertResult?.state || controller.signal.aborted) {
+              if (!upsertResult?.state && !controller.signal.aborted) {
+                showToast(t('error.wallpaperStorageUnavailable'), { isError: true });
+              }
+              return false;
+            }
+
+            const storedItems = Array.isArray(upsertResult.state.onlineWallpapers)
+              ? upsertResult.state.onlineWallpapers
+              : [];
+            pruneItemBackoffs(new Set(storedItems.map((item) => item.id)));
+
+            const activeKey = upsertResult.state.activeBingDateKey;
+            const missing = storedItems.filter((item) => !item.hasData);
+            const activeMissing = activeKey ? missing.find((item) => item.dateKey === activeKey) : null;
+            const orderedQueue = activeMissing
+              ? [activeMissing, ...missing.filter((item) => item.id !== activeMissing.id)]
+              : missing;
+
+            const { hadFailure, networkBroken } = await downloadMissingQueue(orderedQueue, {
+              manual: true,
+              userInitiated: true,
               controller,
             });
-            const latestItems = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
-            if (!controller.signal.aborted && latestItems.length > 0 && latestItems.every((item) => item.hasData)) {
+            if (controller.signal.aborted || !(await verifyLiveEnabled())) return false;
+
+            const finalState = await readLiveState().catch(() => settings);
+            const finalItems = Array.isArray(finalState.onlineWallpapers) ? finalState.onlineWallpapers : [];
+            const activeItem = activeKey ? finalItems.find((item) => item.dateKey === activeKey) : null;
+            const failedAll = networkBroken || (activeMissing && !activeItem?.hasData) || (orderedQueue.length > 0 && hadFailure && finalItems.every((w) => !w.hasData));
+            if (failedAll) {
+              showToast(t('toast.bingSyncFailed'), { isError: true });
+              return false;
+            }
+            if (finalItems.length > 0 && finalItems.every((item) => item.hasData)) {
               clearResumeBackoff();
             }
-            return !hadFailure;
+            showToast(t('toast.bingSyncSuccess'));
+            return true;
+          } catch (error) {
+            if (error?.name !== 'AbortError' && !controller.signal.aborted) {
+              showToast(t('toast.bingSyncFailed'), { isError: true });
+            }
+            return false;
           } finally {
-            activeAbortControllers.delete(controller);
+            activeManualAbortControllers.delete(controller);
             syncingFeed = false;
             syncUI();
           }
         }
 
-        syncingFeed = true;
+        // Automatic / user-triggered Daily Apply or Timed Auto-Replenish
+        if (!userInitiated && typeof document !== 'undefined' && document.hidden) return false;
+        if (!canAutoNetwork(live)) return false;
+
+        if (live.bingSwitchMode === 'daily' && live.bingManualOverrideDate === today) {
+          return false;
+        }
+
+        const baseSelectionVersion = Number.isInteger(live.bingSelectionVersion)
+          ? live.bingSelectionVersion
+          : undefined;
+        const currentItems = Array.isArray(live.onlineWallpapers) ? live.onlineWallpapers : [];
+        const needFeed = live.bingLastSyncDate !== today || currentItems.length === 0;
+        const now = Date.now();
+        const backoff = readResumeBackoff();
+
+        if (!userInitiated) {
+          if (needFeed && isFeedBackedOff(backoff, now)) return false;
+          if (!needFeed && isNetworkBackedOff(backoff, now)) return false;
+        }
+
+        const needsDailyApply = live.bingSwitchMode === 'daily'
+          && (live.bingDailyAppliedDate !== today
+            || !currentItems.find((item) => item.dateKey === live.activeBingDateKey && item.hasData));
+        const latestItemForCheck = currentItems[0] || null;
+        const canAttemptDailyApply = needsDailyApply && Boolean(
+          latestItemForCheck && (
+            latestItemForCheck.hasData
+            || userInitiated
+            || (!isNetworkBackedOff(backoff, now) && !isItemBackedOff(backoff, latestItemForCheck.id, now))
+          ),
+        );
+        const missingItems = currentItems.filter((item) => !item.hasData);
+        const downloadableMissing = userInitiated
+          ? missingItems
+          : missingItems.filter((item) => !isItemBackedOff(backoff, item.id, now));
+
+        if (!needFeed && !canAttemptDailyApply && downloadableMissing.length === 0) {
+          if (currentItems.length > 0 && currentItems.every((item) => item.hasData)) {
+            clearResumeBackoff();
+          }
+          return currentItems.length > 0 && currentItems.every((item) => item.hasData);
+        }
+
         const controller = new AbortController();
-        activeAbortControllers.add(controller);
+        activeAutoAbortControllers.add(controller);
+        syncingFeed = true;
         syncUI();
 
-        const baseSelectionVersion = expectedSelectionVersion !== undefined
-          ? expectedSelectionVersion
-          : (Number.isInteger(settings.bingSelectionVersion) ? settings.bingSelectionVersion : undefined);
-        const baseActiveBingDateKey = expectedActiveBingDateKey !== undefined
-          ? expectedActiveBingDateKey
-          : (typeof settings.activeBingDateKey === 'string' ? settings.activeBingDateKey : undefined);
-
         try {
-          const fetchedItems = await bingWallpaperProvider.fetchFeed(currentLang(), controller.signal);
-          if (controller.signal.aborted || !(await verifyLiveEnabled())) return false;
-          clearFeedBackoff();
+          if (needFeed) {
+            const fetchedItems = await bingWallpaperProvider.fetchFeed(currentLang(), controller.signal);
+            if (controller.signal.aborted || !(await verifyLiveEnabled())) return false;
+            clearFeedBackoff();
 
-          const todayKey = fetchedItems[0]?.dateKey || getLocalDateKey();
-          const upsertResult = await updateLibrary(() => wallpaperAssets.upsertOnlineWallpapers(fetchedItems, {
-            syncDate: getLocalDateKey(),
-            activateTodayIfViewingBing: true,
-            todayDateKey: todayKey,
-            manual,
-            expectedSelectionVersion: baseSelectionVersion,
-            expectedActiveBingDateKey: baseActiveBingDateKey,
-          }), false);
-          if (!upsertResult?.state || controller.signal.aborted) {
-            if (!upsertResult?.state && manual && !controller.signal.aborted) {
-              showToast(t('error.wallpaperStorageUnavailable'), { isError: true });
+            const upsertResult = await updateLibrary(
+              () => wallpaperAssets.upsertOnlineWallpapers(fetchedItems, { syncDate: today }),
+              false,
+            );
+            if (!upsertResult?.state || controller.signal.aborted) return false;
+
+            const storedItems = Array.isArray(upsertResult.state.onlineWallpapers)
+              ? upsertResult.state.onlineWallpapers
+              : [];
+            pruneItemBackoffs(new Set(storedItems.map((item) => item.id)));
+
+            // Checkpoint 2: re-read latest state after awaiting feed before any image download.
+            live = await readLiveState();
+            if (controller.signal.aborted || !(await verifyLiveEnabled()) || !canAutoNetwork(live)) {
+              return false;
             }
-            return false;
           }
 
-          const storedItems = Array.isArray(upsertResult.state.onlineWallpapers)
-            ? upsertResult.state.onlineWallpapers
-            : [];
-          pruneItemBackoffs(new Set(storedItems.map((item) => item.id)));
-
-          // Re-evaluate compliance boundaries against the latest persisted state after awaiting the feed.
-          const liveAutoDaily = settings.bingAutoDaily !== false;
-          const liveBingActive = isBingWallpaperActive();
-          const liveActiveOnly = Boolean(activeOnly) || (!manual && !liveAutoDaily);
-
-          if (!manual && liveActiveOnly && !liveBingActive) {
-            return true;
-          }
-
-          const targetDateKey = settings.activeBingDateKey || todayKey;
-          const targetMeta = storedItems.find((w) => w.dateKey === targetDateKey) || storedItems[0];
-
-          let targetFailed = false;
           let networkBroken = false;
-          if (targetMeta && !targetMeta.hasData) {
-            if (!liveActiveOnly || liveBingActive) {
-              try {
-                const asset = await downloadAndStoreItem(targetMeta, controller.signal);
-                if (asset) clearItemBackoff(targetMeta.id);
-              } catch (error) {
-                if (error?.name === 'AbortError' || controller.signal.aborted) return false;
-                targetFailed = true;
-                if (isConnectivityError(error)) {
-                  networkBroken = true;
-                  if (!liveActiveOnly) recordNetworkBackoff();
-                } else if (!liveActiveOnly) {
-                  recordItemBackoff(targetMeta.id);
+          let hadFailure = false;
+
+          if (live.bingSwitchMode === 'daily') {
+            if (live.bingManualOverrideDate === today) return true;
+
+            const items = Array.isArray(live.onlineWallpapers) ? live.onlineWallpapers : [];
+            const hasCurrentValid = Boolean(items.find((w) => w.dateKey === live.activeBingDateKey && w.hasData));
+            const stillNeedsDaily = live.bingDailyAppliedDate !== today || !hasCurrentValid;
+
+            if (stillNeedsDaily && items.length > 0) {
+              const latestItem = items[0];
+              if (!latestItem.hasData) {
+                // Checkpoint 3: re-read state immediately before downloading latest image.
+                const preDownload = await readLiveState();
+                if (
+                  controller.signal.aborted
+                  || !(await verifyLiveEnabled())
+                  || !canAutoNetwork(preDownload)
+                  || preDownload.bingSwitchMode !== 'daily'
+                  || preDownload.bingManualOverrideDate === today
+                  || (baseSelectionVersion !== undefined && preDownload.bingSelectionVersion !== baseSelectionVersion)
+                ) {
+                  return false;
                 }
+                const liveBackoff = readResumeBackoff();
+                if (userInitiated || (!isNetworkBackedOff(liveBackoff, Date.now()) && !isItemBackedOff(liveBackoff, latestItem.id, Date.now()))) {
+                  try {
+                    const asset = await downloadAndStoreItem(latestItem, controller.signal);
+                    if (asset) clearItemBackoff(latestItem.id);
+                  } catch (error) {
+                    if (error?.name === 'AbortError' || controller.signal.aborted) return false;
+                    hadFailure = true;
+                    if (isConnectivityError(error)) {
+                      networkBroken = true;
+                      recordNetworkBackoff();
+                    } else {
+                      recordItemBackoff(latestItem.id);
+                    }
+                  }
+                }
+              }
+
+              // Checkpoint 4: commit today's latest valid image only if downloaded & decoded cleanly and user didn't change state.
+              const postLatest = await readLiveState();
+              if (
+                controller.signal.aborted
+                || !(await verifyLiveEnabled())
+                || !canAutoNetwork(postLatest)
+                || postLatest.bingSwitchMode !== 'daily'
+                || postLatest.bingManualOverrideDate === today
+              ) {
+                return false;
+              }
+              const freshLatest = postLatest.onlineWallpapers?.find((w) => w.dateKey === latestItem.dateKey);
+              if (freshLatest?.hasData) {
+                await updateLibrary(() => wallpaperAssets.commitDailyBingWallpaper(freshLatest.dateKey, {
+                  localDateKey: today,
+                  now: Date.now(),
+                  expectedSelectionVersion: baseSelectionVersion,
+                  markApplied: true,
+                }), false);
+              } else if (!networkBroken && !hasCurrentValid) {
+                // No valid image on screen yet (e.g. fresh install where newest item failed): find newest valid fallback.
+                let fallbackCommitted = false;
+                for (const candidate of (postLatest.onlineWallpapers || []).slice(1)) {
+                  if (controller.signal.aborted || !(await verifyLiveEnabled())) break;
+                  const cur = await readLiveState();
+                  if (!canAutoNetwork(cur) || cur.bingSwitchMode !== 'daily' || cur.bingManualOverrideDate === today) break;
+                  if (baseSelectionVersion !== undefined && cur.bingSelectionVersion !== baseSelectionVersion) break;
+
+                  if (!candidate.hasData) {
+                    const b = readResumeBackoff();
+                    if (!userInitiated && (isNetworkBackedOff(b, Date.now()) || isItemBackedOff(b, candidate.id, Date.now()))) {
+                      continue;
+                    }
+                    try {
+                      const asset = await downloadAndStoreItem(candidate, controller.signal);
+                      if (asset) clearItemBackoff(candidate.id);
+                    } catch (error) {
+                      if (error?.name === 'AbortError' || controller.signal.aborted) break;
+                      hadFailure = true;
+                      if (isConnectivityError(error)) {
+                        networkBroken = true;
+                        recordNetworkBackoff();
+                        break;
+                      }
+                      recordItemBackoff(candidate.id);
+                      continue;
+                    }
+                  }
+                  const updated = await readLiveState();
+                  if (updated.onlineWallpapers?.find((w) => w.dateKey === candidate.dateKey)?.hasData) {
+                    await updateLibrary(() => wallpaperAssets.commitDailyBingWallpaper(candidate.dateKey, {
+                      localDateKey: today,
+                      now: Date.now(),
+                      expectedSelectionVersion: baseSelectionVersion,
+                      markApplied: false,
+                    }), false);
+                    fallbackCommitted = true;
+                    break;
+                  }
+                }
+                if (!fallbackCommitted && userInitiated) {
+                  showToast(t('toast.bingSyncFailed'), { isError: true });
+                }
+              } else if (userInitiated) {
+                showToast(t('toast.bingSyncFailed'), { isError: true });
               }
             }
           }
 
-          if (manual) {
-            if (targetFailed) showToast(t('toast.bingSyncFailed'), { isError: true });
-            else showToast(t('toast.bingSyncSuccess'));
+          if (networkBroken) return false;
+
+          // Continue caching remaining missing gallery items if auto-networking is still permitted.
+          const afterDaily = await readLiveState();
+          if (controller.signal.aborted || !(await verifyLiveEnabled()) || !canAutoNetwork(afterDaily)) {
+            return !hadFailure;
+          }
+          if (afterDaily.bingSwitchMode === 'daily' && afterDaily.bingManualOverrideDate === today) {
+            return !hadFailure;
           }
 
-          // Strict compliance boundary: never prefetch non-active wallpapers in background when bingAutoDaily is off.
-          if (networkBroken || liveActiveOnly || (!manual && settings.bingAutoDaily === false)) {
-            return !targetFailed;
+          const remaining = (afterDaily.onlineWallpapers || []).filter((item) => !item.hasData);
+          if (remaining.length > 0) {
+            const queueResult = await downloadMissingQueue(remaining, {
+              manual: false,
+              userInitiated: false,
+              controller,
+            });
+            if (queueResult.hadFailure) hadFailure = true;
           }
 
-          const latestItems = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
-          const remaining = latestItems.filter((w) => !w.hasData && w.id !== targetMeta?.id);
-          await downloadMissingQueue(remaining, {
-            activeOnly: false,
-            manual,
-            controller,
-          });
-
-          const finalItems = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
+          const finalState = await readLiveState().catch(() => settings);
+          const finalItems = Array.isArray(finalState.onlineWallpapers) ? finalState.onlineWallpapers : [];
           if (!controller.signal.aborted && finalItems.length > 0 && finalItems.every((item) => item.hasData)) {
             clearResumeBackoff();
           }
-          return !targetFailed;
+          return !hadFailure;
         } catch (error) {
           if (error?.name !== 'AbortError' && !controller.signal.aborted) {
-            if (manual) showToast(t('toast.bingSyncFailed'), { isError: true });
-            else recordFeedBackoff(isConnectivityError(error));
+            if (userInitiated) showToast(t('toast.bingSyncFailed'), { isError: true });
+            recordFeedBackoff(isConnectivityError(error));
           }
           return false;
         } finally {
-          activeAbortControllers.delete(controller);
+          activeAutoAbortControllers.delete(controller);
           syncingFeed = false;
           syncUI();
         }
@@ -649,18 +886,7 @@ export function initWallpaperBing({
   function syncBingFeed(options = {}) {
     if (options.manual) {
       if (pendingManualPromise) return pendingManualPromise;
-      const expectedSelectionVersion = Number.isInteger(settings.bingSelectionVersion)
-        ? settings.bingSelectionVersion
-        : undefined;
-      const expectedActiveBingDateKey = typeof settings.activeBingDateKey === 'string'
-        ? settings.activeBingDateKey
-        : undefined;
-      const task = runBingSyncOrResume({
-        ...options,
-        manual: true,
-        expectedSelectionVersion,
-        expectedActiveBingDateKey,
-      }).finally(() => {
+      const task = runBingSyncOrResume({ ...options, manual: true, userInitiated: true }).finally(() => {
         if (pendingManualPromise === task) pendingManualPromise = null;
         syncUI();
       });
@@ -675,7 +901,7 @@ export function initWallpaperBing({
     const checkId = ++availabilityCheckId;
     const { enabled } = savedBingEnabled();
     if (!enabled) {
-      abortActiveSync();
+      abortAllSync();
     }
     const perm = !isChromeStore || await bingWallpaperProvider.hasPermission();
     if (checkId !== availabilityCheckId) return;
@@ -683,15 +909,13 @@ export function initWallpaperBing({
     const effective = enabled && perm;
 
     if (!effective) {
-      abortActiveSync();
+      abortAllSync();
     }
     try {
       await ensureLibrary();
       const needsResetSource = !effective && settings.wallpaperSource === 'bing';
       if (settings.bingEnabled !== effective || needsResetSource) {
-        const patch = { bingEnabled: effective };
-        if (needsResetSource) patch.wallpaperSource = 'local';
-        await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
+        await updateLibrary(() => wallpaperAssets.setBingConfig({ bingEnabled: effective }), false);
       }
     } catch (_) {}
     syncUI();
@@ -703,48 +927,54 @@ export function initWallpaperBing({
       if (!isChromeStore) {
         preferences.write('bingEnabled', turningOn);
         if (!turningOn) {
-          abortActiveSync();
-          broadcastBingDisabled();
+          abortAllSync();
+          broadcastBingControl('disable');
         }
         await ensureLibrary();
-        const patch = {
-          bingEnabled: turningOn,
-          wallpaperSource: turningOn ? 'bing' : (settings.wallpaperSource === 'bing' ? 'local' : settings.wallpaperSource),
-        };
-        if (turningOn) {
-          patch.bgMode = 'wallpaper';
-        } else if (settings.wallpaperSource === 'bing' && settings.wallpapers.length === 0) {
-          patch.bgMode = 'color';
-        }
-        await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
-        if (turningOn) {
-          await syncBingFeed({ manual: true });
-        } else {
-          abortActiveSync();
+        if (!turningOn) {
+          await updateLibrary(() => wallpaperAssets.setBingConfig({ bingEnabled: false }), false);
+          abortAllSync();
           onSyncUI();
+          return;
+        }
+
+        const isFirstEnable = !settings.bingHasEverEnabled;
+        const patch = isFirstEnable
+          ? {
+            bingEnabled: true,
+            bingHasEverEnabled: true,
+            bingSwitchMode: 'daily',
+            wallpaperSource: 'bing',
+            bgMode: 'wallpaper',
+            bingManualOverrideDate: '',
+            bingManualOverrideFromMigration: false,
+            bingDailyAppliedDate: '',
+          }
+          : {
+            bingEnabled: true,
+            wallpaperSource: 'bing',
+            bgMode: 'wallpaper',
+          };
+        await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
+        onSyncUI();
+        if (isFirstEnable || canAutoNetwork(settings)) {
+          await syncBingFeed({ manual: false, userInitiated: isFirstEnable || settings.bingSwitchMode === 'daily' });
         }
         return;
       }
 
       if (!turningOn) {
         disablingBing = true;
-        abortActiveSync();
+        abortAllSync();
         syncUI();
         await withBingPermissionLock(async () => {
           preferences.write('bingEnabled', false);
-          broadcastBingDisabled();
+          broadcastBingControl('disable');
           await bingWallpaperProvider.revokePermission();
         });
         hasGrantedPermission = false;
         await ensureLibrary();
-        const patch = {
-          bingEnabled: false,
-          wallpaperSource: settings.wallpaperSource === 'bing' ? 'local' : settings.wallpaperSource,
-        };
-        if (settings.wallpaperSource === 'bing' && settings.wallpapers.length === 0) {
-          patch.bgMode = 'color';
-        }
-        await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
+        await updateLibrary(() => wallpaperAssets.setBingConfig({ bingEnabled: false }), false);
         onSyncUI();
         return;
       }
@@ -763,12 +993,12 @@ export function initWallpaperBing({
               preferences.write('bingEnabled', true);
               committedEnable = true;
             } catch (writeErr) {
-              broadcastBingDisabled();
+              broadcastBingControl('disable');
               await bingWallpaperProvider.revokePermission().catch(() => {});
               throw writeErr;
             }
           } else if (!current.enabled) {
-            broadcastBingDisabled();
+            broadcastBingControl('disable');
             await bingWallpaperProvider.revokePermission();
           }
         });
@@ -779,14 +1009,29 @@ export function initWallpaperBing({
       hasGrantedPermission = committedEnable && await bingWallpaperProvider.hasPermission();
       if (committedEnable && hasGrantedPermission) {
         await ensureLibrary();
-        await updateLibrary(() => wallpaperAssets.setBingConfig({
-          bingEnabled: true,
-          wallpaperSource: 'bing',
-          bgMode: 'wallpaper',
-        }), false);
+        const isFirstEnable = !settings.bingHasEverEnabled;
+        const patch = isFirstEnable
+          ? {
+            bingEnabled: true,
+            bingHasEverEnabled: true,
+            bingSwitchMode: 'daily',
+            wallpaperSource: 'bing',
+            bgMode: 'wallpaper',
+            bingManualOverrideDate: '',
+            bingManualOverrideFromMigration: false,
+            bingDailyAppliedDate: '',
+          }
+          : {
+            bingEnabled: true,
+            wallpaperSource: 'bing',
+            bgMode: 'wallpaper',
+          };
+        await updateLibrary(() => wallpaperAssets.setBingConfig(patch), false);
         permissionRequestPending = false;
-        syncUI();
-        await syncBingFeed({ manual: true });
+        onSyncUI();
+        if (isFirstEnable || canAutoNetwork(settings)) {
+          await syncBingFeed({ manual: false, userInitiated: isFirstEnable || settings.bingSwitchMode === 'daily' });
+        }
       }
     } catch (error) {
       console.error('Failed to update Bing wallpaper setting', error);
@@ -800,20 +1045,65 @@ export function initWallpaperBing({
 
   async function activateBingItem(item) {
     if (!item || !isEffectivelyEnabled()) return;
-    await updateLibrary(() => wallpaperAssets.setBingConfig({
-      bingEnabled: true,
-      wallpaperSource: 'bing',
-      bgMode: 'wallpaper',
-      activeBingDateKey: item.dateKey,
-    }));
-    onSyncUI();
-    if (!item.hasData) {
-      clearItemBackoff(item.id);
-      try {
-        await downloadAndStoreItem(item);
-      } catch (_) {
-        showToast(t('toast.bingSyncFailed'), { isError: true });
+    const pickToken = ++activePickToken;
+    const expectedSelectionVersion = Number.isInteger(settings.bingSelectionVersion)
+      ? settings.bingSelectionVersion
+      : undefined;
+    const controller = new AbortController();
+    activePickAbortControllers.add(controller);
+
+    try {
+      if (!item.hasData) {
+        clearItemBackoff(item.id);
+        try {
+          const asset = await downloadAndStoreItem(item, controller.signal);
+          if (!asset) {
+            if (!controller.signal.aborted) {
+              showToast(t('toast.bingSyncFailed'), { isError: true });
+            }
+            return;
+          }
+        } catch (error) {
+          if (error?.name !== 'AbortError' && !controller.signal.aborted) {
+            showToast(t('toast.bingSyncFailed'), { isError: true });
+          }
+          return;
+        }
       }
+
+      if (pickToken !== activePickToken || controller.signal.aborted || !(await verifyLiveEnabled())) {
+        return;
+      }
+
+      await updateLibrary(() => wallpaperAssets.selectBingWallpaper(item.dateKey, {
+        localDateKey: getLocalDateKey(),
+        now: Date.now(),
+        expectedSelectionVersion,
+      }));
+      onSyncUI();
+    } finally {
+      activePickAbortControllers.delete(controller);
+    }
+  }
+
+  async function handleRestoreToday() {
+    if (!isEffectivelyEnabled()) return;
+    await updateLibrary(() => wallpaperAssets.clearBingDailyOverride());
+    onSyncUI();
+    if (isBingWallpaperActive(settings) && settings.bingSwitchMode === 'daily') {
+      await syncBingFeed({ manual: false, userInitiated: true });
+    }
+  }
+
+  async function handleUseBingSource() {
+    if (!isEffectivelyEnabled()) return;
+    await updateLibrary(() => wallpaperAssets.useSource('bing'));
+    onSyncUI();
+    if (canAutoNetwork(settings)) {
+      await syncBingFeed({
+        manual: false,
+        userInitiated: settings.bingSwitchMode === 'daily',
+      });
     }
   }
 
@@ -823,7 +1113,11 @@ export function initWallpaperBing({
     try {
       await ensureLibrary();
       if (!item.hasData) {
-        await downloadAndStoreItem(item);
+        const asset = await downloadAndStoreItem(item);
+        if (!asset) {
+          showToast(t('toast.bingSaveFailed'), { isError: true });
+          return;
+        }
       }
       const res = await wallpaperAssets.saveOnlineToLocal(item.id);
       if (res?.state) applyLibrary(res.state);
@@ -850,9 +1144,12 @@ export function initWallpaperBing({
   }
 
   function updateBingCard(card, item) {
-    const isActive = settings.wallpaperSource === 'bing' && settings.activeBingDateKey === item.dateKey;
+    const isBingActive = isBingWallpaperActive(settings);
+    const isActive = isBingActive && settings.activeBingDateKey === item.dateKey;
+    const isRemembered = !isActive && settings.activeBingDateKey === item.dateKey;
     const isSaved = settings.wallpapers.some((w) => w.sourcePath === item.id);
     card.classList.toggle('active', isActive);
+    card.classList.toggle('is-remembered', isRemembered);
 
     const mainBtn = card.querySelector('.wallpaper-thumb-main');
     if (mainBtn) {
@@ -1015,6 +1312,19 @@ export function initWallpaperBing({
   function syncUI() {
     const enabled = isEffectivelyEnabled();
     const busy = permissionRequestPending || disablingBing;
+    const isBingActive = isBingWallpaperActive(settings);
+    const isSolidColor = settings.bgMode === 'color';
+    const switchMode = ['daily', 'timed', 'fixed'].includes(settings.bingSwitchMode)
+      ? settings.bingSwitchMode
+      : 'daily';
+    const interval = wallpaperAssets.ROTATION_INTERVALS?.[settings.bingRotationInterval]
+      ? settings.bingRotationInterval
+      : (wallpaperAssets.DEFAULT_TIMED_INTERVAL || '1h');
+    const order = settings.bingRotationOrder === 'random' ? 'random' : 'sequence';
+    const items = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
+    const count = items.length;
+    const cached = items.filter((item) => item?.hasData).length;
+    const today = getLocalDateKey();
 
     if (bingPermissionDesc) {
       bingPermissionDesc.textContent = t(isChromeStore ? 'bing.permissionDescChrome' : 'bing.permissionDescGeneric');
@@ -1026,12 +1336,74 @@ export function initWallpaperBing({
     if (bingDisabledCard) bingDisabledCard.hidden = enabled;
     if (bingEnabledOptions) bingEnabledOptions.hidden = !enabled;
     if (bingEnabledControls) bingEnabledControls.hidden = !enabled;
-    if (bingAutoDailyToggle) bingAutoDailyToggle.checked = settings.bingAutoDaily !== false;
+
+    if (bingSourceStatus) {
+      let badgeKey = 'wallpaper.sourceInactive';
+      if (isBingActive) badgeKey = 'wallpaper.sourceCurrent';
+      else if (isSolidColor) badgeKey = 'wallpaper.sourceSolidColor';
+      bingSourceStatus.textContent = t(badgeKey);
+      bingSourceStatus.classList.toggle('is-active', isBingActive);
+    }
+    if (bingUseSourceBtn) {
+      bingUseSourceBtn.hidden = isBingActive;
+      bingUseSourceBtn.disabled = !enabled || busy;
+    }
+
+    if (bingSwitchModeOptions && typeof syncRadioOptions === 'function') {
+      syncRadioOptions(bingSwitchModeOptions, '.theme-option', 'bingSwitchMode', switchMode);
+    }
+
+    const showDailyOverride = enabled
+      && switchMode === 'daily'
+      && settings.bingManualOverrideDate === today;
+    if (bingDailyStatusRow) {
+      bingDailyStatusRow.hidden = !showDailyOverride;
+    }
+    if (bingDailyOverrideText && showDailyOverride) {
+      bingDailyOverrideText.textContent = t(
+        settings.bingManualOverrideFromMigration
+          ? 'bing.dailyOverrideMigrated'
+          : 'bing.dailyOverrideToday',
+      );
+    }
+    if (bingRestoreTodayBtn) {
+      bingRestoreTodayBtn.disabled = !enabled || busy;
+    }
+
+    const showTimed = switchMode === 'timed';
+    if (bingTimedOptions) {
+      bingTimedOptions.hidden = !showTimed;
+    }
+    if (bingRotationIntervalOptions && typeof syncRadioOptions === 'function') {
+      syncRadioOptions(bingRotationIntervalOptions, '.theme-option', 'bingRotationInterval', interval);
+    }
+    if (bingRotationOrderOptions && typeof syncRadioOptions === 'function') {
+      syncRadioOptions(bingRotationOrderOptions, '.theme-option', 'bingRotationOrder', order);
+    }
+    if (bingAutoReplenishToggle) {
+      bingAutoReplenishToggle.checked = settings.bingAutoReplenish === true;
+    }
+    if (bingRotationStatus) {
+      if (!showTimed) {
+        bingRotationStatus.hidden = true;
+        bingRotationStatus.textContent = '';
+      } else if (cached < 2) {
+        bingRotationStatus.hidden = false;
+        bingRotationStatus.textContent = t('hint.rotationPausedBing');
+      } else if (!isBingActive) {
+        bingRotationStatus.hidden = false;
+        bingRotationStatus.textContent = t('hint.rotationInactiveBing');
+      } else {
+        const intervalMs = wallpaperAssets.ROTATION_INTERVALS?.[interval] || 0;
+        const lastAt = Number(settings.bingLastRotationAt) || Date.now();
+        const nextText = intervalMs > 0 ? formatNextSwitchTime(lastAt + intervalMs) : '';
+        bingRotationStatus.hidden = !nextText;
+        bingRotationStatus.textContent = nextText ? t('hint.nextSwitchAt', { time: nextText }) : '';
+      }
+    }
+
     if (bingAttributionToggle) bingAttributionToggle.checked = settings.showWallpaperAttribution === true;
     if (bingStatusText) {
-      const items = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
-      const count = items.length;
-      const cached = items.filter((item) => item?.hasData).length;
       bingStatusText.textContent = count > 0 && cached < count
         ? t('bing.cachingCount', { count, cached })
         : t('bing.recentCount', { count });
@@ -1041,55 +1413,59 @@ export function initWallpaperBing({
       bingRefreshBtn.disabled = !enabled || refreshing || busy;
       bingRefreshBtn.textContent = t(refreshing ? 'settings.bingRefreshing' : 'settings.bingRefresh');
     }
+    if (enabled && bingPanelVisible() && bingPanel && typeof syncContainerSegmentedIndicators === 'function') {
+      syncContainerSegmentedIndicators(bingPanel, { instant: true });
+    }
     renderBingGallery();
   }
 
-  async function maybeAutoSyncOnStartup() {
+  async function maybeAutoSyncOnStartup({ userInitiated = false } = {}) {
     try {
-      if (syncingFeed || queuedAutoSync || pendingManualPromise) return;
-      if (!savedBingEnabled().enabled) return;
+      if (!userInitiated && typeof document !== 'undefined' && document.hidden) return false;
+      if (!userInitiated && (syncingFeed || queuedAutoSync || pendingManualPromise)) return false;
+      if (!savedBingEnabled().enabled) return false;
       const perm = !isChromeStore || await bingWallpaperProvider.hasPermission();
       hasGrantedPermission = perm;
       if (!perm) {
         await refreshAvailability();
-        return;
+        return false;
       }
 
+      if (!canAutoNetwork(settings)) return false;
       const today = getLocalDateKey();
+      if (settings.bingSwitchMode === 'daily' && settings.bingManualOverrideDate === today) {
+        return false;
+      }
+
       const items = Array.isArray(settings.onlineWallpapers) ? settings.onlineWallpapers : [];
-      const activeMeta = items.find((item) => item.dateKey === settings.activeBingDateKey) || items[0];
-      const autoDaily = settings.bingAutoDaily !== false;
-      const bingActive = isBingWallpaperActive();
-      const activeNeedsData = bingActive && (!activeMeta || !activeMeta.hasData);
+      const backoff = readResumeBackoff();
+      const now = Date.now();
+      const needFeed = settings.bingLastSyncDate !== today || items.length === 0;
+      const needsDailyApply = settings.bingSwitchMode === 'daily'
+        && (settings.bingDailyAppliedDate !== today
+          || !items.find((item) => item.dateKey === settings.activeBingDateKey && item.hasData));
+      const latestItem = items[0] || null;
+      const canAttemptDailyApply = needsDailyApply && Boolean(
+        latestItem && (
+          latestItem.hasData
+          || userInitiated
+          || (!isNetworkBackedOff(backoff, now) && !isItemBackedOff(backoff, latestItem.id, now))
+        ),
+      );
+      const missing = items.filter((item) => !item.hasData);
 
-      if (autoDaily) {
-        const backoff = readResumeBackoff();
-        const now = Date.now();
-        if (settings.bingLastSyncDate !== today || items.length === 0) {
-          if (isFeedBackedOff(backoff, now)) return;
-          await runBingSyncOrResume({ manual: false });
-          return;
-        }
-        const missing = items.filter((item) => !item.hasData);
-        if (missing.length > 0 && !isNetworkBackedOff(backoff, now)
-          && missing.some((item) => !isItemBackedOff(backoff, item.id, now))) {
-          await runBingSyncOrResume({
-            manual: false,
-            activeOnly: false,
-          });
-        }
-        return;
+      if (!userInitiated) {
+        if (needFeed && isFeedBackedOff(backoff, now)) return false;
+        if (!needFeed && isNetworkBackedOff(backoff, now)) return false;
       }
 
-      // Strict compliance boundary: when bingAutoDaily === false, never fetch unless Bing wallpaper is actively displayed.
-      if (activeNeedsData) {
-        await runBingSyncOrResume({
-          manual: false,
-          activeOnly: true,
-        });
+      if (needFeed || canAttemptDailyApply || missing.some((item) => userInitiated || !isItemBackedOff(backoff, item.id, now))) {
+        return await runBingSyncOrResume({ manual: false, userInitiated });
       }
+      return false;
     } catch (error) {
       console.error('Bing startup auto-sync failed', error);
+      return false;
     }
   }
 
@@ -1099,15 +1475,85 @@ export function initWallpaperBing({
     });
   }
 
-  if (bingAutoDailyToggle) {
-    bingAutoDailyToggle.addEventListener('change', () => {
-      updateLibrary(() => wallpaperAssets.setBingConfig({ bingAutoDaily: bingAutoDailyToggle.checked }));
+  if (bingUseSourceBtn) {
+    bingUseSourceBtn.addEventListener('click', () => {
+      handleUseBingSource();
+    });
+  }
+
+  if (bingSwitchModeOptions) {
+    bingSwitchModeOptions.addEventListener('click', async (event) => {
+      const opt = event.target.closest('.theme-option');
+      if (!opt || opt.disabled) return;
+      const nextMode = opt.dataset.bingSwitchMode;
+      if (!['daily', 'timed', 'fixed'].includes(nextMode)) return;
+      if (nextMode === 'fixed' || (nextMode === 'timed' && !settings.bingAutoReplenish)) {
+        abortAutoSync();
+        broadcastBingControl('stop-auto');
+      }
+      await updateLibrary(() => wallpaperAssets.setBingSwitchConfig({ bingSwitchMode: nextMode }));
+      onSyncUI();
+      if (nextMode === 'daily' && isBingWallpaperActive(settings)) {
+        await syncBingFeed({ manual: false, userInitiated: true });
+      } else if (nextMode === 'timed' && settings.bingAutoReplenish && isBingWallpaperActive(settings)) {
+        await maybeAutoSyncOnStartup();
+      }
+    });
+    if (typeof enableRadioKeyboard === 'function') {
+      enableRadioKeyboard(bingSwitchModeOptions, '.theme-option');
+    }
+  }
+
+  if (bingRotationIntervalOptions) {
+    bingRotationIntervalOptions.addEventListener('click', (event) => {
+      const opt = event.target.closest('.theme-option');
+      if (!opt || opt.disabled) return;
+      updateLibrary(() => wallpaperAssets.setBingSwitchConfig({
+        bingRotationInterval: opt.dataset.bingRotationInterval,
+      }));
+    });
+    if (typeof enableRadioKeyboard === 'function') {
+      enableRadioKeyboard(bingRotationIntervalOptions, '.theme-option');
+    }
+  }
+
+  if (bingRotationOrderOptions) {
+    bingRotationOrderOptions.addEventListener('click', (event) => {
+      const opt = event.target.closest('.theme-option');
+      if (!opt || opt.disabled) return;
+      updateLibrary(() => wallpaperAssets.setBingSwitchConfig({
+        bingRotationOrder: opt.dataset.bingRotationOrder,
+      }));
+    });
+    if (typeof enableRadioKeyboard === 'function') {
+      enableRadioKeyboard(bingRotationOrderOptions, '.theme-option');
+    }
+  }
+
+  if (bingAutoReplenishToggle) {
+    bingAutoReplenishToggle.addEventListener('change', async () => {
+      const nextVal = bingAutoReplenishToggle.checked;
+      if (!nextVal) {
+        abortAutoSync();
+        broadcastBingControl('stop-auto');
+      }
+      await updateLibrary(() => wallpaperAssets.setBingSwitchConfig({ bingAutoReplenish: nextVal }));
+      onSyncUI();
+      if (nextVal && isBingWallpaperActive(settings) && settings.bingSwitchMode === 'timed') {
+        await maybeAutoSyncOnStartup();
+      }
+    });
+  }
+
+  if (bingRestoreTodayBtn) {
+    bingRestoreTodayBtn.addEventListener('click', () => {
+      handleRestoreToday();
     });
   }
 
   if (bingAttributionToggle) {
     bingAttributionToggle.addEventListener('change', () => {
-      updateLibrary(() => wallpaperAssets.setBingConfig({
+      updateLibrary(() => wallpaperAssets.setBingSwitchConfig({
         showWallpaperAttribution: bingAttributionToggle.checked,
       }));
     });
@@ -1141,8 +1587,10 @@ export function initWallpaperBing({
   controlChannel?.addEventListener('message', (event) => {
     if (event?.data?.type === 'disable') {
       if (isChromeStore) hasGrantedPermission = false;
-      abortActiveSync();
+      abortAllSync();
       refreshAvailability();
+    } else if (event?.data?.type === 'stop-auto') {
+      abortAutoSync();
     }
   });
 
@@ -1155,7 +1603,7 @@ export function initWallpaperBing({
     permissionApi.onRemoved.addListener((perms) => {
       if (!perms?.origins || perms.origins.includes(BING_HOST_PATTERN)) {
         hasGrantedPermission = false;
-        abortActiveSync();
+        abortAllSync();
         refreshAvailability();
       }
     });
@@ -1164,7 +1612,7 @@ export function initWallpaperBing({
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('pagehide', (event) => {
       if (!event.persisted) {
-        abortActiveSync();
+        abortAllSync();
         revokeAllBingThumbnailUrls();
         try { controlChannel?.close(); } catch (_) {}
       }
@@ -1176,5 +1624,8 @@ export function initWallpaperBing({
     renderBingGallery,
     maybeAutoSyncOnStartup,
     refreshAvailability,
+    canAutoNetwork,
+    abortAutoSync,
+    abortAllSync,
   };
 }

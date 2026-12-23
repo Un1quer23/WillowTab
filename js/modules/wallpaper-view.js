@@ -364,15 +364,28 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     return settings.onlineWallpapers.filter((item) => item?.hasData || item?.data);
   }
 
-  function hasEnoughWallpapersForRotation() {
-    if (settings.wallpaperSource === 'bing') {
+  function hasEnoughWallpapersForRotation(source = settings.wallpaperSource) {
+    if (source === 'bing') {
       return getCachedBingPool().length >= 2;
     }
     return settings.wallpapers.length >= 2;
   }
 
-  function getRotationInterval() {
-    return ROTATION_INTERVALS[settings.wallpaperRotation] || 0;
+  function getRotationInterval(source = settings.wallpaperSource) {
+    if (source === 'bing') {
+      return settings.bingSwitchMode === 'timed'
+        ? (ROTATION_INTERVALS[settings.bingRotationInterval] || 0)
+        : 0;
+    }
+    return settings.localSwitchMode === 'timed'
+      ? (ROTATION_INTERVALS[settings.localRotationInterval] || 0)
+      : 0;
+  }
+
+  function getLastRotationAt(source = settings.wallpaperSource) {
+    return source === 'bing'
+      ? (Number(settings.bingLastRotationAt) || 0)
+      : (Number(settings.localLastRotationAt) || 0);
   }
 
   function canRotateWallpaper() {
@@ -385,20 +398,26 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     return Boolean(settings.activeWallpaperId);
   }
 
+  function pauseRotationTimer() {
+    clearTimeout(wallpaperRotationTimer);
+    wallpaperRotationTimer = null;
+  }
+
   async function rotateWallpaperIfDue() {
-    if (!canRotateWallpaper()) return;
-    await updateLibrary(() => wallpaperAssets.rotateIfDue(Date.now()), false);
+    if (document.hidden || !canRotateWallpaper()) return false;
+    const res = await updateLibrary(() => wallpaperAssets.rotateIfDue(Date.now()), false);
     scheduleWallpaperRotation();
+    return Boolean(res?.changed);
   }
 
   function scheduleWallpaperRotation() {
-    clearTimeout(wallpaperRotationTimer);
-    wallpaperRotationTimer = null;
-    if (!canRotateWallpaper()) return;
+    pauseRotationTimer();
+    if (document.hidden || !canRotateWallpaper()) return;
 
     const interval = getRotationInterval();
-    const elapsed = Date.now() - (settings.lastWallpaperRotationAt || Date.now());
-    const delay = Math.max(1000, interval - elapsed);
+    const lastAt = getLastRotationAt();
+    const elapsed = lastAt > 0 ? Math.max(0, Date.now() - lastAt) : 0;
+    const delay = Math.max(250, interval - elapsed);
     wallpaperRotationTimer = setTimeout(rotateWallpaperIfDue, Math.min(delay, 2147483647));
   }
 
@@ -1768,6 +1787,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     hasEnoughWallpapersForRotation,
     rotateWallpaperIfDue,
     scheduleWallpaperRotation,
+    pauseRotationTimer,
     observeEngineIcon,
     clearTimersAndObservers,
     hasActiveWallpaperData() {
