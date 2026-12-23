@@ -398,7 +398,10 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
 
   function savedSuggestions() {
     try {
-      const { value, version } = preferences.readEntry('enableSuggestions');
+      const { value, version, failed } = preferences.readEntry('enableSuggestions');
+      if (failed || version === null) {
+        return { enabled: false, version: null };
+      }
       return { enabled: value === undefined ? !isChromeStore : value === true, version };
     } catch (_) {
       return { enabled: false, version: null };

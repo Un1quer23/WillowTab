@@ -5834,12 +5834,641 @@ async function main() {
       await uhdCtx.close();
     }
 
+    await checkPr33ReviewRegressions(browser, baseUrl, errors);
+
     assert.strictEqual(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow/wide EN settings nav, concentric spotlight, 1920px motto alignment, wallpaper-tinted suggestions, Issue #11 short-viewport onboarding + resize suggestions + Tab focus trap, short 480p, dark privacy-policy, and >2MiB UHD first-use settings backdrop.');
+    console.log('E2E validation passed across generic, chrome-store, Bing offline/race, IDB v2->v3, blue-sky polarity lock, sandstone/snow wallpapers, pre-module clock hydration, 1280x800 8-item suggestions, narrow/wide EN settings nav, concentric spotlight, 1920px motto alignment, wallpaper-tinted suggestions, Issue #11 short-viewport onboarding + resize suggestions + Tab focus trap, short 480p, dark privacy-policy, >2MiB UHD first-use settings backdrop, and PR #33 Codex review regressions.');
   } finally {
     await browser.close().catch(() => {});
     server.close();
   }
+}
+
+const VALID_16X16_AVIF_BASE64 = 'AAAAHGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZgAAANJtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAAA5waXRtAAAAAAABAAAAI2lpbmYAAAAAAAEAAAAVaW5mZQIAAAAAAQAAYXYwMQAAAABWaXBycAAAADhpcGNvAAAAFGlzcGUAAAAAAAAAEAAAABAAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBBAwAAAAAFmlwbWEAAAAAAAAAAQABAwECgwAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAD2AAAAJwAAAC9tZGF0EgAKDAAAAAGf+ANEBDQEEDIVEEoACCCCEAAgOVF/u5l9Uf8AsW5A';
+
+function makeLocalDateKeys(count = 4) {
+  const keys = [];
+  const base = new Date();
+  for (let i = 0; i < count; i += 1) {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i);
+    keys.push(`${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`);
+  }
+  return keys;
+}
+
+async function seedBingState(context, url, { dateKeys, cachedCount = 0, bingAutoDaily = true, bgMode = 'wallpaper', wallpaperSource = 'bing', bingEnabled = true }) {
+  const seedPage = await context.newPage();
+  await seedPage.route('https://www.bing.com/**', (route) => route.abort());
+  await seedPage.goto(url, { waitUntil: 'domcontentloaded' });
+  await seedPage.waitForFunction(() => Boolean(window.__wallpaperAssets && window.__willowPreferences));
+  await seedPage.evaluate(async ({ dateKeys: keys, cachedCount: cached, autoDaily, mode, source, enabled }) => {
+    window.__willowPreferences.write('bingEnabled', false);
+    await window.__wallpaperAssets.initialize('旧壁纸');
+    const items = keys.map((dk, idx) => ({
+      id: `bing:${dk}`,
+      provider: 'bing',
+      dateKey: dk,
+      title: `Bing Day ${idx}`,
+      copyright: `Bing Day ${idx}`,
+      imageUrl: `https://www.bing.com/th?id=OHR.PR33_${idx}_1920x1080.jpg`,
+      uhdImageUrl: '',
+    }));
+    await window.__wallpaperAssets.upsertOnlineWallpapers(items, {
+      syncDate: keys[0],
+      activateDateKey: keys[0],
+      activateSource: false,
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 16;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#2d5a88';
+    ctx.fillRect(0, 0, 16, 16);
+    const sampleUrl = canvas.toDataURL('image/png');
+    for (let i = 0; i < cached; i += 1) {
+      await window.__wallpaperAssets.setOnlineWallpaperAsset(items[i].id, {
+        data: sampleUrl,
+        thumbnail: sampleUrl,
+        brightness: 0.4,
+        complexity: 0.1,
+      });
+    }
+    await window.__wallpaperAssets.setBingConfig({
+      bingEnabled: enabled,
+      bingAutoDaily: autoDaily,
+      bgMode: mode,
+      wallpaperSource: source,
+      activeBingDateKey: keys[0],
+      bingLastSyncDate: keys[0],
+    });
+    localStorage.removeItem('willowtab-bing-resume-backoff');
+    window.__willowPreferences.write('bingEnabled', enabled);
+  }, { dateKeys, cachedCount, autoDaily: bingAutoDaily, mode: bgMode, source: wallpaperSource, enabled: bingEnabled });
+  await seedPage.close();
+}
+
+async function waitForAsyncCondition(page, predicate, arg = undefined, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try {
+      const ok = await page.evaluate(predicate, arg);
+      if (ok) return ok;
+    } catch (_) {}
+    await page.waitForTimeout(40);
+  }
+  throw new Error(`Timed out after ${timeout}ms waiting for async page condition`);
+}
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Timed out after ${ms}ms waiting for ${label}`)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
+  const samplePng = encodePng(16, 16, () => [48, 108, 168, 255]);
+  const corsHeaders = { 'access-control-allow-origin': '*' };
+  const dateKeys = makeLocalDateKeys(4);
+
+  // 1) P1-1: Generic search suggestions read failure (SecurityError & corrupt JSON) must fail closed (0 requests)
+  for (const mode of ['security-error', 'corrupt-json']) {
+    const ctx = await setupContext(browser, { locale: 'zh-CN' });
+    try {
+      const suggestRequests = [];
+      await ctx.route('https://suggestqueries.google.com/**', async (route) => {
+        suggestRequests.push(route.request().url());
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: corsHeaders,
+          body: JSON.stringify(['probe123', ['probe123 result']]),
+        });
+      });
+
+      const prepPage = await ctx.newPage();
+      prepPage.on('pageerror', (err) => errors.push(`pr33-p1-1-${mode} prep pageerror: ${err.message}`));
+      await prepPage.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await prepPage.evaluate((m) => {
+        window.__willowPreferences.write('enableSuggestions', false);
+        if (m === 'corrupt-json') {
+          localStorage.setItem('newtab-setting:enableSuggestions', '{corrupt-json');
+        }
+      }, mode);
+      await prepPage.close();
+
+      if (mode === 'security-error') {
+        await ctx.addInitScript(() => {
+          const origGetItem = Storage.prototype.getItem;
+          Storage.prototype.getItem = function (key) {
+            if (key === 'newtab-setting:enableSuggestions') {
+              throw new DOMException('Blocked by storage policy', 'SecurityError');
+            }
+            return origGetItem.call(this, key);
+          };
+        });
+      }
+
+      const page = await ctx.newPage();
+      page.on('pageerror', (err) => errors.push(`pr33-p1-1-${mode} pageerror: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await page.click('#search-input');
+      await page.fill('#search-input', 'probe123');
+      await page.waitForTimeout(450);
+      assert.strictEqual(
+        suggestRequests.length,
+        0,
+        `P1-1 (${mode}): generic suggestions must send 0 requests on read failure, got ${JSON.stringify(suggestRequests)}`,
+      );
+      assert.strictEqual(
+        await page.evaluate(() => window.__willowSearch.suggestionsEnabled),
+        false,
+        `P1-1 (${mode}): suggestionsEnabled must remain false`,
+      );
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // Fresh install (unset enableSuggestions key) must still allow generic suggestions by default
+  {
+    const ctx = await setupContext(browser, { locale: 'zh-CN' });
+    try {
+      const suggestRequests = [];
+      await ctx.route('https://suggestqueries.google.com/**', async (route) => {
+        suggestRequests.push(route.request().url());
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: corsHeaders,
+          body: JSON.stringify(['probe123', ['probe123 ok']]),
+        });
+      });
+      const page = await ctx.newPage();
+      page.on('pageerror', (err) => errors.push(`pr33-p1-1-fresh pageerror: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await page.click('#search-input');
+      await page.fill('#search-input', 'probe123');
+      await page.waitForSelector('#suggestion-0');
+      assert.strictEqual(suggestRequests.length, 1, 'Fresh generic install must keep suggestions enabled');
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // 2) P1-2: Chrome Store cross-tab disable must complete while Tab B is blocked on first Bing resume image
+  {
+    const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    let releaseFirst = () => {};
+    try {
+      await ctx.addInitScript(() => {
+        localStorage.setItem('willowtab-onboarding-v1', '1');
+        if (localStorage.getItem('mock-bing-perm') === null) localStorage.setItem('mock-bing-perm', '1');
+        if (localStorage.getItem('mock-bing-revoke-count') === null) localStorage.setItem('mock-bing-revoke-count', '0');
+        const addedListeners = new Set();
+        const removedListeners = new Set();
+        const permChannel = new BroadcastChannel('mock-chrome-perms');
+        permChannel.addEventListener('message', (ev) => {
+          if (ev.data?.type === 'removed') removedListeners.forEach((fn) => fn(ev.data.perms));
+          if (ev.data?.type === 'added') addedListeners.forEach((fn) => fn(ev.data.perms));
+        });
+        window.chrome = {
+          ...(window.chrome || {}),
+          permissions: {
+            async contains() { return localStorage.getItem('mock-bing-perm') === '1'; },
+            async request(perms) {
+              localStorage.setItem('mock-bing-perm', '1');
+              permChannel.postMessage({ type: 'added', perms });
+              return true;
+            },
+            async remove(perms) {
+              localStorage.setItem('mock-bing-perm', '0');
+              const count = Number(localStorage.getItem('mock-bing-revoke-count') || '0') + 1;
+              localStorage.setItem('mock-bing-revoke-count', String(count));
+              removedListeners.forEach((fn) => fn(perms));
+              permChannel.postMessage({ type: 'removed', perms });
+              return true;
+            },
+            onAdded: { addListener(fn) { addedListeners.add(fn); } },
+            onRemoved: { addListener(fn) { removedListeners.add(fn); } },
+          },
+        };
+      });
+
+      await seedBingState(ctx, `${baseUrl}/chrome-store/newtab.html`, {
+        dateKeys,
+        cachedCount: 0,
+        bingAutoDaily: true,
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+      });
+
+      let markFirstStarted;
+      const firstRequestStarted = new Promise((resolve) => { markFirstStarted = resolve; });
+      const firstRequestGate = new Promise((resolve) => { releaseFirst = resolve; });
+      const imgCounts = [0, 0, 0, 0];
+
+      await ctx.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        const m = /OHR\.PR33_(\d)_/.exec(url);
+        if (!m) {
+          await route.abort();
+          return;
+        }
+        const idx = Number(m[1]);
+        imgCounts[idx] += 1;
+        if (idx === 0) {
+          markFirstStarted();
+          await firstRequestGate;
+        }
+        try {
+          await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+        } catch (_) {}
+      });
+
+      const tabB = await ctx.newPage();
+      tabB.on('pageerror', (err) => errors.push(`pr33-p1-2 tabB pageerror: ${err.message}`));
+      await tabB.goto(`${baseUrl}/chrome-store/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await withTimeout(firstRequestStarted, 10000, 'P1-2 tabB first Bing image request');
+
+      // While Tab B's first image download is still blocked, disable Bing in Tab A
+      const tabA = await ctx.newPage();
+      tabA.on('pageerror', (err) => errors.push(`pr33-p1-2 tabA pageerror: ${err.message}`));
+      await tabA.goto(`${baseUrl}/chrome-store/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await openSettings(tabA);
+      await tabA.click('#settings-tab-wallpaper');
+      await tabA.waitForSelector('#bing-enable-toggle:checked');
+      await tabA.click('#bing-enable-toggle');
+
+      // Assert disable finishes BEFORE releasing firstRequestGate
+      await tabA.waitForFunction(() => {
+        const el = document.getElementById('bing-enable-toggle');
+        return Boolean(el && !el.checked && !el.disabled);
+      }, undefined, { timeout: 5000 });
+      const whileBlockedState = await tabA.evaluate(() => ({
+        revokeCount: Number(localStorage.getItem('mock-bing-revoke-count') || '0'),
+        bingPref: JSON.parse(localStorage.getItem('newtab-setting:bingEnabled') || '{}').value,
+      }));
+      assert.strictEqual(whileBlockedState.revokeCount, 1, 'P1-2: revokePermission must be called while first image is still blocked');
+      assert.strictEqual(whileBlockedState.bingPref, false, 'P1-2: bingEnabled=false must be persisted immediately');
+
+      releaseFirst();
+      await tabB.waitForTimeout(350);
+      assert.deepStrictEqual(
+        imgCounts.slice(1),
+        [0, 0, 0],
+        `P1-2: Tab B must not request images 2..4 after Tab A disabled Bing, got ${JSON.stringify(imgCounts)}`,
+      );
+    } finally {
+      releaseFirst();
+      await ctx.close();
+    }
+  }
+
+  // 3) P2-3: bingAutoDaily=false + bgMode="color" + wallpaperSource="bing" must make 0 Bing requests
+  {
+    const ctx = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    try {
+      await seedBingState(ctx, `${baseUrl}/newtab.html`, {
+        dateKeys,
+        cachedCount: 0,
+        bingAutoDaily: false,
+        bgMode: 'color',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+      });
+      const bingUrls = [];
+      await ctx.route('https://www.bing.com/**', async (route) => {
+        bingUrls.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+      });
+      const page = await ctx.newPage();
+      page.on('pageerror', (err) => errors.push(`pr33-p2-3 pageerror: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(350);
+      assert.strictEqual(
+        bingUrls.length,
+        0,
+        `P2-3: color mode with bingAutoDaily=false must make 0 Bing requests, got ${JSON.stringify(bingUrls)}`,
+      );
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // 4) P2-4: Concurrent cold start and mid-sync second tab must fetch feed once and each image once
+  {
+    // 4a: Two tabs cold-starting simultaneously
+    const ctxCold = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    try {
+      let feedRequests = 0;
+      const imgCounts = [0, 0, 0, 0];
+      const feedPayload = {
+        images: dateKeys.map((dk, idx) => ({
+          startdate: dk,
+          enddate: dk,
+          url: `/th?id=OHR.PR33Cold_${idx}_1920x1080.jpg`,
+          title: `Cold ${idx}`,
+          copyright: `Cold ${idx}`,
+          copyrightlink: 'https://www.bing.com/search?q=cold',
+        })),
+      };
+      await ctxCold.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('HPImageArchive.aspx')) {
+          feedRequests += 1;
+          await new Promise((r) => setTimeout(r, 80));
+          await route.fulfill({ status: 200, contentType: 'application/json', headers: corsHeaders, body: JSON.stringify(feedPayload) });
+          return;
+        }
+        const m = /OHR\.PR33Cold_(\d)_/.exec(url);
+        if (m) imgCounts[Number(m[1])] += 1;
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+      });
+      const [pageA, pageB] = await Promise.all([ctxCold.newPage(), ctxCold.newPage()]);
+      pageA.on('pageerror', (err) => errors.push(`pr33-p2-4a A pageerror: ${err.message}`));
+      pageB.on('pageerror', (err) => errors.push(`pr33-p2-4a B pageerror: ${err.message}`));
+      await Promise.all([
+        pageA.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' }),
+        pageB.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' }),
+      ]);
+      await waitForAsyncCondition(pageA, async () => {
+        const lib = await window.__wallpaperAssets?.getLibrary?.();
+        return lib?.onlineWallpapers?.length === 4 && lib.onlineWallpapers.every((item) => item.hasData);
+      });
+      await waitForAsyncCondition(pageB, async () => {
+        const locks = await navigator.locks.query();
+        return !locks.held.some((l) => l.name === 'willowtab-bing-download')
+          && !locks.pending.some((l) => l.name === 'willowtab-bing-download');
+      });
+      await pageB.waitForTimeout(200);
+      assert.strictEqual(feedRequests, 1, `P2-4a: concurrent cold start must fetch feed once, got ${feedRequests}`);
+      assert.deepStrictEqual(imgCounts, [1, 1, 1, 1], `P2-4a: each image must be requested once, got ${JSON.stringify(imgCounts)}`);
+    } finally {
+      await ctxCold.close();
+    }
+
+    // 4b: Tab A cached image #1 and is downloading image #2 when Tab B opens
+    const ctxMid = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    let releaseSecond = () => {};
+    try {
+      let feedRequests = 0;
+      const imgCounts = [0, 0, 0, 0];
+      let markSecondStarted;
+      const secondStarted = new Promise((resolve) => { markSecondStarted = resolve; });
+      const secondGate = new Promise((resolve) => { releaseSecond = resolve; });
+      const feedPayload = {
+        images: dateKeys.map((dk, idx) => ({
+          startdate: dk,
+          enddate: dk,
+          url: `/th?id=OHR.PR33Mid_${idx}_1920x1080.jpg`,
+          title: `Mid ${idx}`,
+          copyright: `Mid ${idx}`,
+          copyrightlink: 'https://www.bing.com/search?q=mid',
+        })),
+      };
+      await ctxMid.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('HPImageArchive.aspx')) {
+          feedRequests += 1;
+          await route.fulfill({ status: 200, contentType: 'application/json', headers: corsHeaders, body: JSON.stringify(feedPayload) });
+          return;
+        }
+        const m = /OHR\.PR33Mid_(\d)_/.exec(url);
+        if (m) {
+          const idx = Number(m[1]);
+          imgCounts[idx] += 1;
+          if (idx === 1) {
+            markSecondStarted();
+            await secondGate;
+          }
+        }
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+      });
+
+      const pageA = await ctxMid.newPage();
+      pageA.on('pageerror', (err) => errors.push(`pr33-p2-4b A pageerror: ${err.message}`));
+      await pageA.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await withTimeout(secondStarted, 10000, 'P2-4b tabA second Bing image request');
+      // Confirm image #1 is already cached while #2 is in flight
+      await waitForAsyncCondition(pageA, async () => {
+        const lib = await window.__wallpaperAssets?.getLibrary?.();
+        return lib?.onlineWallpapers?.[0]?.hasData === true;
+      });
+      const pageB = await ctxMid.newPage();
+      pageB.on('pageerror', (err) => errors.push(`pr33-p2-4b B pageerror: ${err.message}`));
+      await pageB.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await waitForAsyncCondition(pageB, async () => {
+        const locks = await navigator.locks.query();
+        return locks.pending.some((l) => l.name === 'willowtab-bing-download');
+      });
+      releaseSecond();
+      await waitForAsyncCondition(pageA, async () => {
+        const lib = await window.__wallpaperAssets?.getLibrary?.();
+        return lib?.onlineWallpapers?.length === 4 && lib.onlineWallpapers.every((item) => item.hasData);
+      });
+      await waitForAsyncCondition(pageB, async () => {
+        const locks = await navigator.locks.query();
+        return !locks.held.some((l) => l.name === 'willowtab-bing-download')
+          && !locks.pending.some((l) => l.name === 'willowtab-bing-download');
+      });
+      await pageB.waitForTimeout(200);
+      assert.strictEqual(feedRequests, 1, `P2-4b: mid-sync second tab must not refetch feed, got ${feedRequests}`);
+      assert.deepStrictEqual(imgCounts, [1, 1, 1, 1], `P2-4b: images 2..4 must not be duplicated, got ${JSON.stringify(imgCounts)}`);
+    } finally {
+      releaseSecond();
+      await ctxMid.close();
+    }
+  }
+
+  // 5) P2-5: Single-image 404 must not block images 3 & 4 and must share backoff across new tabs; batch offline must stop early and share backoff
+  {
+    // 5a: Image #2 permanently 404, #3 and #4 valid
+    const ctx404 = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    try {
+      await seedBingState(ctx404, `${baseUrl}/newtab.html`, {
+        dateKeys,
+        cachedCount: 1,
+        bingAutoDaily: true,
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+      });
+      const imgCounts = [0, 0, 0, 0];
+      await ctx404.route('https://www.bing.com/**', async (route) => {
+        const m = /OHR\.PR33_(\d)_/.exec(route.request().url());
+        if (!m) {
+          await route.abort();
+          return;
+        }
+        const idx = Number(m[1]);
+        imgCounts[idx] += 1;
+        if (idx === 1) {
+          await route.fulfill({ status: 404, headers: corsHeaders, body: 'Not Found' });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+      });
+
+      const tab1 = await ctx404.newPage();
+      tab1.on('pageerror', (err) => errors.push(`pr33-p2-5a tab1 pageerror: ${err.message}`));
+      await tab1.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await waitForAsyncCondition(tab1, async () => {
+        const lib = await window.__wallpaperAssets?.getLibrary?.();
+        return (lib?.onlineWallpapers || []).filter((item) => item.hasData).length === 3;
+      });
+      assert.deepStrictEqual(imgCounts, [0, 1, 1, 1], `P2-5a: 404 on #2 must allow #3 & #4 to cache, got ${JSON.stringify(imgCounts)}`);
+
+      // Open two fresh tabs immediately: shared localStorage per-item backoff must prevent retrying #2
+      for (const tabLabel of ['tab2', 'tab3']) {
+        const nextTab = await ctx404.newPage();
+        nextTab.on('pageerror', (err) => errors.push(`pr33-p2-5a ${tabLabel} pageerror: ${err.message}`));
+        await nextTab.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+        await nextTab.waitForTimeout(250);
+        await nextTab.close();
+      }
+      assert.deepStrictEqual(imgCounts, [0, 1, 1, 1], `P2-5a: fresh tabs must honor shared backoff for 404 image #2, got ${JSON.stringify(imgCounts)}`);
+    } finally {
+      await ctx404.close();
+    }
+
+    // 5b: Batch offline (network disconnected) stops after first failed image and suppresses retry in new tab
+    const ctxOffline = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    try {
+      await seedBingState(ctxOffline, `${baseUrl}/newtab.html`, {
+        dateKeys,
+        cachedCount: 1,
+        bingAutoDaily: true,
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+      });
+      const imgCounts = [0, 0, 0, 0];
+      await ctxOffline.route('https://www.bing.com/**', async (route) => {
+        const m = /OHR\.PR33_(\d)_/.exec(route.request().url());
+        if (m) imgCounts[Number(m[1])] += 1;
+        await route.abort('internetdisconnected');
+      });
+
+      const tab1 = await ctxOffline.newPage();
+      tab1.on('pageerror', (err) => errors.push(`pr33-p2-5b tab1 pageerror: ${err.message}`));
+      await tab1.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await tab1.waitForFunction(() => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem('willowtab-bing-resume-backoff') || '{}');
+          return Number(parsed?.network?.until) > Date.now();
+        } catch (_) {
+          return false;
+        }
+      }, undefined, { timeout: 10000 });
+      await tab1.waitForTimeout(200);
+      assert.deepStrictEqual(imgCounts, [0, 1, 0, 0], `P2-5b: batch offline must stop after first failed image, got ${JSON.stringify(imgCounts)}`);
+
+      const tab2 = await ctxOffline.newPage();
+      tab2.on('pageerror', (err) => errors.push(`pr33-p2-5b tab2 pageerror: ${err.message}`));
+      await tab2.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await tab2.waitForTimeout(300);
+      assert.deepStrictEqual(imgCounts, [0, 1, 0, 0], `P2-5b: second tab must honor shared offline backoff, got ${JSON.stringify(imgCounts)}`);
+    } finally {
+      await ctxOffline.close();
+    }
+  }
+
+  // 6) P3-6: Missing-MIME .avif import succeeds after format check & decode, while fake/corrupt .avif fails
+  {
+    const ctxAvif = await setupContext(browser, { locale: 'zh-CN' });
+    try {
+      const page = await ctxAvif.newPage();
+      page.on('pageerror', (err) => errors.push(`pr33-p3-6 pageerror: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await openSettings(page);
+      await page.click('#settings-tab-wallpaper');
+      await page.click('#wallpaper-library-tab');
+      await page.waitForSelector('#wallpaper-photo-input', { state: 'attached' });
+
+      const dispatchFileImport = async (bytesArray, filename, mimeType) => {
+        await page.evaluate(({ bytes, name, type }) => {
+          const input = document.getElementById('wallpaper-photo-input');
+          const dt = new DataTransfer();
+          dt.items.add(new File([new Uint8Array(bytes)], name, { type }));
+          input.files = dt.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }, { bytes: bytesArray, name: filename, type: mimeType });
+      };
+
+      const validAvifBytes = Array.from(Buffer.from(VALID_16X16_AVIF_BASE64, 'base64'));
+
+      // 6a: Empty-MIME valid AVIF must import and render cleanly
+      await dispatchFileImport(validAvifBytes, 'empty-mime.avif', '');
+      await waitForAsyncCondition(page, async () => {
+        const lib = await window.__wallpaperAssets?.getLibrary?.();
+        return lib?.wallpapers?.length === 1;
+      }, undefined, 10000);
+      await page.waitForFunction(() => {
+        const img = document.querySelector('#newtab-stage img.wallpaper-image.is-ready');
+        return Boolean(img && img.naturalWidth === 16 && img.naturalHeight === 16);
+      }, undefined, { timeout: 10000 });
+      await page.waitForFunction(() => {
+        const toast = document.getElementById('toast-region');
+        return Boolean(toast && toast.classList.contains('visible') && toast.textContent.trim().length > 0);
+      }, undefined, { timeout: 5000 });
+      const emptyMimeToast = await page.$eval('#toast-region', (el) => ({
+        text: el.textContent,
+        tone: el.dataset.tone || '',
+      }));
+      assert.strictEqual(emptyMimeToast.tone, 'info', `P3-6: empty-MIME valid AVIF must not show error toast (${JSON.stringify(emptyMimeToast)})`);
+
+      // 6b: Same valid AVIF with explicit image/avif MIME also imports cleanly after clearing library
+      await page.evaluate(async () => {
+        const lib = await window.__wallpaperAssets.getLibrary();
+        await window.__wallpaperAssets.removeWallpapers(lib.wallpapers.map((w) => w.id));
+      });
+      await waitForAsyncCondition(page, async () => (await window.__wallpaperAssets.getLibrary()).wallpapers.length === 0, undefined, 10000);
+      await dispatchFileImport(validAvifBytes, 'explicit-mime.avif', 'image/avif');
+      await waitForAsyncCondition(page, async () => (await window.__wallpaperAssets.getLibrary()).wallpapers.length === 1, undefined, 10000);
+
+      // 6c: Fake text payload masquerading as empty-MIME .avif must be rejected
+      const fakeBytes = Array.from(Buffer.from('not an avif image at all'));
+      await dispatchFileImport(fakeBytes, 'fake.avif', '');
+      await page.waitForFunction(() => {
+        const toast = document.getElementById('toast-region');
+        return Boolean(toast && toast.classList.contains('visible') && toast.dataset.tone === 'error');
+      }, undefined, { timeout: 10000 });
+      assert.strictEqual(
+        await page.evaluate(async () => (await window.__wallpaperAssets.getLibrary()).wallpapers.length),
+        1,
+        'P3-6: fake text .avif must not be added to library',
+      );
+
+      // 6d: Valid ftyp/avif header with corrupted payload must still fail real decode check
+      const corruptAvifBytes = validAvifBytes.slice(0, 36).concat([0xff, 0x00, 0xde, 0xad, 0xbe, 0xef]);
+      await page.evaluate(() => {
+        const toast = document.getElementById('toast-region');
+        if (toast) {
+          toast.classList.remove('visible');
+          delete toast.dataset.tone;
+          toast.textContent = '';
+        }
+      });
+      await dispatchFileImport(corruptAvifBytes, 'corrupt.avif', '');
+      await page.waitForFunction(() => {
+        const toast = document.getElementById('toast-region');
+        return Boolean(toast && toast.classList.contains('visible') && toast.dataset.tone === 'error');
+      }, undefined, { timeout: 10000 });
+      assert.strictEqual(
+        await page.evaluate(async () => (await window.__wallpaperAssets.getLibrary()).wallpapers.length),
+        1,
+        'P3-6: corrupted .avif payload must still be rejected by image.decode()',
+      );
+    } finally {
+      await ctxAvif.close();
+    }
+  }
+  console.log('#pr33-review regressions passed');
 }
 
 main().catch((error) => {

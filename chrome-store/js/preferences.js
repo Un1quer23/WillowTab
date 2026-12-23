@@ -59,35 +59,58 @@
     return value;
   }
 
-  function readLegacy() {
+  function readLegacyState() {
     try {
       const raw = localStorage.getItem(LEGACY_KEY);
-      if (raw !== legacyRaw) {
-        const parsed = JSON.parse(raw);
-        legacySettings = parsed && typeof parsed === 'object' ? parsed : {};
-        legacyRaw = raw;
+      if (raw === null) {
+        legacyRaw = null;
+        legacySettings = {};
+        return { data: legacySettings, failed: false };
       }
-      return legacySettings;
+      if (raw === legacyRaw) {
+        return { data: legacySettings, failed: false };
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        legacySettings = parsed;
+        legacyRaw = raw;
+        return { data: legacySettings, failed: false };
+      }
+      return { data: {}, failed: true };
     } catch (_) {
-      return {};
+      return { data: {}, failed: true };
     }
+  }
+
+  function readLegacy() {
+    return readLegacyState().data;
   }
 
   function readEntry(field) {
     let entry = null;
+    let fieldFailed = false;
     try {
       const raw = localStorage.getItem(FIELD_PREFIX + field);
       if (raw !== null) {
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'value')) {
-          entry = { value: parsed.value, version: parsed.version ?? '' };
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.hasOwn(parsed, 'value')) {
+          entry = { value: parsed.value, version: parsed.version ?? '', failed: false };
+        } else {
+          fieldFailed = true;
         }
       }
     } catch (_) {
-      entry = null;
+      fieldFailed = true;
     }
     if (!entry) {
-      entry = { value: readLegacy()[field], version: '' };
+      const legacy = readLegacyState();
+      const hasLegacyValue = Object.hasOwn(legacy.data, field);
+      const failed = fieldFailed || legacy.failed;
+      entry = {
+        value: hasLegacyValue ? legacy.data[field] : undefined,
+        version: failed ? null : '',
+        failed,
+      };
     }
     if (entry.value !== undefined) {
       entry.value = normalizeFieldValue(field, entry.value);

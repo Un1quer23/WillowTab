@@ -716,6 +716,97 @@ export function initWallpaperGallery({
     return /\.(jpg|jpeg|png|webp|avif|gif|bmp|svg)$/i.test(file.name) || /^image\//i.test(file.type || '');
   }
 
+  function readFourCC(bytes, offset) {
+    if (offset + 4 > bytes.length) return '';
+    return String.fromCharCode(
+      bytes[offset],
+      bytes[offset + 1],
+      bytes[offset + 2],
+      bytes[offset + 3],
+    );
+  }
+
+  function detectImageMimeFromBytes(bytes) {
+    if (!bytes || bytes.length < 2) return '';
+    if (bytes.length >= 8
+      && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+      && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+      return 'image/png';
+    }
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 6 && readFourCC(bytes, 0) === 'GIF8'
+      && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
+      return 'image/gif';
+    }
+    if (bytes.length >= 12 && readFourCC(bytes, 0) === 'RIFF' && readFourCC(bytes, 8) === 'WEBP') {
+      return 'image/webp';
+    }
+    if (bytes[0] === 0x42 && bytes[1] === 0x4d) {
+      return 'image/bmp';
+    }
+    if (bytes.length >= 16 && readFourCC(bytes, 4) === 'ftyp') {
+      const boxSize = ((bytes[0] << 24) >>> 0) + (bytes[1] << 16) + (bytes[2] << 8) + bytes[3];
+      let majorOffset = 8;
+      let compatOffset = 16;
+      let end = bytes.length;
+      if (boxSize === 1) {
+        if (bytes.length < 24) return '';
+        majorOffset = 16;
+        compatOffset = 24;
+      } else if (boxSize === 0) {
+        end = bytes.length;
+      } else if (boxSize >= 16) {
+        end = Math.min(bytes.length, boxSize);
+      } else {
+        return '';
+      }
+      const majorBrand = readFourCC(bytes, majorOffset);
+      if (majorBrand === 'avif' || majorBrand === 'avis') {
+        return 'image/avif';
+      }
+      for (let offset = compatOffset; offset + 4 <= end; offset += 4) {
+        const brand = readFourCC(bytes, offset);
+        if (brand === 'avif' || brand === 'avis') {
+          return 'image/avif';
+        }
+      }
+    }
+    return '';
+  }
+
+  async function readFileHeaderBytes(file, maxBytes = 128) {
+    if (!file || typeof file.slice !== 'function') return new Uint8Array(0);
+    const head = file.slice(0, maxBytes);
+    if (typeof head.arrayBuffer === 'function') {
+      return new Uint8Array(await head.arrayBuffer());
+    }
+    const buffer = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error('Failed to read file header'));
+      reader.readAsArrayBuffer(head);
+    });
+    return new Uint8Array(buffer || 0);
+  }
+
+  async function normalizeWallpaperBlobForRead(file) {
+    const rawMime = String(file?.type || '').split(';')[0].trim().toLowerCase();
+    if (rawMime && rawMime !== 'application/octet-stream') {
+      return file;
+    }
+    const headerBytes = await readFileHeaderBytes(file, 128);
+    const detectedMime = detectImageMimeFromBytes(headerBytes);
+    if (!detectedMime) {
+      return file;
+    }
+    if (typeof file.slice === 'function') {
+      return file.slice(0, file.size, detectedMime);
+    }
+    return new Blob([file], { type: detectedMime });
+  }
+
   async function importWallpaperFiles(fileList, source) {
     if (wallpaperImportInProgress) return;
     const selectedFiles = Array.from(fileList || []);
@@ -766,11 +857,12 @@ export function initWallpaperGallery({
         }
 
         try {
+          const readableBlob = await normalizeWallpaperBlobForRead(file);
           const dataUrl = await new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(reader.result);
             reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(file);
+            reader.readAsDataURL(readableBlob);
           });
           const processed = await compressImage(dataUrl, getTargetWallpaperMaxEdge());
           if (!wallpaperPolicy.validateFile(file, processed.sourceWidth, processed.sourceHeight).ok) {

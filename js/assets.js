@@ -593,7 +593,8 @@
       const wallpapers = [];
       const seen = new Set();
       const isChromeStore = Boolean(window.__willowPreferences?.isChromeStore);
-      const savedBingPref = window.__willowPreferences?.readEntry?.('bingEnabled')?.value;
+      const bingEntry = window.__willowPreferences?.readEntry?.('bingEnabled');
+      const savedBingPref = (bingEntry?.failed || bingEntry?.version === null) ? false : bingEntry?.value;
       const hasLegacyLocal = Boolean(legacy.wallpaper) || (Array.isArray(legacy.wallpapers) && legacy.wallpapers.length > 0);
       const defaultBingOn = !isChromeStore
         && savedBingPref !== false
