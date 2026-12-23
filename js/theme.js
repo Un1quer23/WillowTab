@@ -264,7 +264,6 @@
   function setStartupSecondHandRotation(handEl, deg) {
     if (!handEl) return;
     if (handEl.style?.setProperty) {
-      handEl.style.setProperty('--sec-deg', `${deg}deg`);
       handEl.style.transformOrigin = '100px 100px';
       handEl.style.transform = `rotate(${deg}deg)`;
     } else {
@@ -904,7 +903,6 @@
       const readabilityScale = readabilityStrength / 100;
       const readabilityActive = readabilityStrength > 0;
       html.style.setProperty('--wallpaper-readability-scale', readabilityScale.toFixed(2));
-      html.style.setProperty('--wallpaper-vignette-alpha', (0.08 * readabilityScale).toFixed(3));
       const assets = window.__wallpaperAssets;
       const appearanceOptions = { id: active?.id, overlayStrength, surfaceMode: 'unified-v1' };
       const appearanceKey = assets?.getStartupAppearanceKey?.({ ...appearanceOptions, readabilityStrength });

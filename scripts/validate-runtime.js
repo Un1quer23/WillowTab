@@ -56,6 +56,20 @@ function assertRuntimeWiring() {
   for (const prefix of ['', 'chrome-store/']) {
     const label = prefix || 'generic';
     const html = fs.readFileSync(path.join(root, prefix, 'newtab.html'), 'utf8');
+    assert.match(html, /<link rel="icon" type="image\/png" sizes="16x16" href="icons\/icon16\.png">/);
+    assert.match(html, /<link rel="icon" type="image\/png" sizes="48x48" href="icons\/icon48\.png">/);
+    assert.doesNotMatch(html, /icons\/ntp(?:16|48|128)\.png/, `${label} newtab.html must not reference removed ntp*.png icons`);
+    for (const removedIcon of ['icons/ntp16.png', 'icons/ntp48.png', 'icons/ntp128.png']) {
+      assert.strictEqual(fs.existsSync(path.join(root, prefix, removedIcon)), false, `${label}/${removedIcon} must be removed`);
+    }
+    assert.match(html, /id="engine-dropdown"[^>]*aria-labelledby="engine-toggle"/, `${label} #engine-dropdown must bind aria-labelledby="engine-toggle"`);
+    assert.match(html, /id="wallpaper-add-menu"[^>]*aria-labelledby="wallpaper-add-btn"/, `${label} #wallpaper-add-menu must bind aria-labelledby="wallpaper-add-btn"`);
+    assert.match(html, /id="suggestions-dropdown"[^>]*data-i18n-aria="search\.suggestionsLabel"/, `${label} #suggestions-dropdown must bind data-i18n-aria="search.suggestionsLabel"`);
+    assert.match(
+      html,
+      /id="settings-about-card"[\s\S]*?<a[^>]*id="about-privacy-link"[^>]*href="privacy-policy\.html"[^>]*target="_blank"[^>]*rel="noopener"[^>]*data-i18n="about\.privacyPolicyLink"/,
+      `${label} #settings-about-card must expose an in-product link to privacy-policy.html`,
+    );
     assert.match(html, /id="toast-region"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/);
     assert.match(html, /<head>[\s\S]*?<script src="js\/preferences\.js"><\/script>\s*<script src="js\/assets\.js"><\/script>\s*<script src="js\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
     assert.doesNotMatch(html.match(/<head>[\s\S]*?<\/head>/)[0], /js\/color\.js/, `${label} <head> must not block on color.js`);
@@ -180,6 +194,17 @@ function assertRuntimeWiring() {
     assert.match(gallery, /wallpaperAssets\.getCachedThumbnail\(/);
     assert.match(gallery, /focusWhenAvailable\(/);
     assert.match(gallery, /sourcePath: wallpaperPolicy\.getImportPath/);
+    assert.doesNotMatch(gallery, /wallpaper-summary|updateWallpaperSummary/, `${label} wallpaper-gallery must not retain dead #wallpaper-summary code`);
+
+    const clockSettingsSrc = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'clock-settings.js'), 'utf8');
+    assert.doesNotMatch(clockSettingsSrc, /clock-summary/, `${label} clock-settings must not retain dead #clock-summary query`);
+    const themePickerSrc = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'theme-picker.js'), 'utf8');
+    assert.doesNotMatch(themePickerSrc, /wallpaper-section/, `${label} theme-picker must not retain dead #wallpaper-section query`);
+    const toastSrc = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'toast.js'), 'utf8');
+    assert.match(toastSrc, /region\.addEventListener\('transitionend'/, `${label} toast.js must clear residual text after fade-out transition`);
+    const cssSrc = fs.readFileSync(path.join(root, prefix, 'css', 'style.css'), 'utf8');
+    assert.match(cssSrc, /\.toast\s*\{[^}]*visibility:\s*hidden;/, `${label} .toast must default to visibility: hidden`);
+    assert.match(cssSrc, /\.toast\.visible\s*\{[^}]*visibility:\s*visible;/, `${label} .toast.visible must set visibility: visible`);
 
     const settingsPanel = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'settings-panel.js'), 'utf8');
     assert.match(settingsPanel, /wallpaperAssets\.initialize\(/);
@@ -199,6 +224,12 @@ function assertRuntimeWiring() {
 
     const i18nSource = fs.readFileSync(path.join(root, prefix, 'js', 'i18n.js'), 'utf8');
     assert.match(i18nSource, /\blist\s*\(\s*key\s*\)/, `${label} js/i18n.js must expose list(key)`);
+    for (const removedKey of ['settings.back', 'settings.background', 'settings.clockSettings', 'about.close']) {
+      assert(!i18nSource.includes(`'${removedKey}'`), `${label} js/i18n.js must not retain deprecated key ${removedKey}`);
+    }
+    for (const requiredKey of ['search.suggestionsLabel', 'about.privacyPolicy', 'about.privacyPolicyLink']) {
+      assert(i18nSource.includes(`'${requiredKey}'`), `${label} js/i18n.js missing required key ${requiredKey}`);
+    }
   }
 }
 

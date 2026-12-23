@@ -496,7 +496,6 @@ async function checkReadabilityUpgrade(browser, url) {
       const snapshot = JSON.parse(localStorage.getItem('wallpaper-startup-appearance'));
       snapshot.key = 'mixed|5|1|unified-v1';
       delete snapshot.vars['--wallpaper-readability-scale'];
-      delete snapshot.vars['--wallpaper-vignette-alpha'];
       localStorage.setItem('wallpaper-startup-appearance', JSON.stringify(snapshot));
       return snapshot;
     });
@@ -2984,9 +2983,53 @@ async function main() {
     assert(!/SimSun|NSimSun|FangSong/.test(monoFontState.inputFont), `Mono font must not fall back to SimSun/NSimSun, got ${monoFontState.inputFont}`);
     await page.click('#font-options [data-font="system"]');
 
-    // Verify embedded About card inside General settings pane
+    // Verify embedded About card, in-product Privacy Policy link, and ARIA menu/listbox bindings (Phase 3)
     await page.click('#settings-tab-general');
     await page.waitForSelector('#settings-pane-general:not([hidden]) #settings-about-card.about-card');
+    await page.waitForFunction(() => {
+      const toast = document.getElementById('toast-region');
+      return Boolean(toast) && !toast.classList.contains('visible')
+        && getComputedStyle(toast).visibility === 'hidden'
+        && toast.textContent === '';
+    }, { timeout: 6500 });
+    const a11yAndPrivacy = await page.evaluate(() => {
+      const link = document.getElementById('about-privacy-link');
+      const toast = document.getElementById('toast-region');
+      return {
+        privacyHref: link?.getAttribute('href'),
+        privacyTarget: link?.getAttribute('target'),
+        privacyRel: link?.getAttribute('rel'),
+        privacyText: link?.textContent?.trim(),
+        engineDropdownLabelledBy: document.getElementById('engine-dropdown')?.getAttribute('aria-labelledby'),
+        addMenuLabelledBy: document.getElementById('wallpaper-add-menu')?.getAttribute('aria-labelledby'),
+        suggestionsLabel: document.getElementById('suggestions-dropdown')?.getAttribute('aria-label'),
+        toastHiddenVisibility: toast ? getComputedStyle(toast).visibility : '',
+        toastTextAfterHide: toast ? toast.textContent : '',
+      };
+    });
+    assert.strictEqual(a11yAndPrivacy.privacyHref, 'privacy-policy.html');
+    assert.strictEqual(a11yAndPrivacy.privacyTarget, '_blank');
+    assert.strictEqual(a11yAndPrivacy.privacyRel, 'noopener');
+    assert.ok(a11yAndPrivacy.privacyText, 'Privacy Policy link must have non-empty localized text');
+    assert.strictEqual(a11yAndPrivacy.engineDropdownLabelledBy, 'engine-toggle');
+    assert.strictEqual(a11yAndPrivacy.addMenuLabelledBy, 'wallpaper-add-btn');
+    assert.ok(a11yAndPrivacy.suggestionsLabel, '#suggestions-dropdown must expose a non-empty aria-label');
+    assert.strictEqual(a11yAndPrivacy.toastHiddenVisibility, 'hidden', 'Inactive .toast must compute visibility: hidden');
+    assert.strictEqual(a11yAndPrivacy.toastTextAfterHide, '', 'Inactive .toast must clear residual text after fade-out');
+
+    const [privacyPopup] = await Promise.all([
+      context.waitForEvent('page'),
+      page.click('#about-privacy-link'),
+    ]);
+    privacyPopup.on('pageerror', (err) => errors.push(`about-privacy popup pageerror: ${err.message}`));
+    privacyPopup.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`about-privacy popup console.error: ${msg.text()}`);
+    });
+    await privacyPopup.waitForLoadState('networkidle');
+    assert(privacyPopup.url().endsWith('/privacy-policy.html'), `Unexpected privacy policy popup URL: ${privacyPopup.url()}`);
+    assert.ok((await privacyPopup.locator('h1').textContent())?.trim(), 'Privacy policy popup must render heading');
+    await privacyPopup.close();
+
     await page.click('#settings-close');
     await page.waitForTimeout(320);
 
@@ -4091,7 +4134,6 @@ async function main() {
         timeTone: document.body.dataset.wallpaperTimeTone,
         searchTone: document.body.dataset.wallpaperSearchTone,
         protectionBg: rootStyle.getPropertyValue('--wallpaper-protection-bg').trim(),
-        vignetteAlpha: parseFloat(rootStyle.getPropertyValue('--wallpaper-vignette-alpha')),
         readabilityScale: parseFloat(rootStyle.getPropertyValue('--wallpaper-readability-scale')),
         backdropBrightness: parseFloat(rootStyle.getPropertyValue('--wallpaper-search-backdrop-brightness')),
         inputBg: rootStyle.getPropertyValue('--wallpaper-input-bg').trim(),
@@ -4120,7 +4162,6 @@ async function main() {
     assert.strictEqual(sand100.sliderAria, '100%');
     assert.strictEqual(sand100.sliderProgress, '100.00%');
     assert.strictEqual(sand100.readabilityScale, 1);
-    assert(Math.abs(sand100.vignetteAlpha - 0.08) <= 0.002, `Expected 0.08 vignette at 100%, got ${sand100.vignetteAlpha}`);
     const sand100ProtAlpha = parseRgb(sand100.protectionBg)?.a ?? 0;
     assert(sand100ProtAlpha > 0.2, `Sandstone at 100% must apply radial protection (>0.2), got ${sand100.protectionBg}`);
     assert(sand100.backdropBrightness < 0.90, `Sandstone at 100% must dim search backdrop (<0.90), got ${sand100.backdropBrightness}`);
@@ -4135,7 +4176,6 @@ async function main() {
     assert.strictEqual(sand50.sliderAria, '50%');
     assert.strictEqual(sand50.sliderProgress, '50.00%');
     assert.strictEqual(sand50.readabilityScale, 0.5);
-    assert(Math.abs(sand50.vignetteAlpha - 0.04) <= 0.002, `Expected 0.04 vignette at 50%, got ${sand50.vignetteAlpha}`);
     assert(
       Math.abs(sand50ProtAlpha - sand100ProtAlpha * 0.5) <= 0.02,
       `Sandstone at 50% protection alpha (${sand50ProtAlpha}) should be ~half of 100% (${sand100ProtAlpha})`,
@@ -4153,7 +4193,6 @@ async function main() {
     const sand0 = await readProtectionMetrics();
     assert.strictEqual(sand0.hasReadableClass, false, 'Sandstone at 0% must remove .wallpaper-readable');
     assert.strictEqual(sand0.readabilityScale, 0);
-    assert.strictEqual(sand0.vignetteAlpha, 0);
     assert.strictEqual(parseRgb(sand0.protectionBg)?.a, 0, `Sandstone at 0% must zero protection alpha, got ${sand0.protectionBg}`);
     assert.strictEqual(parseRgb(sand0.timeScrim || 'rgba(0,0,0,0)')?.a, 0, `Sandstone at 0% must zero local clock scrim, got ${sand0.timeScrim}`);
     assert.strictEqual(sand0.sliderProgress, '0.00%');

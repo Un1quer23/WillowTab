@@ -16,7 +16,6 @@ const TARGETS = {
 const files = [
   'css/style.css',
   'icons/icon128.png', 'icons/icon16.png', 'icons/icon48.png',
-  'icons/ntp16.png', 'icons/ntp48.png', 'icons/ntp128.png',
   'js/assets.js', 'js/color.js', 'js/i18n.js', 'js/main.js',
   'js/modules/clock.js', 'js/modules/clock-renderers.js', 'js/modules/clock-settings.js',
   'js/modules/modal.js', 'js/modules/onboarding.js', 'js/modules/search.js',

@@ -381,7 +381,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-protection-rgb',
       '--wallpaper-clock-filter',
       '--wallpaper-protection-bg',
-      '--wallpaper-vignette-alpha',
       '--wallpaper-readability-scale',
       '--wallpaper-search-control-color',
       '--wallpaper-engine-color',
@@ -389,7 +388,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-engine-hover-color',
       '--wallpaper-submit-hover-color',
       '--wallpaper-search-focus-stroke',
-      '--wallpaper-action-border',
       '--wallpaper-search-backdrop-brightness',
       '--wallpaper-suggest-bg',
       '--wallpaper-suggest-border',
@@ -811,7 +809,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const readabilityActive = readabilityScale > 0;
     document.body.classList.toggle('wallpaper-readable', readabilityActive);
     root.style.setProperty('--wallpaper-readability-scale', readabilityScale.toFixed(2));
-    root.style.setProperty('--wallpaper-vignette-alpha', (0.08 * readabilityScale).toFixed(3));
 
     let fullProtection;
     const protectionBoost = Math.min(0.18, Math.max(0, complexity) * 0.18);
@@ -871,7 +868,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     root.style.setProperty('--wallpaper-text-color', textColor);
     root.style.setProperty('--wallpaper-search-control-color', textColor);
     root.style.setProperty('--wallpaper-search-focus-stroke', textColor);
-    root.style.setProperty('--wallpaper-action-border', textColor);
     root.style.setProperty('--wallpaper-button-bg', `rgba(248,252,255,${buttonAlpha.toFixed(3)})`);
     root.style.setProperty('--wallpaper-button-hover-bg', `rgba(${unifiedLightSurface ? '248,252,255' : protectionTint},${buttonHoverAlpha.toFixed(3)})`);
     // Solve once against the 100% layers, then scale the badge linearly with the slider.
@@ -1271,7 +1267,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-surface-border',
     '--wallpaper-protection-rgb',
     '--wallpaper-protection-bg',
-    '--wallpaper-vignette-alpha',
     '--wallpaper-readability-scale',
     '--wallpaper-search-control-color',
     '--wallpaper-engine-color',
@@ -1279,7 +1274,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-engine-hover-color',
     '--wallpaper-submit-hover-color',
     '--wallpaper-search-focus-stroke',
-    '--wallpaper-action-border',
     '--wallpaper-search-backdrop-brightness',
     '--wallpaper-suggest-bg',
     '--wallpaper-suggest-border',

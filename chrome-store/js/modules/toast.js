@@ -1,9 +1,18 @@
 let toastHideTimer = null;
 let toastShowFrame = null;
+let toastCleanupAbort = null;
+
+function cancelToastCleanup() {
+  if (toastCleanupAbort) {
+    toastCleanupAbort();
+    toastCleanupAbort = null;
+  }
+}
 
 export function clearToast() {
   clearTimeout(toastHideTimer);
   toastHideTimer = null;
+  cancelToastCleanup();
   if (toastShowFrame !== null) {
     cancelAnimationFrame(toastShowFrame);
     toastShowFrame = null;
@@ -33,6 +42,7 @@ export function showToast(message, options = {}) {
   const duration = resolveToastDuration(message, options);
   clearTimeout(toastHideTimer);
   toastHideTimer = null;
+  cancelToastCleanup();
   if (toastShowFrame !== null) {
     cancelAnimationFrame(toastShowFrame);
     toastShowFrame = null;
@@ -51,7 +61,24 @@ export function showToast(message, options = {}) {
     region.classList.add('visible');
   });
   toastHideTimer = setTimeout(() => {
-    region.classList.remove('visible');
     toastHideTimer = null;
+    region.classList.remove('visible');
+    cancelToastCleanup();
+    const finalize = () => {
+      cancelToastCleanup();
+      if (!region.classList.contains('visible')) {
+        delete region.dataset.tone;
+        region.textContent = '';
+      }
+    };
+    const onFadeEnd = (event) => {
+      if (event.target === region && event.propertyName === 'opacity') finalize();
+    };
+    const fallbackTimer = setTimeout(finalize, 260);
+    toastCleanupAbort = () => {
+      clearTimeout(fallbackTimer);
+      region.removeEventListener('transitionend', onFadeEnd);
+    };
+    region.addEventListener('transitionend', onFadeEnd);
   }, duration);
 }

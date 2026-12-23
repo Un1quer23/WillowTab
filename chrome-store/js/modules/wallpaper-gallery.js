@@ -29,7 +29,6 @@ export function initWallpaperGallery({
   const wallpaperPolicy = window.__willowWallpaperPolicy;
 
   const wallpaperPane = document.getElementById('settings-pane-wallpaper');
-  const wallpaperSummary = document.getElementById('wallpaper-summary');
   const wallpaperTabs = document.getElementById('wallpaper-tabs');
   const wallpaperLibraryPanel = document.getElementById('wallpaper-library-panel');
   const wallpaperBingPanel = document.getElementById('wallpaper-bing-panel');
@@ -137,24 +136,6 @@ export function initWallpaperGallery({
     });
   }
 
-  function updateWallpaperSummary() {
-    if (!wallpaperSummary) return;
-    if (settings.wallpaperSource === 'bing' && settings.bingEnabled) {
-      const pieces = [t('settings.wallpaperBing')];
-      if (settings.wallpaperRotation !== 'off' && wallpaperView.hasEnoughWallpapersForRotation()) {
-        pieces.push(t('settings.rotationEnabled'));
-      }
-      wallpaperSummary.textContent = pieces.join(' · ');
-      return;
-    }
-    const count = settings.wallpapers.length;
-    const pieces = [t('settings.wallpaperCount', { count })];
-    if (settings.wallpaperRotation !== 'off' && wallpaperView.hasEnoughWallpapersForRotation()) {
-      pieces.push(t('settings.rotationEnabled'));
-    }
-    wallpaperSummary.textContent = pieces.join(' · ');
-  }
-
   function syncWallpaperControls() {
     reconcileState();
     const canUseRotation = wallpaperView.hasEnoughWallpapersForRotation();
@@ -246,7 +227,6 @@ export function initWallpaperGallery({
     if (wallpaperManageDoneBtn) {
       wallpaperManageDoneBtn.disabled = wallpaperImportInProgress || wallpaperDeleteInProgress;
     }
-    updateWallpaperSummary();
   }
 
   function formatWallpaperDisplayName(name) {
@@ -1074,7 +1054,6 @@ export function initWallpaperGallery({
     reconcileState,
     renderWallpaperGallery,
     syncWallpaperControls,
-    updateWallpaperSummary,
     setWallpaperSubView,
     setWallpaperSelectionMode,
     closeWallpaperAddMenu,

@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
   <title>WillowTab</title>
-  <link rel="icon" type="image/png" sizes="16x16" href="icons/ntp16.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="icons/icon16.png">
+  <link rel="icon" type="image/png" sizes="48x48" href="icons/icon48.png">
   <script src="js/preferences.js"></script>
   <script src="js/assets.js"></script>
   <script src="js/theme.js"></script>
@@ -24,7 +25,7 @@
         <form id="search-form" class="search-form" autocomplete="off">
           <div class="search-input-wrapper">
             <button type="button" id="engine-toggle" class="engine-toggle" aria-label="切换搜索引擎" title="切换搜索引擎" aria-haspopup="menu" aria-expanded="false" aria-controls="engine-dropdown"></button>
-            <ul id="engine-dropdown" class="engine-dropdown" role="menu"></ul>
+            <ul id="engine-dropdown" class="engine-dropdown" role="menu" aria-labelledby="engine-toggle"></ul>
             <label class="sr-only" for="search-input" data-i18n="search.input">搜索关键词</label>
             <input
               type="text"
@@ -53,7 +54,7 @@
                 </svg>
               </span>
             </button>
-            <ul id="suggestions-dropdown" class="suggestions-dropdown" role="listbox" hidden></ul>
+            <ul id="suggestions-dropdown" class="suggestions-dropdown" role="listbox" data-i18n-aria="search.suggestionsLabel" aria-label="搜索建议" hidden></ul>
           </div>
         </form>
       </main>
@@ -213,7 +214,7 @@
                   <button id="wallpaper-add-btn" class="action-btn small wallpaper-toolbar-action wallpaper-add-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="wallpaper-add-menu">
                     <span id="wallpaper-add-label" data-i18n="settings.addWallpaper">添加壁纸</span>
                   </button>
-                  <div id="wallpaper-add-menu" class="wallpaper-add-menu" role="menu" hidden>
+                  <div id="wallpaper-add-menu" class="wallpaper-add-menu" role="menu" aria-labelledby="wallpaper-add-btn" hidden>
                     <button id="wallpaper-photo-btn" type="button" role="menuitem" data-i18n="settings.selectPhotos">选择照片</button>
                     <button id="wallpaper-folder-btn" type="button" role="menuitem" data-i18n="settings.selectFolder">选择文件夹</button>
                   </div>
@@ -480,6 +481,10 @@
               <div class="about-row">
                 <span class="about-label" data-i18n="about.github">GitHub</span>
                 <a class="about-value about-link" href="https://github.com/Un1quer23/WillowTab" target="_blank" rel="noopener">github.com/Un1quer23/WillowTab</a>
+              </div>
+              <div class="about-row">
+                <span class="about-label" data-i18n="about.privacyPolicy">隐私政策</span>
+                <a id="about-privacy-link" class="about-value about-link" href="privacy-policy.html" target="_blank" rel="noopener" data-i18n="about.privacyPolicyLink">查看隐私政策</a>
               </div>
             </div>
             <div class="about-license">

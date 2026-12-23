@@ -80,7 +80,6 @@ function applySecondHandRotation(handEl, deg, { instant = false } = {}) {
     if (instant && handEl.classList) {
       handEl.classList.add('is-instant');
     }
-    handEl.style.setProperty('--sec-deg', `${deg}deg`);
     handEl.style.transformOrigin = '100px 100px';
     handEl.style.transform = `rotate(${deg}deg)`;
     if (instant && handEl.classList) {
