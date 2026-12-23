@@ -59,26 +59,34 @@
     return value;
   }
 
+  const CORRUPT_LEGACY_VERSION = '__corrupt_legacy__';
+  const CORRUPT_FIELD_VERSION = '__corrupt_field__';
+
   function readLegacyState() {
+    let raw;
     try {
-      const raw = localStorage.getItem(LEGACY_KEY);
-      if (raw === null) {
-        legacyRaw = null;
-        legacySettings = {};
-        return { data: legacySettings, failed: false };
-      }
-      if (raw === legacyRaw) {
-        return { data: legacySettings, failed: false };
-      }
+      raw = localStorage.getItem(LEGACY_KEY);
+    } catch (_) {
+      return { data: {}, failed: true, storageError: true };
+    }
+    if (raw === null) {
+      legacyRaw = null;
+      legacySettings = {};
+      return { data: legacySettings, failed: false, storageError: false };
+    }
+    if (raw === legacyRaw) {
+      return { data: legacySettings, failed: false, storageError: false };
+    }
+    try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         legacySettings = parsed;
         legacyRaw = raw;
-        return { data: legacySettings, failed: false };
+        return { data: legacySettings, failed: false, storageError: false };
       }
-      return { data: {}, failed: true };
+      return { data: {}, failed: true, storageError: false };
     } catch (_) {
-      return { data: {}, failed: true };
+      return { data: {}, failed: true, storageError: false };
     }
   }
 
@@ -89,26 +97,42 @@
   function readEntry(field) {
     let entry = null;
     let fieldFailed = false;
+    let fieldStorageError = false;
+    let raw = null;
     try {
-      const raw = localStorage.getItem(FIELD_PREFIX + field);
-      if (raw !== null) {
+      raw = localStorage.getItem(FIELD_PREFIX + field);
+    } catch (_) {
+      fieldFailed = true;
+      fieldStorageError = true;
+    }
+    if (!fieldStorageError && raw !== null) {
+      try {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.hasOwn(parsed, 'value')) {
           entry = { value: parsed.value, version: parsed.version ?? '', failed: false };
         } else {
           fieldFailed = true;
         }
+      } catch (_) {
+        fieldFailed = true;
       }
-    } catch (_) {
-      fieldFailed = true;
     }
     if (!entry) {
       const legacy = readLegacyState();
       const hasLegacyValue = Object.hasOwn(legacy.data, field);
       const failed = fieldFailed || legacy.failed;
+      const storageError = fieldStorageError || legacy.storageError;
+      let version = '';
+      if (storageError) {
+        version = null;
+      } else if (fieldFailed) {
+        version = CORRUPT_FIELD_VERSION;
+      } else if (legacy.failed) {
+        version = CORRUPT_LEGACY_VERSION;
+      }
       entry = {
         value: hasLegacyValue ? legacy.data[field] : undefined,
-        version: failed ? null : '',
+        version,
         failed,
       };
     }

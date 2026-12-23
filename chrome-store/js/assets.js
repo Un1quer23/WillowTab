@@ -902,12 +902,25 @@
     });
   }
 
-  async function upsertOnlineWallpapers(items, { syncDate, activateDateKey, activateSource } = {}) {
+  async function upsertOnlineWallpapers(items, {
+    syncDate,
+    activateDateKey,
+    activateSource,
+    activateTodayIfViewingBing = false,
+    todayDateKey = '',
+  } = {}) {
     const incomingList = Array.isArray(items) ? items : [];
     const now = Date.now();
     return changeLibrary([ONLINE_WALLPAPERS], async (state, tx) => {
       const store = tx.objectStore(ONLINE_WALLPAPERS);
       const existingRecords = await resultOf(store.getAll()) || [];
+      const prevSorted = existingRecords
+        .filter((rec) => rec?.dateKey)
+        .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      const prevLatestDateKey = prevSorted[0]?.dateKey || '';
+      const prevActiveRec = state.activeBingDateKey
+        ? existingRecords.find((rec) => rec?.dateKey === state.activeBingDateKey)
+        : null;
       const byId = new Map();
       for (const rec of existingRecords) {
         if (rec?.id) byId.set(rec.id, rec);
@@ -933,9 +946,27 @@
 
       const sortedAll = Array.from(byId.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
       let nextActiveDateKey = state.activeBingDateKey;
+      const effectiveTodayKey = (todayDateKey && sortedAll.some((item) => item.dateKey === todayDateKey))
+        ? todayDateKey
+        : (sortedAll[0]?.dateKey || '');
       if (activateDateKey && sortedAll.some((item) => item.dateKey === activateDateKey)) {
         nextActiveDateKey = activateDateKey;
-      } else if (!nextActiveDateKey || !sortedAll.some((item) => item.dateKey === nextActiveDateKey)) {
+      } else if (
+        activateTodayIfViewingBing
+        && effectiveTodayKey
+        && state.bgMode === 'wallpaper'
+        && state.wallpaperSource === 'bing'
+        && state.bingEnabled !== false
+      ) {
+        const shouldAdvanceToToday = !state.activeBingDateKey
+          || !prevActiveRec
+          || !isSafeImageAsset(prevActiveRec.data)
+          || (prevLatestDateKey && state.activeBingDateKey === prevLatestDateKey);
+        if (shouldAdvanceToToday) {
+          nextActiveDateKey = effectiveTodayKey;
+        }
+      }
+      if (!nextActiveDateKey || !sortedAll.some((item) => item.dateKey === nextActiveDateKey)) {
         const preferred = sortedAll.find((item) => isSafeImageAsset(item.data)) || sortedAll[0];
         nextActiveDateKey = preferred?.dateKey || '';
       }

@@ -6468,6 +6468,299 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
       await ctxAvif.close();
     }
   }
+
+  // 7) Follow-up P2-1: Disabling bingAutoDaily and switching to color while awaiting HPImageArchive.aspx must make 0 image requests
+  {
+    const ctx = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    let releaseFeed = () => {};
+    try {
+      let markFeedStarted;
+      const feedStarted = new Promise((resolve) => { markFeedStarted = resolve; });
+      const feedGate = new Promise((resolve) => { releaseFeed = resolve; });
+      const imageRequests = [];
+      const feedPayload = {
+        images: dateKeys.map((dk, idx) => ({
+          startdate: dk,
+          enddate: dk,
+          url: `/th?id=OHR.PR33Follow1_${idx}_1920x1080.jpg`,
+          title: `Follow1 ${idx}`,
+          copyright: `Follow1 ${idx}`,
+          copyrightlink: 'https://www.bing.com/search?q=follow1',
+        })),
+      };
+      await ctx.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('HPImageArchive.aspx')) {
+          markFeedStarted();
+          await feedGate;
+          await route.fulfill({ status: 200, contentType: 'application/json', headers: corsHeaders, body: JSON.stringify(feedPayload) });
+          return;
+        }
+        imageRequests.push(url);
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+      });
+
+      const page = await ctx.newPage();
+      page.on('pageerror', (err) => errors.push(`pr33-followup-p2-1 pageerror: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await withTimeout(feedStarted, 10000, 'Follow-up P2-1 HPImageArchive.aspx request');
+
+      await openSettings(page);
+      await page.click('#settings-tab-wallpaper');
+      await page.waitForSelector('#bing-auto-daily-toggle:checked');
+      await page.click('#bing-auto-daily-toggle');
+      await page.click('#settings-tab-appearance');
+      await page.click('#mode-toggle [data-mode="color"]');
+      await waitForAsyncCondition(page, async () => {
+        const lib = await window.__wallpaperAssets?.getLibrary?.();
+        return lib?.bingAutoDaily === false && lib?.bgMode === 'color';
+      });
+
+      releaseFeed();
+      await waitForAsyncCondition(page, async () => {
+        const locks = await navigator.locks.query();
+        const lib = await window.__wallpaperAssets?.getLibrary?.();
+        return lib?.onlineWallpapers?.length === 4
+          && !locks.held.some((l) => l.name === 'willowtab-bing-download');
+      });
+      await page.waitForTimeout(300);
+
+      const finalState = await page.evaluate(async () => {
+        const lib = await window.__wallpaperAssets.getLibrary();
+        return {
+          bgMode: lib.bgMode,
+          bingAutoDaily: lib.bingAutoDaily,
+          cached: (lib.onlineWallpapers || []).filter((w) => w.hasData).length,
+        };
+      });
+      assert.strictEqual(imageRequests.length, 0, `Follow-up P2-1: expected 0 image requests after switching to color+autoDaily=false, got ${JSON.stringify(imageRequests)}`);
+      assert.strictEqual(finalState.cached, 0, `Follow-up P2-1: expected 0/4 cached, got ${JSON.stringify(finalState)}`);
+      assert.strictEqual(finalState.bgMode, 'color', 'Follow-up P2-1: bgMode must remain color');
+    } finally {
+      releaseFeed();
+      await ctx.close();
+    }
+  }
+
+  // 8) Follow-up P2-2: Queued manual refresh disables button immediately, deduplicates repeated clicks, and preserves subsequent bgMode='color'
+  {
+    const ctx = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    let releaseSecond = () => {};
+    try {
+      await seedBingState(ctx, `${baseUrl}/newtab.html`, {
+        dateKeys,
+        cachedCount: 1,
+        bingAutoDaily: true,
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+      });
+
+      let feedRequests = 0;
+      let markSecondStarted;
+      const secondStarted = new Promise((resolve) => { markSecondStarted = resolve; });
+      const secondGate = new Promise((resolve) => { releaseSecond = resolve; });
+      const feedPayload = {
+        images: dateKeys.map((dk, idx) => ({
+          startdate: dk,
+          enddate: dk,
+          url: `/th?id=OHR.PR33_${idx}_1920x1080.jpg`,
+          title: `Queued ${idx}`,
+          copyright: `Queued ${idx}`,
+          copyrightlink: 'https://www.bing.com/search?q=queued',
+        })),
+      };
+      await ctx.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('HPImageArchive.aspx')) {
+          feedRequests += 1;
+          await route.fulfill({ status: 200, contentType: 'application/json', headers: corsHeaders, body: JSON.stringify(feedPayload) });
+          return;
+        }
+        const m = /OHR\.PR33_(\d)_/.exec(url);
+        if (m && Number(m[1]) === 1) {
+          markSecondStarted();
+          await secondGate;
+        }
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+      });
+
+      const tabA = await ctx.newPage();
+      tabA.on('pageerror', (err) => errors.push(`pr33-followup-p2-2 tabA pageerror: ${err.message}`));
+      await tabA.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await withTimeout(secondStarted, 10000, 'Follow-up P2-2 tabA second Bing image');
+
+      const tabB = await ctx.newPage();
+      tabB.on('pageerror', (err) => errors.push(`pr33-followup-p2-2 tabB pageerror: ${err.message}`));
+      await tabB.goto(`${baseUrl}/newtab.html`, { waitUntil: 'domcontentloaded' });
+      await openSettings(tabB);
+      await tabB.click('#settings-tab-wallpaper');
+      await tabB.waitForSelector('#bing-refresh-btn');
+      await tabB.click('#bing-refresh-btn');
+
+      // Button must disable immediately while queued for download lock
+      await tabB.waitForFunction(() => document.getElementById('bing-refresh-btn')?.disabled === true, undefined, { timeout: 5000 });
+      // Even a programmatic second click event while queued must coalesce
+      await tabB.evaluate(() => {
+        document.getElementById('bing-refresh-btn')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+
+      // Switch to color mode before releasing tabA's download lock
+      await tabB.click('#settings-tab-appearance');
+      await tabB.click('#mode-toggle [data-mode="color"]');
+      await waitForAsyncCondition(tabB, async () => (await window.__wallpaperAssets.getLibrary()).bgMode === 'color');
+
+      releaseSecond();
+      await waitForAsyncCondition(tabB, async () => {
+        const locks = await navigator.locks.query();
+        return !locks.held.some((l) => l.name === 'willowtab-bing-download')
+          && !locks.pending.some((l) => l.name === 'willowtab-bing-download');
+      });
+      await tabB.waitForFunction(() => document.getElementById('bing-refresh-btn')?.disabled === false, undefined, { timeout: 10000 });
+
+      assert.strictEqual(feedRequests, 1, `Follow-up P2-2: queued manual refresh must request feed once, got ${feedRequests}`);
+      assert.strictEqual(
+        await tabB.evaluate(async () => (await window.__wallpaperAssets.getLibrary()).bgMode),
+        'color',
+        'Follow-up P2-2: queued manual refresh must not revert bgMode back to wallpaper',
+      );
+      await tabB.reload({ waitUntil: 'networkidle' });
+      assert.strictEqual(
+        await tabB.evaluate(() => document.body.classList.contains('has-wallpaper')),
+        false,
+        'Follow-up P2-2: reloaded tab must remain in color mode',
+      );
+    } finally {
+      releaseSecond();
+      await ctx.close();
+    }
+  }
+
+  // 9) Follow-up P2-3: Corrupted legacy newtab-settings in Chrome Store still allows explicit toggle re-authorization for both switches
+  {
+    const ctx = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    try {
+      await ctx.addInitScript(() => {
+        localStorage.setItem('willowtab-onboarding-v1', '1');
+        if (localStorage.getItem('mock-corrupt-seeded') !== '1') {
+          localStorage.setItem('newtab-settings', '{corrupt-legacy-json');
+          localStorage.removeItem('newtab-setting:enableSuggestions');
+          localStorage.removeItem('newtab-setting:bingEnabled');
+          localStorage.setItem('mock-corrupt-seeded', '1');
+        }
+        const readGranted = () => {
+          try { return new Set(JSON.parse(localStorage.getItem('mock-granted-origins') || '[]')); }
+          catch (_) { return new Set(); }
+        };
+        const writeGranted = (set) => localStorage.setItem('mock-granted-origins', JSON.stringify(Array.from(set)));
+        window.chrome = {
+          ...(window.chrome || {}),
+          permissions: {
+            async contains({ origins = [] } = {}) {
+              const granted = readGranted();
+              return origins.every((o) => granted.has(o));
+            },
+            async request({ origins = [] } = {}) {
+              const count = Number(localStorage.getItem('mock-perm-request-count') || '0') + 1;
+              localStorage.setItem('mock-perm-request-count', String(count));
+              const granted = readGranted();
+              origins.forEach((o) => granted.add(o));
+              writeGranted(granted);
+              return true;
+            },
+            async remove({ origins = [] } = {}) {
+              const granted = readGranted();
+              origins.forEach((o) => granted.delete(o));
+              writeGranted(granted);
+              return true;
+            },
+            onAdded: { addListener() {} },
+            onRemoved: { addListener() {} },
+          },
+        };
+      });
+      await ctx.route('https://www.bing.com/**', async (route) => {
+        const url = route.request().url();
+        if (url.includes('HPImageArchive.aspx')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: corsHeaders,
+            body: JSON.stringify({
+              images: [{
+                startdate: dateKeys[0],
+                enddate: dateKeys[0],
+                url: '/th?id=OHR.PR33Corrupt_0_1920x1080.jpg',
+                title: 'Corrupt Reauth',
+                copyright: 'Corrupt Reauth',
+                copyrightlink: 'https://www.bing.com/search?q=reauth',
+              }],
+            }),
+          });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'image/png', headers: corsHeaders, body: samplePng });
+      });
+
+      const page = await ctx.newPage();
+      page.on('pageerror', (err) => errors.push(`pr33-followup-p2-3 pageerror: ${err.message}`));
+      await page.goto(`${baseUrl}/chrome-store/newtab.html`, { waitUntil: 'networkidle' });
+      await openSettings(page);
+
+      // Enable search suggestions toggle
+      await page.click('#settings-tab-general');
+      await page.waitForSelector('#suggestions-toggle:not(:checked)');
+      await page.click('#suggestions-toggle');
+      await page.waitForSelector('#suggestions-toggle:checked', { timeout: 5000 });
+
+      // Enable Bing daily wallpaper toggle
+      await page.click('#settings-tab-wallpaper');
+      await page.waitForSelector('#bing-enable-toggle:not(:checked)');
+      await page.click('#bing-enable-toggle');
+      await page.waitForSelector('#bing-enable-toggle:checked', { timeout: 5000 });
+
+      const reauthState = await page.evaluate(() => ({
+        permRequests: Number(localStorage.getItem('mock-perm-request-count') || '0'),
+        sugEntry: JSON.parse(localStorage.getItem('newtab-setting:enableSuggestions') || 'null'),
+        bingEntry: JSON.parse(localStorage.getItem('newtab-setting:bingEnabled') || 'null'),
+      }));
+      assert.strictEqual(reauthState.permRequests, 2, `Follow-up P2-3: expected 2 permission requests, got ${JSON.stringify(reauthState)}`);
+      assert.strictEqual(reauthState.sugEntry?.value, true, 'Follow-up P2-3: enableSuggestions independent key must be saved as true');
+      assert.strictEqual(reauthState.bingEntry?.value, true, 'Follow-up P2-3: bingEnabled independent key must be saved as true');
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // 10) Follow-up P3-4: IDBFactory.open() throwing SecurityError must not trigger unhandledrejection on startup
+  {
+    const ctx = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    try {
+      await ctx.addInitScript(() => {
+        window.__unhandledRejections = [];
+        window.addEventListener('unhandledrejection', (event) => {
+          window.__unhandledRejections.push(String(event.reason?.message || event.reason || 'unknown'));
+        });
+        IDBFactory.prototype.open = function () {
+          throw new DOMException('IndexedDB blocked by policy', 'SecurityError');
+        };
+      });
+      await ctx.route('https://www.bing.com/**', (route) => route.abort());
+      const page = await ctx.newPage();
+      page.on('pageerror', (err) => errors.push(`pr33-followup-p3-4 pageerror: ${err.message}`));
+      await page.goto(`${baseUrl}/newtab.html`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(350);
+      const unhandled = await page.evaluate(() => window.__unhandledRejections || []);
+      assert.deepStrictEqual(
+        unhandled,
+        [],
+        `Follow-up P3-4: IDB SecurityError must not trigger unhandledrejection, got ${JSON.stringify(unhandled)}`,
+      );
+    } finally {
+      await ctx.close();
+    }
+  }
+
   console.log('#pr33-review regressions passed');
 }
 

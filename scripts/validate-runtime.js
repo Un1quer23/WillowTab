@@ -1463,20 +1463,34 @@ function assertPreferencesToleranceAndNormalization() {
   freshStore.set('newtab-setting:enableSuggestions', '{corrupt-json');
   assert.deepStrictEqual(
     JSON.parse(JSON.stringify(freshPrefs.readEntry('enableSuggestions'))),
-    { version: null, failed: true },
-    'Corrupted per-field JSON must report failed=true and version=null',
+    { version: '__corrupt_field__', failed: true },
+    'Corrupted per-field JSON must report failed=true with a non-null repairable version',
   );
   freshStore.set('newtab-setting:enableSuggestions', JSON.stringify({ missingValue: true }));
   assert.deepStrictEqual(
     JSON.parse(JSON.stringify(freshPrefs.readEntry('enableSuggestions'))),
-    { version: null, failed: true },
-    'Per-field JSON missing value property must report failed=true and version=null',
+    { version: '__corrupt_field__', failed: true },
+    'Per-field JSON missing value property must report failed=true with a non-null repairable version',
   );
   // Even if legacy had enableSuggestions=true, corrupted per-field key must still report failed=true
   freshStore.set('newtab-settings', JSON.stringify({ enableSuggestions: true }));
   freshStore.set('newtab-setting:enableSuggestions', '{corrupt-json');
   assert.strictEqual(freshPrefs.readEntry('enableSuggestions').failed, true);
-  assert.strictEqual(freshPrefs.readEntry('enableSuggestions').version, null);
+  assert.strictEqual(freshPrefs.readEntry('enableSuggestions').version, '__corrupt_field__');
+
+  // Corrupted legacy newtab-settings with unset per-field keys must fail closed while keeping a non-null version for explicit re-enable
+  freshStore.delete('newtab-setting:enableSuggestions');
+  freshStore.delete('newtab-setting:bingEnabled');
+  freshStore.set('newtab-settings', '{corrupt-legacy');
+  assert.deepStrictEqual(
+    JSON.parse(JSON.stringify(freshPrefs.readEntry('enableSuggestions'))),
+    { version: '__corrupt_legacy__', failed: true },
+    'Corrupted legacy JSON must report failed=true with non-null legacy-corrupt version',
+  );
+  assert.deepStrictEqual(
+    JSON.parse(JSON.stringify(freshPrefs.readEntry('bingEnabled'))),
+    { version: '__corrupt_legacy__', failed: true },
+  );
 
   const secErr = Object.assign(new Error('Access denied'), { name: 'SecurityError' });
   const secSb = createSandbox({
@@ -1523,12 +1537,17 @@ function assertPreferencesToleranceAndNormalization() {
   assert.deepStrictEqual(
     JSON.parse(JSON.stringify(evalSavedSuggestions(false, { value: undefined, version: null, failed: true }))),
     { enabled: false, version: null },
-    'Generic read failure must keep suggestions disabled',
+    'Generic SecurityError read failure must keep suggestions disabled and version=null',
   );
   assert.deepStrictEqual(
-    JSON.parse(JSON.stringify(evalSavedSuggestions(false, { value: true, version: null, failed: true }))),
-    { enabled: false, version: null },
+    JSON.parse(JSON.stringify(evalSavedSuggestions(false, { value: true, version: '__corrupt_field__', failed: true }))),
+    { enabled: false, version: '__corrupt_field__' },
     'Corrupted per-field entry must not re-enable suggestions from legacy fallback',
+  );
+  assert.deepStrictEqual(
+    JSON.parse(JSON.stringify(evalSavedSuggestions(true, { value: undefined, version: '__corrupt_legacy__', failed: true }))),
+    { enabled: false, version: '__corrupt_legacy__' },
+    'Chrome Store corrupted legacy entry must stay disabled while exposing non-null version for explicit re-authorization',
   );
   assert.deepStrictEqual(
     JSON.parse(JSON.stringify(evalSavedSuggestions(true, { value: undefined, version: '', failed: false }))),
@@ -1618,6 +1637,9 @@ async function assertBingResumeAndCompliance() {
     feedItems = null,
     onDownload = null,
     onFetchFeed = null,
+    onRequestPermission = null,
+    initialBingEnabledPref = null,
+    failEnsureLibrary = false,
   }) {
     let now = 1_766_400_000_000;
     const today = '20261223';
@@ -1631,11 +1653,15 @@ async function assertBingResumeAndCompliance() {
       fetchFeed: 0,
       downloads: [],
       locks: {},
+      requestPermission: 0,
       revokePermission: 0,
       abortedDownloads: [],
+      toasts: [],
     };
     let permState = hasPermission;
-    let bingEnabledPref = { value: true, version: 'v1', failed: false };
+    let bingEnabledPref = initialBingEnabledPref
+      ? { ...initialBingEnabledPref }
+      : { value: true, version: 'v1', failed: false };
     let failDownloads = false;
 
     const defaultFeed = feedItems || [
@@ -1687,12 +1713,17 @@ async function assertBingResumeAndCompliance() {
       const toggleEl = createMockElement('input', { id: 'bing-enable-toggle' });
       toggleEl.checked = Boolean(settings.bingEnabled);
       toggleEl.disabled = false;
+      const refreshBtn = createMockElement('button', { id: 'bing-refresh-btn' });
+      refreshBtn.disabled = false;
 
       const applyLibrary = (next) => {
         if (next) Object.assign(settings, structuredClone(next));
       };
       const wallpaperAssets = {
-        async getLibrary() { return structuredClone(sharedSettings); },
+        async getLibrary() {
+          if (failEnsureLibrary) throw Object.assign(new Error('IDB blocked'), { name: 'SecurityError' });
+          return structuredClone(sharedSettings);
+        },
         async setOnlineWallpaperAsset(id, asset) {
           const target = sharedSettings.onlineWallpapers.find((item) => item.id === id);
           if (target) {
@@ -1704,13 +1735,34 @@ async function assertBingResumeAndCompliance() {
           return { changed: true, state: structuredClone(sharedSettings) };
         },
         async upsertOnlineWallpapers(items, opts = {}) {
-          const existingById = new Map((sharedSettings.onlineWallpapers || []).map((w) => [w.id, w]));
+          const prevList = Array.isArray(sharedSettings.onlineWallpapers) ? sharedSettings.onlineWallpapers : [];
+          const prevLatestKey = prevList[0]?.dateKey || '';
+          const prevActive = prevList.find((w) => w.dateKey === sharedSettings.activeBingDateKey);
+          const existingById = new Map(prevList.map((w) => [w.id, w]));
           sharedSettings.onlineWallpapers = items.map((item) => ({
             ...item,
             hasData: Boolean(existingById.get(item.id)?.hasData),
           }));
           if (opts.syncDate) sharedSettings.bingLastSyncDate = opts.syncDate;
-          if (opts.activateDateKey) sharedSettings.activeBingDateKey = opts.activateDateKey;
+          if (opts.activateDateKey) {
+            sharedSettings.activeBingDateKey = opts.activateDateKey;
+          } else if (
+            opts.activateTodayIfViewingBing
+            && sharedSettings.bgMode === 'wallpaper'
+            && sharedSettings.wallpaperSource === 'bing'
+            && sharedSettings.bingEnabled !== false
+          ) {
+            const todayKey = opts.todayDateKey || sharedSettings.onlineWallpapers[0]?.dateKey || '';
+            if (
+              todayKey
+              && (!sharedSettings.activeBingDateKey
+                || !prevActive
+                || !prevActive.hasData
+                || (prevLatestKey && sharedSettings.activeBingDateKey === prevLatestKey))
+            ) {
+              sharedSettings.activeBingDateKey = todayKey;
+            }
+          }
           if (opts.activateSource) {
             sharedSettings.bingEnabled = true;
             sharedSettings.wallpaperSource = 'bing';
@@ -1730,7 +1782,16 @@ async function assertBingResumeAndCompliance() {
 
       const bingWallpaperProvider = {
         async hasPermission() { return !isChromeStore || permState; },
-        async requestPermission() { permState = true; return true; },
+        async requestPermission() {
+          calls.requestPermission += 1;
+          if (onRequestPermission) {
+            const granted = await onRequestPermission();
+            if (granted) permState = true;
+            return granted;
+          }
+          permState = true;
+          return true;
+        },
         async revokePermission() {
           calls.revokePermission += 1;
           permState = false;
@@ -1798,7 +1859,11 @@ async function assertBingResumeAndCompliance() {
         } : undefined,
         document: {
           documentElement: { lang: 'zh-CN' },
-          getElementById(id) { return id === 'bing-enable-toggle' ? toggleEl : null; },
+          getElementById(id) {
+            if (id === 'bing-enable-toggle') return toggleEl;
+            if (id === 'bing-refresh-btn') return refreshBtn;
+            return null;
+          },
         },
         window: {
           __i18n: { lang: 'zh-CN' },
@@ -1821,16 +1886,21 @@ async function assertBingResumeAndCompliance() {
         BING_HOST_PATTERN: 'https://www.bing.com/*',
         bingWallpaperProvider,
         getLocalDateKey: () => today,
-        showToast() {},
+        showToast(msg, opts) { calls.toasts.push({ msg, opts }); },
+        console: { error() {} },
       };
       sb.globalThis = sb;
       vm.runInNewContext(bingModuleSource, sb, { filename: 'js/modules/wallpaper-bing.js' });
       const api = sb.initWallpaperBing({
         settings,
         t: (k) => k,
-        ensureLibrary: async () => settings,
+        ensureLibrary: async () => {
+          if (failEnsureLibrary) throw Object.assign(new Error('IDB blocked'), { name: 'SecurityError' });
+          return settings;
+        },
         applyLibrary,
         updateLibrary: async (fn) => {
+          if (failEnsureLibrary) return null;
           const res = await fn();
           if (res?.state) applyLibrary(res.state);
           return res;
@@ -1838,7 +1908,7 @@ async function assertBingResumeAndCompliance() {
         onSyncUI() {},
         panel: { hidden: true, classList: { contains: () => false } },
       });
-      return { api, settings, toggleEl };
+      return { api, settings, toggleEl, refreshBtn, writeBingPref: sb.window.__willowPreferences.write };
     }
 
     return {
@@ -1847,6 +1917,7 @@ async function assertBingResumeAndCompliance() {
       sharedLocalStorage,
       calls,
       get permState() { return permState; },
+      get bingEnabledPref() { return { ...bingEnabledPref }; },
       setFailDownloads(v) { failDownloads = v; },
       advanceMs(ms) { now += ms; },
     };
@@ -2132,6 +2203,192 @@ async function assertBingResumeAndCompliance() {
     await world.createTab().api.maybeAutoSyncOnStartup();
     assert.deepStrictEqual(world.calls.downloads, ['bing:20261222', 'bing:20261221', 'bing:20261220', 'bing:20261222']);
     assert.strictEqual(world.sharedSettings.onlineWallpapers.filter((w) => w.hasData).length, 4);
+  }
+
+  // Case 9 (Follow-up P2-1): Turning off bingAutoDaily and switching to color while awaiting fetchFeed must make 0 image downloads
+  {
+    let markFeedStarted;
+    let releaseFeed;
+    const feedStarted = new Promise((resolve) => { markFeedStarted = resolve; });
+    const feedGate = new Promise((resolve) => { releaseFeed = resolve; });
+    const world = createSharedWorld({
+      initialSettings: {
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+        bingAutoDaily: true,
+        bingLastSyncDate: '',
+        activeBingDateKey: '',
+        wallpapers: [],
+        onlineWallpapers: [],
+      },
+      async onFetchFeed({ defaultFeed }) {
+        markFeedStarted();
+        await feedGate;
+        return defaultFeed;
+      },
+    });
+    const tab = world.createTab();
+    const runPromise = tab.api.maybeAutoSyncOnStartup();
+    await feedStarted;
+    world.sharedSettings.bingAutoDaily = false;
+    world.sharedSettings.bgMode = 'color';
+    tab.settings.bingAutoDaily = false;
+    tab.settings.bgMode = 'color';
+    releaseFeed();
+    await runPromise;
+    assert.strictEqual(world.calls.fetchFeed, 1);
+    assert.deepStrictEqual(world.calls.downloads, [], 'Post-feed re-decision must not download first image when switched to color + bingAutoDaily=false');
+    assert.strictEqual(world.sharedSettings.bgMode, 'color');
+    assert.strictEqual(world.sharedSettings.onlineWallpapers.filter((w) => w.hasData).length, 0);
+  }
+
+  // Case 10 (Follow-up P2-2): Queued manual refresh disables button immediately, deduplicates repeated clicks, and does not overwrite later bgMode='color'
+  {
+    let markSecondStarted;
+    let releaseSecond;
+    const secondStarted = new Promise((resolve) => { markSecondStarted = resolve; });
+    const secondGate = new Promise((resolve) => { releaseSecond = resolve; });
+    const world = createSharedWorld({
+      initialSettings: {
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+        bingAutoDaily: true,
+        bingLastSyncDate: '20261223',
+        activeBingDateKey: '20261223',
+        wallpapers: [],
+        onlineWallpapers: [
+          { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: true },
+          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
+          { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: false },
+          { id: 'bing:20261220', dateKey: '20261220', imageUrl: 'https://www.bing.com/3.jpg', hasData: false },
+        ],
+      },
+      async onDownload(item) {
+        if (item.id === 'bing:20261222') {
+          markSecondStarted();
+          await secondGate;
+        }
+        return { data: 'data:image/webp;base64,AAAA', thumbnail: 'data:image/webp;base64,AAAA', brightness: 0.5, complexity: 0.2 };
+      },
+    });
+    const tabA = world.createTab();
+    const tabB = world.createTab();
+    const runA = tabA.api.maybeAutoSyncOnStartup();
+    await secondStarted;
+
+    // Click refresh twice on tabB while tabA holds download lock
+    const clickRefresh = tabB.refreshBtn.listeners.click[0];
+    clickRefresh();
+    assert.strictEqual(tabB.refreshBtn.disabled, true, 'Refresh button must disable immediately while queued for download lock');
+    clickRefresh();
+
+    // User switches to color mode before tabA releases the lock
+    world.sharedSettings.bgMode = 'color';
+    tabB.settings.bgMode = 'color';
+    releaseSecond();
+    await runA;
+    for (let i = 0; i < 60 && tabB.refreshBtn.disabled; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.strictEqual(tabB.refreshBtn.disabled, false);
+    assert.strictEqual(world.calls.fetchFeed, 1, 'Repeated refresh clicks while queued must coalesce into a single feed request');
+    assert.strictEqual(world.sharedSettings.bgMode, 'color', 'Queued manual refresh must not overwrite later bgMode=color');
+  }
+
+  // Case 11 (Follow-up P2-3): Corrupted legacy JSON in Chrome Store allows explicit toggle re-authorization while preserving cross-tab version check
+  {
+    const world = createSharedWorld({
+      isChromeStore: true,
+      hasPermission: false,
+      initialBingEnabledPref: { value: undefined, version: '__corrupt_legacy__', failed: true },
+      initialSettings: {
+        bgMode: 'color',
+        wallpaperSource: 'local',
+        bingEnabled: false,
+        bingAutoDaily: true,
+        bingLastSyncDate: '',
+        activeBingDateKey: '',
+        wallpapers: [],
+        onlineWallpapers: [],
+      },
+    });
+    const tab = world.createTab();
+    tab.toggleEl.checked = true;
+    tab.toggleEl.listeners.change[0]();
+    for (let i = 0; i < 60 && world.bingEnabledPref.value !== true; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.strictEqual(world.calls.requestPermission, 1, 'Corrupted legacy JSON must still allow explicit Chrome Store Bing authorization');
+    assert.strictEqual(world.bingEnabledPref.value, true, 'Independent bingEnabled key must be written after authorization');
+    assert.strictEqual(world.bingEnabledPref.failed, false);
+
+    // Cross-tab version guard still revokes permission if another tab writes bingEnabled=false while prompt is open
+    let releasePrompt;
+    let promptStarted;
+    const promptReady = new Promise((resolve) => { promptStarted = resolve; });
+    const promptGate = new Promise((resolve) => { releasePrompt = resolve; });
+    const raceWorld = createSharedWorld({
+      isChromeStore: true,
+      hasPermission: false,
+      initialBingEnabledPref: { value: undefined, version: '__corrupt_legacy__', failed: true },
+      initialSettings: {
+        bgMode: 'color',
+        wallpaperSource: 'local',
+        bingEnabled: false,
+        bingAutoDaily: true,
+        bingLastSyncDate: '',
+        activeBingDateKey: '',
+        wallpapers: [],
+        onlineWallpapers: [],
+      },
+      async onRequestPermission() {
+        promptStarted();
+        await promptGate;
+        return true;
+      },
+    });
+    const raceTabA = raceWorld.createTab();
+    const raceTabB = raceWorld.createTab();
+    raceTabA.toggleEl.checked = true;
+    raceTabA.toggleEl.listeners.change[0]();
+    await promptReady;
+    raceTabB.writeBingPref('bingEnabled', false);
+    releasePrompt();
+    for (let i = 0; i < 60 && raceWorld.calls.revokePermission === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.strictEqual(raceWorld.calls.revokePermission, 1, 'Cross-tab version mismatch during corrupt-legacy prompt must revoke permission');
+    assert.strictEqual(raceWorld.bingEnabledPref.value, false);
+  }
+
+  // Case 12 (Follow-up P3-4): IndexedDB storage failure must not produce unhandled rejection; manual refresh shows storage-unavailable toast
+  {
+    const world = createSharedWorld({
+      failEnsureLibrary: true,
+      initialSettings: {
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+        bingAutoDaily: true,
+        bingLastSyncDate: '',
+        activeBingDateKey: '',
+        wallpapers: [],
+        onlineWallpapers: [],
+      },
+    });
+    const tab = world.createTab();
+    await tab.api.maybeAutoSyncOnStartup();
+    assert.strictEqual(world.calls.fetchFeed, 0);
+    assert.strictEqual(world.calls.toasts.length, 0, 'Startup auto-sync storage error must exit silently without toast or rejection');
+
+    tab.refreshBtn.listeners.click[0]();
+    for (let i = 0; i < 60 && world.calls.toasts.length === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.strictEqual(world.calls.toasts[0]?.msg, 'error.wallpaperStorageUnavailable', 'Manual refresh must notify user when storage is unavailable');
+    assert.strictEqual(world.calls.toasts[0]?.opts?.isError, true);
   }
 }
 
