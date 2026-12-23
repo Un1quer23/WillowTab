@@ -7,6 +7,14 @@ const WALLPAPER_MOTTO_TARGET = 5.05;
 // Stay safely below Chromium's 2 MiB (2,097,152 B) CSS custom property limit (CSSVariableData::kMaxVariableBytes).
 const MAX_CSS_WALLPAPER_VAR_CHARS = 1_500_000;
 
+export function getTargetWallpaperMaxEdge() {
+  const screenWidth = Number(globalThis.screen?.width) || 1920;
+  const screenHeight = Number(globalThis.screen?.height) || 1080;
+  const dpr = Math.max(1, Number(globalThis.devicePixelRatio) || 1);
+  const physicalLongEdge = Math.round(Math.max(screenWidth, screenHeight) * dpr);
+  return Math.min(3840, Math.max(1920, physicalLongEdge));
+}
+
 export async function compressImage(dataUrl, maxEdge = 1920) {
   const wallpaperAssets = window.__wallpaperAssets;
   const policy = window.__willowWallpaperPolicy;
@@ -90,10 +98,17 @@ function summarizeImageData(imageData, width, height) {
 
 export async function analyzeWallpaperImage(sourceOrImage, includeThumbnail = false) {
   const wallpaperAssets = window.__wallpaperAssets;
+  let tempObjectUrl = '';
   try {
     let image = sourceOrImage;
-    if (typeof sourceOrImage === 'string') {
-      if (!wallpaperAssets?.isSafeImageDataUrl?.(sourceOrImage)) {
+    if (wallpaperAssets?.isSafeImageBlob?.(sourceOrImage)) {
+      if (typeof URL?.createObjectURL !== 'function') return { brightness: -1, complexity: 0 };
+      tempObjectUrl = URL.createObjectURL(sourceOrImage);
+      image = new Image();
+      image.src = tempObjectUrl;
+      await image.decode();
+    } else if (typeof sourceOrImage === 'string') {
+      if (!wallpaperAssets?.isSafeImageUrl?.(sourceOrImage) && !wallpaperAssets?.isSafeImageDataUrl?.(sourceOrImage)) {
         return { brightness: -1, complexity: 0 };
       }
       image = new Image();
@@ -118,6 +133,10 @@ export async function analyzeWallpaperImage(sourceOrImage, includeThumbnail = fa
     return analysis;
   } catch (_) {
     return { brightness: -1, complexity: 0 };
+  } finally {
+    if (tempObjectUrl) {
+      try { URL.revokeObjectURL(tempObjectUrl); } catch (_) {}
+    }
   }
 }
 
@@ -132,6 +151,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let activeWallpaperImage = null;
   let activeWallpaperDominantColor = null;
   let activeWallpaperObjectUrl = '';
+  const layerObjectUrls = new WeakMap();
+  const activeLayerUrls = new Set();
   let wallpaperSurfaceAnalysisToken = 0;
   let engineMenuToken = 0;
   let clearBackdrop = null;
@@ -140,12 +161,38 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   let resizeSyncTimer = null;
   let finishWallpaperFade = null;
 
+  function safeRevokeObjectUrl(url) {
+    if (!url) return;
+    try {
+      URL.revokeObjectURL(url);
+    } catch (_) {}
+  }
+
   function revokeWallpaperObjectUrl() {
     if (!activeWallpaperObjectUrl) return;
-    try {
-      URL.revokeObjectURL(activeWallpaperObjectUrl);
-    } catch (_) {}
+    safeRevokeObjectUrl(activeWallpaperObjectUrl);
     activeWallpaperObjectUrl = '';
+  }
+
+  function registerLayerObjectUrl(imgEl, url) {
+    if (!imgEl || !url) return;
+    layerObjectUrls.set(imgEl, url);
+    activeLayerUrls.add(url);
+  }
+
+  function revokeLayerObjectUrl(imgEl) {
+    if (!imgEl || !layerObjectUrls.has(imgEl)) return;
+    const url = layerObjectUrls.get(imgEl);
+    layerObjectUrls.delete(imgEl);
+    activeLayerUrls.delete(url);
+    safeRevokeObjectUrl(url);
+  }
+
+  function revokeAllLayerObjectUrls() {
+    for (const url of activeLayerUrls) {
+      safeRevokeObjectUrl(url);
+    }
+    activeLayerUrls.clear();
   }
 
   function dataUrlToBlob(dataUrl) {
@@ -196,8 +243,9 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     return true;
   }
 
-  function applyCssWallpaper(rawData, decodedImage, previewCandidate = '') {
-    const normalizedRaw = typeof rawData === 'string' ? rawData.replace(/\s+/g, '') : '';
+  function applyCssWallpaper(rawAsset, decodedImage, previewCandidate = '') {
+    const isBlobAsset = Boolean(wallpaperAssets?.isSafeImageBlob?.(rawAsset));
+    const normalizedRaw = typeof rawAsset === 'string' ? rawAsset.replace(/\s+/g, '') : '';
     const safeCandidate = typeof previewCandidate === 'string'
       ? previewCandidate.replace(/\s+/g, '')
       : '';
@@ -224,9 +272,11 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       return true;
     }
 
-    if (normalizedRaw && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob === 'function') {
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob === 'function') {
       try {
-        const blob = dataUrlToBlob(normalizedRaw);
+        const blob = isBlobAsset
+          ? rawAsset
+          : (normalizedRaw ? (wallpaperAssets?.dataUrlToBlob?.(normalizedRaw) || dataUrlToBlob(normalizedRaw)) : null);
         if (blob) {
           const objectUrl = URL.createObjectURL(blob);
           if (setCssWallpaperUrl(objectUrl, { isObjectUrl: true })) {
@@ -244,6 +294,18 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
   function getReadabilityStrength() {
     return window.__willowPreferences.normalizeReadabilityStrength(settings.readabilityStrength);
+  }
+
+  function getOverlayStrength() {
+    return window.__willowPreferences?.normalizeOverlayStrength
+      ? window.__willowPreferences.normalizeOverlayStrength(settings.overlayStrength)
+      : (Number(settings.overlayStrength) || 0);
+  }
+
+  function getShadowStrength() {
+    return window.__willowPreferences?.normalizeShadowStrength
+      ? window.__willowPreferences.normalizeShadowStrength(settings.shadowStrength)
+      : (Number(settings.shadowStrength) || 0);
   }
 
   function getReadabilityScale() {
@@ -361,7 +423,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-protection-rgb',
       '--wallpaper-clock-filter',
       '--wallpaper-protection-bg',
-      '--wallpaper-vignette-alpha',
       '--wallpaper-readability-scale',
       '--wallpaper-search-control-color',
       '--wallpaper-engine-color',
@@ -369,7 +430,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       '--wallpaper-engine-hover-color',
       '--wallpaper-submit-hover-color',
       '--wallpaper-search-focus-stroke',
-      '--wallpaper-action-border',
       '--wallpaper-search-backdrop-brightness',
       '--wallpaper-suggest-bg',
       '--wallpaper-suggest-border',
@@ -515,7 +575,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       wallpaperId: activeWallpaperId,
       viewport: { ...getStageViewport(), dpr: 1 }, // Sample one pixel per CSS pixel.
       backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
-      overlayAlpha: settings.overlayStrength / 100,
+      overlayAlpha: getOverlayStrength() / 100,
       readability: scale > 0,
       searchLayers: true,
       saturation: searchSaturation(),
@@ -694,7 +754,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     root.style.setProperty('--wallpaper-suggest-control-hover-bg', palette.controlHoverBg);
   }
 
-  function computeAmbientColor(img, overlayStrength = settings.overlayStrength) {
+  function computeAmbientColor(img, overlayStrength = getOverlayStrength()) {
     if (!img || !img.naturalWidth || !img.naturalHeight) return '';
     try {
       const size = 16;
@@ -730,7 +790,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     if (typeof sourceOrImage !== 'string') {
       return Promise.resolve(sampleSurfaceImage(sourceOrImage));
     }
-    if (!wallpaperAssets.isSafeImageDataUrl(sourceOrImage)) return Promise.resolve(null);
+    if (!wallpaperAssets.isSafeImageUrl?.(sourceOrImage) && !wallpaperAssets.isSafeImageDataUrl(sourceOrImage)) return Promise.resolve(null);
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => resolve(sampleSurfaceImage(img));
@@ -740,7 +800,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   }
 
   function resolveUnifiedLightSurface(brightness, surfaceAnalysis) {
-    const overlayScale = 1 - settings.overlayStrength / 100;
+    const overlayScale = 1 - getOverlayStrength() / 100;
     const effective = brightness * overlayScale;
     const wholeLight = window.__theme.isLightWallpaperSurface(brightness, effective);
     const surfaceBrightness = surfaceAnalysis ? surfaceAnalysis.brightness : brightness;
@@ -791,7 +851,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const readabilityActive = readabilityScale > 0;
     document.body.classList.toggle('wallpaper-readable', readabilityActive);
     root.style.setProperty('--wallpaper-readability-scale', readabilityScale.toFixed(2));
-    root.style.setProperty('--wallpaper-vignette-alpha', (0.08 * readabilityScale).toFixed(3));
 
     let fullProtection;
     const protectionBoost = Math.min(0.18, Math.max(0, complexity) * 0.18);
@@ -851,7 +910,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     root.style.setProperty('--wallpaper-text-color', textColor);
     root.style.setProperty('--wallpaper-search-control-color', textColor);
     root.style.setProperty('--wallpaper-search-focus-stroke', textColor);
-    root.style.setProperty('--wallpaper-action-border', textColor);
     root.style.setProperty('--wallpaper-button-bg', `rgba(248,252,255,${buttonAlpha.toFixed(3)})`);
     root.style.setProperty('--wallpaper-button-hover-bg', `rgba(${unifiedLightSurface ? '248,252,255' : protectionTint},${buttonHoverAlpha.toFixed(3)})`);
     // Solve once against the 100% layers, then scale the badge linearly with the slider.
@@ -933,7 +991,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         wallpaperId: getActiveWallpaper()?.id || '',
         element: time,
         viewport: getStageViewport(),
-        overlayAlpha: settings.overlayStrength / 100,
+        overlayAlpha: getOverlayStrength() / 100,
         backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
         readability: readabilityScale > 0,
         protectionColor: protection,
@@ -1176,7 +1234,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         image: activeWallpaperImage,
         wallpaperId: getActiveWallpaper()?.id || '',
         viewport: getStageViewport(),
-        overlayAlpha: settings.overlayStrength / 100,
+        overlayAlpha: getOverlayStrength() / 100,
         backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
         readability: readabilityScale > 0,
         protectionColor: protection,
@@ -1251,7 +1309,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-surface-border',
     '--wallpaper-protection-rgb',
     '--wallpaper-protection-bg',
-    '--wallpaper-vignette-alpha',
     '--wallpaper-readability-scale',
     '--wallpaper-search-control-color',
     '--wallpaper-engine-color',
@@ -1259,7 +1316,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     '--wallpaper-engine-hover-color',
     '--wallpaper-submit-hover-color',
     '--wallpaper-search-focus-stroke',
-    '--wallpaper-action-border',
     '--wallpaper-search-backdrop-brightness',
     '--wallpaper-suggest-bg',
     '--wallpaper-suggest-border',
@@ -1275,7 +1331,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const stage = document.getElementById('newtab-stage');
     if (!stage) return;
     stage.querySelectorAll('.wallpaper-image').forEach((img) => {
-      if (img !== keepEl) img.remove();
+      if (img !== keepEl) {
+        img.remove();
+        revokeLayerObjectUrl(img);
+      }
     });
   }
 
@@ -1327,7 +1386,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const readabilityActive = readabilityStrength > 0;
     const key = wallpaperAssets.getStartupAppearanceKey?.({
       id: active.id,
-      overlayStrength: settings.overlayStrength,
+      overlayStrength: getOverlayStrength(),
       readability: readabilityActive,
       readabilityStrength,
       surfaceMode: 'unified-v1',
@@ -1347,7 +1406,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       readable: readabilityActive,
       timeTone: unifiedTone,
       searchTone: unifiedTone,
-      bgColor: computeAmbientColor(activeWallpaperImage, settings.overlayStrength),
+      bgColor: computeAmbientColor(activeWallpaperImage, getOverlayStrength()),
       vars,
     });
   }
@@ -1378,7 +1437,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   }
 
   function applyShadowStrength() {
-    const scale = settings.shadowStrength / 25;
+    const shadowStrength = getShadowStrength();
+    const scale = shadowStrength / 25;
     const root = document.documentElement;
     const hasWallpaper = document.body.classList.contains('has-wallpaper');
     const isDark = root.dataset.colorScheme === 'dark';
@@ -1401,7 +1461,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       root.style.setProperty('--input-shadow-focus', scale === 0
         ? 'none'
         : `0 0 0 3px color-mix(in srgb, var(--wallpaper-search-focus-stroke) ${(18 * scale).toFixed(1)}%, transparent), 0 4px 12px rgba(0, 0, 0, ${(0.24 * scale).toFixed(3)}), 0 14px 36px rgba(0, 0, 0, ${(0.22 * scale).toFixed(3)})`);
-      window.__theme.applyWallpaperClockShadow(settings.shadowStrength);
+      window.__theme.applyWallpaperClockShadow(shadowStrength);
     } else if (isDark) {
       root.style.setProperty('--input-shadow', scale === 0
         ? 'none'
@@ -1467,21 +1527,23 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       body.dataset.wallpaperPanelTone = root.dataset.colorScheme;
       body.classList.add('has-wallpaper');
       body.classList.toggle('wallpaper-readable', getReadabilityScale() > 0);
-      root.style.setProperty('--overlay-strength', settings.overlayStrength / 100);
+      root.style.setProperty('--overlay-strength', getOverlayStrength() / 100);
       if (!body.style.getPropertyValue('--wallpaper').trim() && active.id) {
         const seedPreview = wallpaperAssets?.getStartupPreview?.(active.id)
           || wallpaperAssets?.getCachedThumbnail?.(active.id)
           || '';
         if (seedPreview) {
-          applyCssWallpaper(seedPreview, null, seedPreview);
+          applyCssWallpaper(seedPreview, null, typeof seedPreview === 'string' ? seedPreview : '');
         }
       }
 
       const renderWallpaper = async (record) => {
         if (token !== wallpaperApplyToken) return;
         const source = record?.data ? record : active;
-        const rawData = typeof source?.data === 'string' ? source.data.trim() : '';
-        if (!wallpaperAssets.isSafeImageDataUrl(rawData)) {
+        const rawAsset = source?.data;
+        const isBlobAsset = Boolean(wallpaperAssets?.isSafeImageBlob?.(rawAsset));
+        const rawData = typeof rawAsset === 'string' ? rawAsset.trim() : '';
+        if (!isBlobAsset && !wallpaperAssets.isSafeImageDataUrl(rawData)) {
           body.classList.remove('has-wallpaper', 'wallpaper-readable', 'wallpaper-image-ready');
           delete body.dataset.wallpaperSurface;
           delete body.dataset.wallpaperPanelTone;
@@ -1515,7 +1577,15 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         imageEl.alt = '';
         imageEl.setAttribute('aria-hidden', 'true');
         imageEl.decoding = 'async';
-        imageEl.src = rawData;
+        if (active.id) imageEl.dataset.wallpaperId = active.id;
+
+        let renderUrl = rawData;
+        if (isBlobAsset) {
+          if (typeof URL?.createObjectURL !== 'function') return;
+          renderUrl = URL.createObjectURL(rawAsset);
+          registerLayerObjectUrl(imageEl, renderUrl);
+        }
+        imageEl.src = renderUrl;
 
         let decodedImage = null;
         try {
@@ -1525,13 +1595,22 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           }
         } catch (_) {}
 
-        if (token !== wallpaperApplyToken) return;
+        if (token !== wallpaperApplyToken) {
+          revokeLayerObjectUrl(imageEl);
+          return;
+        }
+        if (!decodedImage) {
+          revokeLayerObjectUrl(imageEl);
+        }
         let brightness = active.brightness ?? source.brightness;
         let complexity = active.complexity ?? source.complexity;
         const needsAnalysis = brightness == null || complexity == null;
         if (needsAnalysis) {
-          ({ brightness, complexity } = await analyzeWallpaperImage(decodedImage || rawData));
-          if (token !== wallpaperApplyToken) return;
+          ({ brightness, complexity } = await analyzeWallpaperImage(decodedImage || rawAsset));
+          if (token !== wallpaperApplyToken) {
+            revokeLayerObjectUrl(imageEl);
+            return;
+          }
         }
 
         // Choose the text tone before exposing the decoded image. If it changes,
@@ -1539,7 +1618,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         const previousTone = body.dataset.wallpaperTimeTone;
         const hadImage = Boolean(activeWallpaperImage);
         activeWallpaperId = active.id || '';
-        activeWallpaperData = rawData;
+        activeWallpaperData = decodedImage ? renderUrl : '';
         activeWallpaperImage = decodedImage;
         activeWallpaperDominantColor = computeDominantColor(decodedImage);
         const surfaceAnalysis = sampleSurfaceImage(decodedImage);
@@ -1552,7 +1631,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         const savedPreview = decodedImage && needsPreview
           ? (wallpaperAssets?.saveStartupPreview?.(active.id, decodedImage, rawData) || '')
           : (active.id ? (wallpaperAssets?.getStartupPreview?.(active.id) || '') : '');
-        applyCssWallpaper(rawData, decodedImage, savedPreview);
+        applyCssWallpaper(rawAsset, decodedImage, savedPreview);
         const ambientColor = decodedImage ? computeAmbientColor(decodedImage, 0) : '';
         if (ambientColor) {
           root.style.setProperty('--wallpaper-ambient-color', ambientColor);
@@ -1676,7 +1755,10 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     engineMenu?.removeEventListener('scroll', scheduleMenuScroll);
     resetMenuSampling();
     engineMenuToken++;
-    if (!persisted) revokeWallpaperObjectUrl();
+    if (!persisted) {
+      revokeWallpaperObjectUrl();
+      revokeAllLayerObjectUrls();
+    }
   }
 
   return {

@@ -49,10 +49,61 @@ const UNUSED_VARS = [
   '--panel-warning-text',
   '--wallpaper-search-control-hover-color',
   '--wallpaper-search-control-focus-color',
+  '--search-glass-border',
+  '--wallpaper-vignette-alpha',
+  '--wallpaper-action-border',
+  '--sec-deg',
+  '--canvas-text-secondary',
+  '--engine-menu-bg',
+  '--wallpaper-surface-blur',
+  '--attribution-opacity',
+  '--radius-sm',
+  '--radius-lg',
+  '--selection-stroke-width',
+  '--ease-in-out',
+  '--surface-rim-bottom',
+  '--panel-active-sheen',
+  '--panel-close-hover-bg',
+  '--segment-border',
+  '--segment-selected-bg-hover',
+  '--search-motto-ink',
 ];
 for (const unused of UNUSED_VARS) {
   assert(!styleSource.includes(unused), `Unused CSS variable ${unused} must be removed`);
 }
+
+// Static guard: every non-diagnostic CSS custom property defined in css/style.css must be consumed in CSS or read in JS.
+function collectJsSource(dir) {
+  let out = '';
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out += collectJsSource(full);
+    else if (entry.isFile() && entry.name.endsWith('.js')) out += `\n${fs.readFileSync(full, 'utf8')}`;
+  }
+  return out;
+}
+const strippedCss = styleSource.replace(/\/\*[\s\S]*?\*\//g, '');
+const jsRuntimeSource = collectJsSource(path.join(root, 'js'));
+const definedCssVars = new Set([...strippedCss.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]));
+const consumedInCss = new Set([...strippedCss.matchAll(/var\(\s*(--[a-z0-9-]+)/gi)].map((m) => m[1]));
+const readInJs = new Set([...jsRuntimeSource.matchAll(/getPropertyValue\(\s*['"](--[a-z0-9-]+)['"]\s*\)/gi)].map((m) => m[1]));
+const DIAGNOSTIC_CSS_VARS = new Set([
+  '--wallpaper-analysis-min',
+  '--wallpaper-analysis-max',
+  '--wallpaper-analysis-target',
+  '--wallpaper-time-analysis-min',
+  '--wallpaper-time-analysis-target',
+  '--overlay-brightest',
+  '--overlay-darkest',
+]);
+const unconsumedCssVars = [...definedCssVars].filter(
+  (name) => !consumedInCss.has(name) && !readInJs.has(name) && !DIAGNOSTIC_CSS_VARS.has(name),
+);
+assert.deepStrictEqual(
+  unconsumedCssVars,
+  [],
+  `Unconsumed CSS custom properties found in css/style.css: ${unconsumedCssVars.join(', ')}`,
+);
 
 function extractBlock(pattern, name) {
   const match = styleSource.match(pattern);
@@ -96,7 +147,7 @@ for (const preset of color.LIGHT_PRESETS) {
   assert(contrastHex(tokens['canvas-large-text'], tokens['input-bg']) >= 4.5, `Light ${preset.id} flip card contrast < 4.5`);
   assert(contrastHex(tokens['canvas-text-primary'], tokens['bg-primary']) >= 4.5, `Light ${preset.id} textPrimary < 4.5`);
   assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 4.5, `Light ${preset.id} searchText < 4.5`);
-  assertMinimum(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']), 4.5, `Light ${preset.id} textSecondary`);
+  assertMinimum(contrastHex(tokens['text-secondary'], tokens['bg-primary']), 4.5, `Light ${preset.id} textSecondary`);
   assertMinimum(contrastHex(tokens['text-tertiary'], tokens['bg-primary']), 4.5, `Light ${preset.id} textTertiary`);
   assertMinimum(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']), 4.5, `Light ${preset.id} placeholder`);
   assertMinimum(contrastHex(tokens['motto-text'], tokens['input-bg']), 4.5, `Light ${preset.id} motto`);
@@ -122,7 +173,7 @@ for (const preset of color.DARK_PRESETS) {
   assert(contrastHex(tokens['canvas-large-text'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} flip card contrast < 4.5`);
   assert(contrastHex(tokens['canvas-text-primary'], tokens['bg-primary']) >= 4.5, `Dark ${preset.id} textPrimary < 4.5`);
   assert(contrastHex(tokens['search-input-text'], tokens['input-bg']) >= 4.5, `Dark ${preset.id} searchText < 4.5`);
-  assertMinimum(contrastHex(tokens['canvas-text-secondary'], tokens['bg-primary']), 4.5, `Dark ${preset.id} textSecondary`);
+  assertMinimum(contrastHex(tokens['text-secondary'], tokens['bg-primary']), 4.5, `Dark ${preset.id} textSecondary`);
   assertMinimum(contrastHex(tokens['text-tertiary'], tokens['bg-primary']), 4.5, `Dark ${preset.id} textTertiary`);
   assertMinimum(contrastHex(tokens['search-placeholder-color'], tokens['input-bg']), 4.5, `Dark ${preset.id} placeholder`);
   assertMinimum(contrastHex(tokens['motto-text'], tokens['input-bg']), 4.5, `Dark ${preset.id} motto`);

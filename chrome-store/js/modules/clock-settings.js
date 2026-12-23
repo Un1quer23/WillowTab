@@ -14,7 +14,6 @@ export function initClockSettings({
   onClockSizeChange,
   t,
 }) {
-  const summaryEl = document.getElementById('clock-summary');
   const styleOptions = document.getElementById('clock-style-options');
   const sizeOptions = document.getElementById('clock-size-options');
   const formatOptions = document.getElementById('clock-format-options');
@@ -39,14 +38,6 @@ export function initClockSettings({
   }
 
   function syncClockSettingsUI() {
-    if (summaryEl) {
-      const styleLabel = t(`clock.style.${settings.clockStyle}`);
-      const formatLabel = settings.clockFormat === '12h'
-        ? t('settings.clockFormat12h')
-        : t('settings.clockFormat24h');
-      summaryEl.textContent = `${styleLabel} · ${formatLabel}`;
-    }
-
     if (styleOptions) {
       syncRadioOptions(styleOptions, '.clock-style-card', 'clockStyle', settings.clockStyle);
     }

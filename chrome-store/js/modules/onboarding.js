@@ -65,6 +65,7 @@ export function initOnboarding({ t }) {
   let unlockedStepIds = new Set();
   let lockUntil = 0;
   let lockTimer = null;
+  let startedWithCompleted = false;
 
   function markCompleted() {
     try {
@@ -460,13 +461,12 @@ export function initOnboarding({ t }) {
     }
   }
 
-  function scheduleStepLock(step) {
+  function startLockTimer(step, { syncNow = false } = {}) {
     clearLockTimer();
-    if (!step || unlockedStepIds.has(step.id)) {
+    if (!active || !step || unlockedStepIds.has(step.id)) {
       lockUntil = 0;
       return;
     }
-    lockUntil = Date.now() + ONBOARDING_STEP_LOCK_MS;
 
     const tick = () => {
       lockTimer = null;
@@ -483,9 +483,40 @@ export function initOnboarding({ t }) {
       lockTimer = setTimeout(tick, Math.min(msToNextSecond, 200));
     };
 
-    const initialRemainingMs = Math.max(0, lockUntil - Date.now());
-    const initialDelay = Math.min(((initialRemainingMs - 1) % 1000) + 1, 200);
+    const remainingMs = lockUntil - Date.now();
+    if (remainingMs <= 0) {
+      unlockedStepIds.add(step.id);
+      lockUntil = 0;
+      syncLockUI(step, { justUnlocked: true });
+      return;
+    }
+    if (syncNow) syncLockUI(step);
+    const initialDelay = Math.min(((remainingMs - 1) % 1000) + 1, 200);
     lockTimer = setTimeout(tick, initialDelay);
+  }
+
+  function scheduleStepLock(step) {
+    clearLockTimer();
+    if (!step || unlockedStepIds.has(step.id)) {
+      lockUntil = 0;
+      return;
+    }
+    lockUntil = Date.now() + ONBOARDING_STEP_LOCK_MS;
+    startLockTimer(step);
+  }
+
+  function resumeStepLock() {
+    if (!active) return;
+    if (!startedWithCompleted && hasCompleted()) {
+      close(false, { force: true, markDone: false });
+      return;
+    }
+    const step = steps[currentStepIndex];
+    if (!step || unlockedStepIds.has(step.id)) return;
+    if (!lockUntil) {
+      lockUntil = Date.now() + ONBOARDING_STEP_LOCK_MS;
+    }
+    startLockTimer(step, { syncNow: true });
   }
 
   function renderStep() {
@@ -574,6 +605,7 @@ export function initOnboarding({ t }) {
     currentStepIndex = 0;
     unlockedStepIds = new Set();
     lockUntil = 0;
+    startedWithCompleted = hasCompleted();
     active = true;
     dropdownOpen = false;
     engineDropdown?.removeEventListener('transitionend', onDropdownTransitionEnd);
@@ -668,6 +700,24 @@ export function initOnboarding({ t }) {
   });
 
   window.addEventListener('pagehide', clearLockTimer);
+  window.addEventListener('pageshow', () => {
+    if (!active) return;
+    resumeStepLock();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!active) return;
+    if (document.hidden) {
+      clearLockTimer();
+    } else {
+      resumeStepLock();
+    }
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea !== localStorage) return;
+    if (event.key === ONBOARDING_STORAGE_KEY && event.newValue === '1' && active) {
+      close(false, { force: true, markDone: false });
+    }
+  });
 
   return {
     maybeStart,

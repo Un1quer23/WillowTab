@@ -56,7 +56,13 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
   if (isChromeStore) {
     ENGINES.unshift({
       id: 'default',
-      get name() { return t('engine.default') === 'engine.default' ? '浏览器默认' : t('engine.default'); },
+      get name() {
+        const translated = t('engine.default');
+        if (translated !== 'engine.default') return translated;
+        const lang = window.__i18n?.lang || document.documentElement.lang || navigator.language || '';
+        const isZh = String(lang).toLowerCase().startsWith('zh');
+        return isZh ? '浏览器默认' : 'Browser Default';
+      },
       url: '',
       suggestUrl: '',
       iconClass: 'engine-icon-default',
@@ -392,7 +398,10 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
 
   function savedSuggestions() {
     try {
-      const { value, version } = preferences.readEntry('enableSuggestions');
+      const { value, version, failed } = preferences.readEntry('enableSuggestions');
+      if (failed || version === null) {
+        return { enabled: false, version: version ?? null };
+      }
       return { enabled: value === undefined ? !isChromeStore : value === true, version };
     } catch (_) {
       return { enabled: false, version: null };
@@ -445,8 +454,16 @@ export function initSearch({ openSettings, onEngineDropdownToggle } = {}) {
         // The prompt waits outside the lock so another tab can turn suggestions off.
         await navigator.locks.request('willowtab-search-suggestions', async () => {
           const current = savedSuggestions();
-          if (current.version === version) preferences.write('enableSuggestions', true);
-          else if (!current.enabled) await permissionApi.remove({ origins: SUGGESTION_ORIGINS });
+          if (current.version === version) {
+            try {
+              preferences.write('enableSuggestions', true);
+            } catch (writeErr) {
+              await permissionApi.remove({ origins: SUGGESTION_ORIGINS }).catch(() => {});
+              throw writeErr;
+            }
+          } else if (!current.enabled) {
+            await permissionApi.remove({ origins: SUGGESTION_ORIGINS });
+          }
         });
       }
     } catch (_) {

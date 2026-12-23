@@ -6,7 +6,7 @@ A Chromium new tab extension with multi-engine search, local and opt-in Bing wal
 
 ## 功能 / Features
 
-- **多样式时钟与副标题** — 6 种时钟样式、12/24 小时制、秒数显示，以及问候语/日期/自定义副标题
+- **多样式时钟** — 9 种时钟样式、3 档时钟大小、12/24 小时制与秒数显示
 - **多引擎搜索** — 浏览器默认 / Google / Baidu / Bing / DuckDuckGo 一键切换，搜索联想按需申请权限（默认关闭）
 - **壁纸模式** — 本地图片/文件夹导入、批量管理、拖拽排序与自动轮播，支持默认关闭的必应每日壁纸
 - **自适应可读性** — 根据壁纸自动优化文字、控件和搜索框观感
@@ -17,7 +17,7 @@ A Chromium new tab extension with multi-engine search, local and opt-in Bing wal
 - **中英双语** — 根据浏览器语言自动切换
 - **本地优先** — 个性化设置和壁纸数据保存在浏览器本地
 
-> 6 clock styles & subtitles · Multi-engine search (Browser Default / Google / Baidu / Bing / DuckDuckGo) with opt-in suggestions · Local wallpaper gallery & opt-in Bing Daily Wallpapers · Adaptive readability · Light/dark themes with 6 light + 4 dark presets · Split-stage live preview settings (`Alt + ,`) & onboarding · 3 search glass styles, shadow strength & 3 canvas fonts · Custom tab title · i18n (zh-CN/en) · Local-first settings
+> 9 clock styles & 3 clock sizes · Multi-engine search (Browser Default / Google / Baidu / Bing / DuckDuckGo) with opt-in suggestions · Local wallpaper gallery & opt-in Bing Daily Wallpapers · Adaptive readability · Light/dark themes with 6 light + 4 dark presets · Split-stage live preview settings (`Alt + ,`) & onboarding · 3 search glass styles, shadow strength & 3 canvas fonts · Custom tab title · i18n (zh-CN/en) · Local-first settings
 
 ## 安装 / Install
 
@@ -58,6 +58,7 @@ WillowTab/
 │   └── style.css
 ├── js/
 │   ├── assets.js              # 壁纸、缩略图与首屏快照存储
+│   ├── clock-renderers.js     # 9 套表盘共享渲染器（首屏预水合与运行期共用）
 │   ├── color.js               # OKLCH 对比度求解与旧版色板迁移
 │   ├── i18n.js                # 国际化（中/英）
 │   ├── main.js                # ES Module 应用入口

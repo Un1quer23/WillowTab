@@ -66,7 +66,6 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, onO
   const colorSection = document.getElementById('color-section');
   const colorPresets = document.getElementById('color-presets');
   const paletteNameBadge = document.getElementById('palette-name-badge');
-  const wallpaperSection = document.getElementById('wallpaper-section');
   const wallpaperModeHintRow = document.getElementById('wallpaper-mode-hint-row');
   const wallpaperModeHint = document.getElementById('wallpaper-mode-hint');
   const goToWallpaperBtn = document.getElementById('go-to-wallpaper-btn');
@@ -121,9 +120,6 @@ export function initThemePicker({ settings, saveSetting, onAppearanceChange, onO
 
     if (colorSection) {
       colorSection.hidden = settings.bgMode !== 'color';
-    }
-    if (wallpaperSection) {
-      wallpaperSection.hidden = settings.bgMode !== 'wallpaper';
     }
     if (themeSection) {
       themeSection.hidden = false;

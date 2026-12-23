@@ -6,7 +6,7 @@ Thanks for helping improve WillowTab. This repository is a small public browser 
 
 Because the app scripts use native ES modules (`<script type="module" src="js/main.js">`), load the repository as an unpacked extension from `chrome://extensions`, or serve the repository root over a local HTTP server (for example `python -m http.server`) rather than opening `file://newtab.html` directly.
 
-Before submitting code changes, check every JS file individually (`node --check` only validates its first argument) and run the validation scripts:
+Before submitting code changes, check every JS file individually (`node --check` only validates its first argument; `js/*.js` includes `<head>` classic scripts such as `js/clock-renderers.js`) and run the validation scripts:
 
 ```bash
 (
@@ -32,6 +32,29 @@ Get-ChildItem js/*.js, js/modules/*.js, js/modules/wallpaper-providers/*.js, chr
 if ($failed) { exit 1 }
 ```
 
+### E2E Validation Setup (Playwright without `package.json`)
+
+This repository has no `package.json` or `node_modules` directory. To run `scripts/validate-e2e.js`, install Playwright and its Chromium binary in an external tool directory and point `NODE_PATH` to that directory's `node_modules`:
+
+```bash
+# Example: install Playwright once in an external folder
+mkdir -p ~/.local/share/willowtab-e2e && cd ~/.local/share/willowtab-e2e
+npm init -y && npm install playwright
+npx playwright install chromium
+
+# Run E2E from the repository root
+NODE_PATH="$HOME/.local/share/willowtab-e2e/node_modules" node scripts/validate-e2e.js
+```
+
+On Windows PowerShell (or when using system Chrome/Edge + a preinstalled Playwright directory recorded in gitignored `AGENTS.local.md`):
+
+```powershell
+$env:NODE_PATH = 'C:\path\to\playwright-env\node_modules'
+node scripts/validate-e2e.js
+```
+
+By default, `scripts/validate-e2e.js` writes no screenshots to disk; pass `AERO_SCREENSHOT_DIR=/tmp/willowtab-shots` only when you need to inspect visual captures locally.
+
 ## Release Validation
 
 Before publishing extension packages, run:
@@ -51,4 +74,4 @@ Use the existing Node.js packaging scripts. Do not use PowerShell `Compress-Arch
 
 ## Pull Requests
 
-Please include a short summary, validation commands, and screenshots for visible UI or documentation changes.
+Please include a short summary, validation commands, and screenshots for visible UI or documentation changes. Upload PR review screenshots directly into the GitHub PR description or comments rather than committing temporary review images into `docs/screenshots/`.

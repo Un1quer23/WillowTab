@@ -1,4 +1,4 @@
-import { analyzeWallpaperImage, compressImage } from '../wallpaper-view.js';
+import { analyzeWallpaperImage, compressImage, getTargetWallpaperMaxEdge } from '../wallpaper-view.js';
 
 export const BING_ORIGIN = 'https://www.bing.com';
 export const BING_HOST_PATTERN = 'https://www.bing.com/*';
@@ -55,14 +55,6 @@ export function normalizeBingImageItem(raw) {
   };
 }
 
-function getTargetBingMaxEdge() {
-  const screenWidth = Number(globalThis.screen?.width) || 1920;
-  const screenHeight = Number(globalThis.screen?.height) || 1080;
-  const dpr = Math.max(1, Number(globalThis.devicePixelRatio) || 1);
-  const physicalLongEdge = Math.round(Math.max(screenWidth, screenHeight) * dpr);
-  return Math.min(3840, Math.max(1920, physicalLongEdge));
-}
-
 function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -116,9 +108,20 @@ export const bingWallpaperProvider = {
   async fetchFeed(lang = 'zh-CN', signal) {
     const market = String(lang || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
     const endpoint = `${BING_ORIGIN}/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=${market}`;
-    const response = await fetch(endpoint, { signal, credentials: 'omit' });
+    let response;
+    try {
+      response = await fetch(endpoint, { signal, credentials: 'omit' });
+    } catch (error) {
+      if (error?.name !== 'AbortError' && !signal?.aborted && error && typeof error === 'object') {
+        try { error.isNetworkError = true; } catch (_) {}
+      }
+      throw error;
+    }
     if (!response.ok) {
-      throw new Error(`Bing archive request failed: ${response.status}`);
+      throw Object.assign(new Error(`Bing archive request failed: ${response.status}`), {
+        status: response.status,
+        isHttpError: true,
+      });
     }
     if (response.url && !resolveBingUrl(response.url)) {
       throw new Error('Unexpected redirect origin for Bing feed');
@@ -140,28 +143,56 @@ export const bingWallpaperProvider = {
   async downloadImageAsset(url, maxEdge, signal) {
     const safeUrl = resolveBingUrl(url);
     if (!safeUrl) {
-      throw new Error('Unsafe Bing image URL');
+      throw Object.assign(new Error('Unsafe Bing image URL'), { isItemError: true });
     }
-    const response = await fetch(safeUrl, { signal, credentials: 'omit' });
+    let response;
+    try {
+      response = await fetch(safeUrl, { signal, credentials: 'omit' });
+    } catch (error) {
+      if (error?.name !== 'AbortError' && !signal?.aborted && error && typeof error === 'object') {
+        try { error.isNetworkError = true; } catch (_) {}
+      }
+      throw error;
+    }
     if (!response.ok) {
-      throw new Error(`Bing image download failed: ${response.status}`);
+      throw Object.assign(new Error(`Bing image download failed: ${response.status}`), {
+        status: response.status,
+        isItemError: true,
+      });
     }
     if (response.url && !resolveBingUrl(response.url)) {
-      throw new Error('Unexpected redirect origin for Bing image');
+      throw Object.assign(new Error('Unexpected redirect origin for Bing image'), { isItemError: true });
     }
     const contentType = response.headers?.get?.('content-type') || '';
     if (contentType && !/^image\//i.test(contentType.split(';')[0].trim())) {
-      throw new Error(`Unexpected Bing image content type: ${contentType}`);
+      throw Object.assign(new Error(`Unexpected Bing image content type: ${contentType}`), { isItemError: true });
     }
-    const blob = await response.blob();
+    let blob;
+    try {
+      blob = await response.blob();
+    } catch (error) {
+      if (error?.name !== 'AbortError' && !signal?.aborted && error && typeof error === 'object') {
+        try { error.isNetworkError = true; } catch (_) {}
+      }
+      throw error;
+    }
     if (!blob || blob.size <= 0 || blob.size > MAX_BING_IMAGE_BYTES) {
-      throw new Error('Bing image size outside allowed limits');
+      throw Object.assign(new Error('Bing image size outside allowed limits'), { isItemError: true });
     }
     const dataUrl = await blobToDataUrl(blob);
-    const processed = await compressImage(dataUrl, maxEdge);
-    const analyzed = await analyzeWallpaperImage(processed.image || processed.data, true);
+    let processed;
+    let analyzed;
+    try {
+      processed = await compressImage(dataUrl, maxEdge);
+      analyzed = await analyzeWallpaperImage(processed.image || processed.data, true);
+    } catch (error) {
+      if (error && typeof error === 'object') {
+        try { error.isItemError = true; } catch (_) {}
+      }
+      throw error;
+    }
     if (analyzed.brightness < 0) {
-      throw new Error('Failed to analyze Bing image');
+      throw Object.assign(new Error('Failed to analyze Bing image'), { isItemError: true });
     }
     return {
       data: processed.data,
@@ -172,14 +203,14 @@ export const bingWallpaperProvider = {
   },
 
   async downloadImage(item, signal) {
-    const maxEdge = getTargetBingMaxEdge();
+    const maxEdge = getTargetWallpaperMaxEdge();
     const safeUhd = maxEdge > 1920 ? resolveBingUrl(item?.uhdImageUrl) : '';
     const safeFallback = resolveBingUrl(item?.imageUrl);
     if (safeUhd && safeUhd !== safeFallback) {
       try {
         return await this.downloadImageAsset(safeUhd, maxEdge, signal);
       } catch (error) {
-        if (error?.name === 'AbortError' || signal?.aborted || !safeFallback) {
+        if (error?.name === 'AbortError' || signal?.aborted || error?.isNetworkError || !safeFallback) {
           throw error;
         }
       }

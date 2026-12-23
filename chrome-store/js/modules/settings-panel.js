@@ -109,7 +109,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
         preferences.write(field, value);
       } catch (error) {
         console.error('Preference update failed', error);
-        showToast(t('error.settingsSaveFailed'));
+        showToast(t('error.settingsSaveFailed'), { isError: true });
       }
     }
   }
@@ -151,6 +151,9 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       settings.searchMottoMode = 'default';
     }
     settings.searchMottoText = String(settings.searchMottoText ?? '').trim().slice(0, 60);
+    settings.overlayStrength = preferences.normalizeOverlayStrength(settings.overlayStrength);
+    settings.readabilityStrength = preferences.normalizeReadabilityStrength(settings.readabilityStrength);
+    settings.shadowStrength = preferences.normalizeShadowStrength(settings.shadowStrength);
     paletteMigrationNotice = migrateLegacyPalette(settings, writeImmediatePreference);
     themeApi?.syncPalette(settings);
   }
@@ -336,17 +339,20 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     clockSettings.syncClockSettingsUI();
     clockSettings.syncClockSize?.();
 
+    settings.shadowStrength = preferences.normalizeShadowStrength(settings.shadowStrength);
     shadowSlider.value = settings.shadowStrength;
     shadowSlider.setAttribute('aria-valuetext', String(settings.shadowStrength));
     shadowValue.textContent = settings.shadowStrength;
     syncSliderProgress(shadowSlider);
 
+    settings.overlayStrength = preferences.normalizeOverlayStrength(settings.overlayStrength);
     overlaySlider.value = settings.overlayStrength;
     overlaySlider.setAttribute('aria-valuetext', `${settings.overlayStrength}%`);
     overlayValue.textContent = `${settings.overlayStrength}%`;
     syncSliderProgress(overlaySlider);
 
     if (readabilitySlider && readabilityValue) {
+      settings.readabilityStrength = preferences.normalizeReadabilityStrength(settings.readabilityStrength);
       readabilitySlider.value = settings.readabilityStrength;
       readabilitySlider.setAttribute('aria-valuetext', `${settings.readabilityStrength}%`);
       readabilityValue.textContent = `${settings.readabilityStrength}%`;
@@ -627,7 +633,8 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   }
 
   shadowSlider.addEventListener('input', () => {
-    settings.shadowStrength = parseInt(shadowSlider.value, 10);
+    settings.shadowStrength = preferences.normalizeShadowStrength(shadowSlider.valueAsNumber);
+    shadowSlider.value = settings.shadowStrength;
     shadowSlider.setAttribute('aria-valuetext', String(settings.shadowStrength));
     shadowValue.textContent = settings.shadowStrength;
     syncSliderProgress(shadowSlider);
@@ -636,7 +643,8 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   });
 
   overlaySlider.addEventListener('input', () => {
-    settings.overlayStrength = parseInt(overlaySlider.value, 10);
+    settings.overlayStrength = preferences.normalizeOverlayStrength(overlaySlider.valueAsNumber);
+    overlaySlider.value = settings.overlayStrength;
     overlaySlider.setAttribute('aria-valuetext', `${settings.overlayStrength}%`);
     overlayValue.textContent = `${settings.overlayStrength}%`;
     syncSliderProgress(overlaySlider);
