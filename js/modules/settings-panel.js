@@ -44,16 +44,29 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     showSeconds: false,
     searchMottoMode: 'default',
     searchMottoText: '',
-    wallpaperRotation: 'off',
-    wallpaperRotationMode: 'sequence',
-    lastWallpaperRotationAt: 0,
+    schemaVersion: 2,
     wallpaperSource: isChromeStore ? 'local' : 'bing',
     bingEnabled: !isChromeStore,
-    bingAutoDaily: true,
+    bingHasEverEnabled: !isChromeStore,
+    bingSwitchMode: 'daily',
+    bingRotationInterval: '1h',
+    bingRotationOrder: 'sequence',
+    bingAutoReplenish: false,
+    bingLastRotationAt: 0,
+    bingRandomQueue: [],
+    bingDailyAppliedDate: '',
+    bingManualOverrideDate: '',
+    bingManualOverrideFromMigration: false,
     activeBingDateKey: '',
     bingLastSyncDate: '',
     showWallpaperAttribution: false,
     onlineWallpapers: [],
+    localSwitchMode: 'fixed',
+    localRotationInterval: '1h',
+    localRotationOrder: 'sequence',
+    localLastRotationAt: 0,
+    localRandomQueue: [],
+    bingSelectionVersion: 0,
   };
 
   const settings = { ...DEFAULTS };
@@ -219,10 +232,23 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     const attributionChanged = settings.showWallpaperAttribution !== state.showWallpaperAttribution
       || previous?.title !== active?.title
       || previous?.copyright !== active?.copyright;
+    const wasBingActive = settings.bgMode === 'wallpaper' && settings.wallpaperSource === 'bing' && settings.bingEnabled;
+    const isNextBingActive = state.bgMode === 'wallpaper' && state.wallpaperSource === 'bing' && state.bingEnabled;
+    const shouldAbortBingPick = !state.bingEnabled
+      || (wasBingActive && !isNextBingActive)
+      || (settings.bgMode !== state.bgMode && state.bgMode === 'color')
+      || (settings.wallpaperSource !== state.wallpaperSource && state.wallpaperSource === 'local')
+      || settings.bingSwitchMode !== state.bingSwitchMode;
     const { revision, ...snapshot } = state;
     libraryRevision = revision;
     Object.assign(settings, snapshot);
     gallery?.reconcileState();
+    if (!wallpaperBing?.canAutoNetwork?.(settings)) {
+      wallpaperBing?.abortAutoSync?.();
+    }
+    if (shouldAbortBingPick) {
+      wallpaperBing?.abortPickDownloads?.();
+    }
     if (!render) return;
     if (backgroundChanged || (settings.bgMode === 'wallpaper' && active && !wallpaperView.hasActiveWallpaperData())) {
       wallpaperView.applyBackground();
@@ -285,7 +311,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     wallpaperView,
     onSyncUI: () => syncUI(),
     onSubViewChange(view) {
-      if (view === 'bing') wallpaperBing?.renderBingGallery();
+      if (view === 'bing') wallpaperBing?.syncUI();
+    },
+    onLocalSourceActivated() {
+      wallpaperBing?.abortAutoSync(true);
+      wallpaperBing?.abortPickDownloads?.();
     },
     panel,
     closeBtn,
@@ -480,7 +510,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     if (nextCategory === 'wallpaper') {
       gallery.renderWallpaperGallery();
       gallery.syncWallpaperControls();
-      wallpaperBing.renderBingGallery();
+      wallpaperBing.syncUI();
     } else if (nextCategory === 'clock') {
       clockSettings.syncClockSettingsUI();
       clockSettings.syncClockSize?.();
@@ -593,8 +623,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     wallpaperView.applyShadowStrength();
     applyTabTitle();
     syncUISuggestions();
-    wallpaperView.rotateWallpaperIfDue();
-    wallpaperView.scheduleWallpaperRotation();
     if (paletteMigrationNotice) {
       if (typeof paletteMigrationNotice === 'string') {
         showToast(t(paletteMigrationNotice));
@@ -606,10 +634,18 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     }
   }
 
-  modeToggle.addEventListener('click', (e) => {
+  modeToggle.addEventListener('click', async (e) => {
     const opt = e.target.closest('.mode-option');
     if (!opt) return;
-    updateLibrary(() => wallpaperAssets.setMode(opt.dataset.mode));
+    const nextMode = opt.dataset.mode;
+    if (nextMode === 'color') {
+      wallpaperBing.abortAutoSync(true);
+      wallpaperBing.abortPickDownloads?.();
+    }
+    await updateLibrary(() => wallpaperAssets.setMode(nextMode));
+    if (nextMode === 'wallpaper' && wallpaperBing.canAutoNetwork(settings)) {
+      wallpaperBing.maybeAutoSyncOnStartup({ userInitiated: settings.bingSwitchMode === 'daily' });
+    }
   });
 
   if (settingsNav) {
@@ -749,10 +785,26 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     .catch((error) => console.error('Failed to initialize wallpaper storage', error));
   preferences.subscribe(syncSavedPreferences);
   searchApi?.subscribe(syncUISuggestions);
+  async function runForegroundWallpaperChecks() {
+    try {
+      await refreshLibrary();
+      await wallpaperBing.refreshAvailability();
+      if (document.hidden) return;
+      await wallpaperView.rotateWallpaperIfDue();
+      wallpaperView.scheduleWallpaperRotation();
+      await wallpaperBing.maybeAutoSyncOnStartup();
+      if (!panel.hidden) syncUI();
+    } catch (_) {}
+  }
+
   const refreshFromStorage = () => refreshLibrary().catch(() => {});
   wallpaperAssets.subscribe(refreshFromStorage);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refreshFromStorage();
+    if (document.hidden) {
+      wallpaperView.pauseRotationTimer();
+    } else {
+      runForegroundWallpaperChecks();
+    }
   });
 
   window.addEventListener('pagehide', (event) => {
@@ -764,18 +816,22 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
     wallpaperView.observeEngineIcon();
-    refreshFromStorage();
-    wallpaperView.rotateWallpaperIfDue();
-    wallpaperView.scheduleWallpaperRotation();
+    runForegroundWallpaperChecks();
   });
 
   const api = { open: openPanel };
   window.__settingsPanel = api;
 
-  settingsReady.finally(() => {
+  settingsReady.finally(async () => {
     applyAll();
-    wallpaperBing.refreshAvailability();
-    wallpaperBing.maybeAutoSyncOnStartup();
+    try {
+      await wallpaperBing.refreshAvailability();
+      if (!document.hidden) {
+        await wallpaperView.rotateWallpaperIfDue();
+        wallpaperView.scheduleWallpaperRotation();
+        await wallpaperBing.maybeAutoSyncOnStartup();
+      }
+    } catch (_) {}
   });
 
   return api;

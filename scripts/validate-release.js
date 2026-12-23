@@ -10,8 +10,11 @@ const SUGGESTION_ORIGINS = [
   'https://api.bing.com/*',
   'https://duckduckgo.com/*',
 ];
-const BING_WALLPAPER_ORIGIN = 'https://www.bing.com/*';
-const ALL_HOST_ORIGINS = [...SUGGESTION_ORIGINS, BING_WALLPAPER_ORIGIN];
+const BING_WALLPAPER_ORIGINS = [
+  'https://www.bing.com/*',
+  'https://cn.bing.com/*',
+];
+const ALL_HOST_ORIGINS = [...SUGGESTION_ORIGINS, ...BING_WALLPAPER_ORIGINS];
 const targets = [
   {
     name: 'generic',

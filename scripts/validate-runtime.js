@@ -134,6 +134,16 @@ function assertRuntimeWiring() {
     assert.match(html, /id="wallpaper-bing-tab"[^>]*class="wallpaper-tab active"/, `${label} Bing Daily must be the default active wallpaper sub-tab`);
     assert.match(html, /id="wallpaper-bing-panel"(?![^>]*\bhidden\b)/, `${label} #wallpaper-bing-panel must be visible by default`);
     assert.match(html, /id="bing-enable-toggle"/);
+    assert.doesNotMatch(html, /id="bing-auto-daily-toggle"/, `${label} #bing-auto-daily-toggle must be removed (replaced by switch mode radios)`);
+    assert.doesNotMatch(html, /id="wallpaper-rotation-options"/, `${label} shared #wallpaper-rotation-options must be split per source`);
+    assert.match(html, /id="bing-switch-mode-options"[^>]*role="radiogroup"/, `${label} missing #bing-switch-mode-options`);
+    assert.match(html, /id="local-switch-mode-options"[^>]*role="radiogroup"/, `${label} missing #local-switch-mode-options`);
+    assert.match(html, /id="bing-auto-replenish-toggle"/, `${label} missing #bing-auto-replenish-toggle`);
+    assert.doesNotMatch(html, /id="bing-auto-replenish-toggle"[^>]*\bchecked\b/, `${label} #bing-auto-replenish-toggle must default to unchecked`);
+    assert.match(html, /id="bing-restore-today-btn"/, `${label} missing #bing-restore-today-btn`);
+    assert.match(html, /id="bing-use-source-btn"/, `${label} missing #bing-use-source-btn`);
+    assert.match(html, /id="local-use-source-btn"/, `${label} missing #local-use-source-btn`);
+    assert.match(html, /id="bing-cache-notice"/, `${label} missing #bing-cache-notice`);
     assert.doesNotMatch(html, /id="bing-attribution-toggle"[^>]*\bchecked\b/, `${label} #bing-attribution-toggle must default to unchecked`);
     assert.doesNotMatch(html, /id="bing-enable-btn"/, `${label} duplicate #bing-enable-btn must be removed`);
     assert.match(html, /id="wallpaper-attribution"/);
@@ -248,7 +258,9 @@ function assertPrivacyDisclosure() {
 
     assert.match(privacy, /datetime="2026-12-23"/, `${label} privacy date is stale`);
     assert.match(privacy, /privacy\.section3_2/, `${label} privacy policy omits Bing wallpaper section`);
-    assert.match(privacy, /未缓存完的当期壁纸图片会在后续打开新标签页时继续补齐/, `${label} privacy policy omits Bing resume-caching disclosure`);
+    assert.match(privacy, /仅必应当前选中的一张图片例外/, `${label} privacy policy omits Bing 14-day active-selection exemption`);
+    assert.match(privacy, /改选其他图片或关闭必应壁纸后该例外解除/, `${label} privacy policy omits exemption removal disclosure`);
+    assert.match(privacy, /未缓存完的当期壁纸图片会在后续打开可见新标签页时继续补齐/, `${label} privacy policy omits Bing resume-caching disclosure`);
     assert.match(privacy, /privacy\.section4\.li3/, `${label} privacy policy omits the search permission`);
     assert.match(privacy, /privacy\.section5\.limitedUse/, `${label} privacy policy omits Limited Use disclosure element`);
     assert.match(privacy, /Chrome Web Store User Data Policy[\s\S]*Limited Use/, `${label} privacy policy omits Chrome Web Store Limited Use compliance text`);
@@ -262,7 +274,8 @@ function assertPrivacyDisclosure() {
     assert.match(i18n, /'privacy\.section4\.li3':/);
     assert.match(i18n, /'privacy\.section5\.limitedUse':/);
     assert.match(i18n, /December 23, 2026/);
-    assert.match(i18n, /resumes caching any remaining images from the current feed on subsequent new tab opens/);
+    assert.match(i18n, /single exception for the currently selected Bing image/);
+    assert.match(i18n, /resuming caching any remaining images from the current feed on subsequent visible new tab opens/);
     assert.match(
       i18n,
       /WillowTab handles information strictly to provide its single-purpose new tab functionality and adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements\./,
@@ -868,15 +881,9 @@ function assertI18nInterpolation() {
   assert.doesNotMatch(i18n.t('bing.permissionDescGeneric'), /^默认关闭/, 'Generic Bing closed description must not claim off by default');
   i18n.lang = 'en';
   assert.doesNotMatch(i18n.t('bing.permissionDescGeneric'), /^Off by default\./i, 'English generic Bing closed description must not claim off by default');
-  assert.strictEqual(
-    i18n.t('bing.permissionDescGeneric'),
-    'Currently off. When enabled, WillowTab fetches recent Bing daily wallpapers directly from www.bing.com and caches them locally for offline viewing.',
-  );
+  assert.match(i18n.t('bing.permissionDescGeneric'), /Daily mode[\s\S]*www\.bing\.com[\s\S]*14 days/);
   i18n.lang = 'zh-CN';
-  assert.strictEqual(
-    i18n.t('bing.permissionDescGeneric'),
-    '当前已关闭。开启后将直接从 www.bing.com 获取最近 8 天的必应每日壁纸并缓存到本地，断网时仍可展示。',
-  );
+  assert.match(i18n.t('bing.permissionDescGeneric'), /每日一图[\s\S]*www\.bing\.com[\s\S]*14 天/);
   // Replacement pattern characters ($&, $$, $`, $') must be interpolated literally
   const specialName = "scene_$&_$$_$`_$'.avif";
   assert.strictEqual(
@@ -982,12 +989,16 @@ function assertNoLocalAbsolutePaths() {
   );
 }
 
-function assertBingProviderSecurity() {
+async function assertBingProviderSecurity() {
   const source = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-providers', 'bing.js'), 'utf8')
     .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
     .replace(/\bexport\s+(?=(const|function)\b)/g, '');
   const sandbox = {
     URL,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    Blob,
     window: { __willowPreferences: { isChromeStore: false } },
     compressImage: async () => { throw new Error('unused'); },
     analyzeWallpaperImage: async () => { throw new Error('unused'); },
@@ -996,11 +1007,19 @@ function assertBingProviderSecurity() {
   vm.runInNewContext(source, sandbox, { filename: 'js/modules/wallpaper-providers/bing.js' });
 
   assert.strictEqual(sandbox.resolveBingUrl('/th?id=OHR.Test.jpg'), 'https://www.bing.com/th?id=OHR.Test.jpg');
+  assert.strictEqual(sandbox.resolveBingUrl('/th?id=OHR.Test.jpg', 'https://cn.bing.com'), 'https://cn.bing.com/th?id=OHR.Test.jpg');
   assert.strictEqual(sandbox.resolveBingUrl('https://www.bing.com/az/hprichbg/rb/a.jpg'), 'https://www.bing.com/az/hprichbg/rb/a.jpg');
+  assert.strictEqual(sandbox.resolveBingUrl('https://cn.bing.com/az/hprichbg/rb/a.jpg'), 'https://cn.bing.com/az/hprichbg/rb/a.jpg');
+  assert.strictEqual(
+    sandbox.rewriteBingOrigin('https://www.bing.com/th?id=OHR.Test_UHD.jpg&pid=hp', 'https://cn.bing.com'),
+    'https://cn.bing.com/th?id=OHR.Test_UHD.jpg&pid=hp',
+  );
   for (const unsafe of [
     '',
     null,
     'http://www.bing.com/th?id=a.jpg',
+    'http://cn.bing.com/th?id=a.jpg',
+    'https://evil.bing.com/th?id=a.jpg',
     'https://evil.example/th?id=a.jpg',
     '//evil.example/th?id=a.jpg',
     'javascript:alert(1)',
@@ -1033,6 +1052,15 @@ function assertBingProviderSecurity() {
   });
   assert.strictEqual(withUrlBase.imageUrl, 'https://www.bing.com/th?id=OHR.Peak_1920x1080.jpg');
   assert.strictEqual(withUrlBase.uhdImageUrl, 'https://www.bing.com/th?id=OHR.Peak_UHD.jpg');
+  const cnItem = sandbox.normalizeBingImageItem({
+    enddate: '20261120',
+    urlbase: '/th?id=OHR.Peak',
+    copyright: 'Alpine Peak (© Photographer)',
+    copyrightlink: '/search?q=Peak',
+  }, 'https://cn.bing.com');
+  assert.strictEqual(cnItem.imageUrl, 'https://cn.bing.com/th?id=OHR.Peak_1920x1080.jpg');
+  assert.strictEqual(cnItem.uhdImageUrl, 'https://cn.bing.com/th?id=OHR.Peak_UHD.jpg');
+  assert.strictEqual(cnItem.copyrightLink, 'https://cn.bing.com/search?q=Peak');
   assert.strictEqual(sandbox.normalizeBingImageItem({
     enddate: '20261120',
     urlbase: 'https://evil.example/OHR.Peak',
@@ -1046,6 +1074,170 @@ function assertBingProviderSecurity() {
     url: '/th?id=a.jpg',
   }), null);
   assert.strictEqual(sandbox.getLocalDateKey(new Date(2026, 10, 19)), '20261119');
+
+  // Verify timeout, UHD->1080p fallback, cn.bing.com <-> www.bing.com fallback, and Chrome Store legacy single-origin compatibility
+  function makeProviderSandbox({ isChromeStore = false, grantedOrigins = [], maxEdge = 3840, onFetch } = {}) {
+    const granted = new Set(grantedOrigins);
+    const permCalls = { requested: [], removed: [] };
+    const fetchedUrls = [];
+    const sb = {
+      URL,
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      Blob,
+      FileReader: class {
+        readAsDataURL() {
+          this.result = 'data:image/jpeg;base64,AAAA';
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+      navigator: { onLine: true, language: 'zh-CN' },
+      window: { __willowPreferences: { isChromeStore } },
+      chrome: isChromeStore ? {
+        permissions: {
+          async contains({ origins = [] }) { return origins.every((o) => granted.has(o)); },
+          async request({ origins = [] }) {
+            permCalls.requested.push(...origins);
+            origins.forEach((o) => granted.add(o));
+            return true;
+          },
+          async remove({ origins = [] }) {
+            permCalls.removed.push(...origins);
+            origins.forEach((o) => granted.delete(o));
+            return true;
+          },
+        },
+      } : undefined,
+      fetch: async (url, opts) => {
+        fetchedUrls.push(String(url));
+        return onFetch(String(url), opts);
+      },
+      compressImage: async (dataUrl) => ({ data: dataUrl, image: { naturalWidth: 1920, naturalHeight: 1080 } }),
+      analyzeWallpaperImage: async () => ({ brightness: 0.5, complexity: 0.2, thumbnail: 'data:image/webp;base64,AAAA' }),
+      getTargetWallpaperMaxEdge: () => maxEdge,
+    };
+    sb.globalThis = sb;
+    const provider = vm.runInNewContext(`${source}\nbingWallpaperProvider;`, sb, { filename: 'js/modules/wallpaper-providers/bing.js' });
+    return { provider, fetchedUrls, permCalls, granted };
+  }
+
+  // 1) zh-CN prefers cn.bing.com and falls back to www.bing.com on timeout/error
+  {
+    const { provider, fetchedUrls } = makeProviderSandbox({
+      onFetch: async (url, { signal }) => {
+        if (url.startsWith('https://cn.bing.com/')) {
+          return new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+          });
+        }
+        return {
+          ok: true,
+          status: 200,
+          url,
+          async json() {
+            return { images: [{ enddate: '20261223', urlbase: '/th?id=OHR.Test', title: 'Fallback' }] };
+          },
+        };
+      },
+    });
+    const items = await provider.fetchFeed('zh-CN', undefined, { timeoutMs: 25 });
+    assert.strictEqual(items.length, 1);
+    assert(fetchedUrls[0].startsWith('https://cn.bing.com/'), `zh-CN must try cn.bing.com first, got ${fetchedUrls[0]}`);
+    assert(fetchedUrls[1].startsWith('https://www.bing.com/'), `Timed out cn.bing.com must fall back to www.bing.com, got ${fetchedUrls[1]}`);
+    assert(items[0].imageUrl.startsWith('https://www.bing.com/'));
+  }
+
+  // 2) UHD body-read timeout falls back to 1080p on same origin instead of hanging forever; caller abort skips fallback
+  {
+    const { provider, fetchedUrls } = makeProviderSandbox({
+      maxEdge: 3840,
+      onFetch: async (url, { signal }) => {
+        if (url.includes('_UHD.jpg')) {
+          return {
+            ok: true,
+            status: 200,
+            url,
+            headers: { get: () => 'image/jpeg' },
+            blob() {
+              return new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+              });
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          url,
+          headers: { get: () => 'image/jpeg' },
+          async blob() { return new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }); },
+        };
+      },
+    });
+    const asset = await provider.downloadImage(
+      {
+        id: 'bing:20261223',
+        imageUrl: 'https://www.bing.com/th?id=OHR.Slow_1920x1080.jpg',
+        uhdImageUrl: 'https://www.bing.com/th?id=OHR.Slow_UHD.jpg',
+      },
+      undefined,
+      { lang: 'en-US', uhdTimeoutMs: 25, imageTimeoutMs: 500 },
+    );
+    assert(asset && asset.data, 'Timed-out UHD must fall back to 1080p cleanly');
+    assert.deepStrictEqual(fetchedUrls, [
+      'https://www.bing.com/th?id=OHR.Slow_UHD.jpg',
+      'https://www.bing.com/th?id=OHR.Slow_1920x1080.jpg',
+    ]);
+
+    const callerAc = new AbortController();
+    const abortCalls = [];
+    const { provider: abortProvider } = makeProviderSandbox({
+      maxEdge: 3840,
+      onFetch: async (url, { signal }) => {
+        abortCalls.push(url);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+        });
+      },
+    });
+    setTimeout(() => callerAc.abort(), 10);
+    await assert.rejects(
+      () => abortProvider.downloadImage(
+        {
+          id: 'bing:20261223',
+          imageUrl: 'https://www.bing.com/th?id=OHR.Slow_1920x1080.jpg',
+          uhdImageUrl: 'https://www.bing.com/th?id=OHR.Slow_UHD.jpg',
+        },
+        callerAc.signal,
+        { lang: 'zh-CN', uhdTimeoutMs: 2000, imageTimeoutMs: 2000 },
+      ),
+      (err) => err?.name === 'AbortError',
+      'Caller abort must reject with AbortError without falling back',
+    );
+    assert.strictEqual(abortCalls.length, 1, 'Caller abort must not try fallback URL or origin');
+  }
+
+  // 3) Chrome Store legacy user with only www.bing.com/* stays authorized, never requests cn.bing.com, and revokes cleanly
+  {
+    const { provider, fetchedUrls, permCalls } = makeProviderSandbox({
+      isChromeStore: true,
+      grantedOrigins: ['https://www.bing.com/*'],
+      onFetch: async (url) => ({
+        ok: true,
+        status: 200,
+        url,
+        async json() {
+          return { images: [{ enddate: '20261223', urlbase: '/th?id=OHR.Legacy', title: 'Legacy' }] };
+        },
+      }),
+    });
+    assert.strictEqual(await provider.hasPermission(), true, 'Legacy Chrome Store user with only www.bing.com/* must remain permitted');
+    await provider.fetchFeed('zh-CN');
+    assert.deepStrictEqual(fetchedUrls, ['https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN']);
+    await provider.revokePermission();
+    assert.deepStrictEqual(permCalls.removed, ['https://www.bing.com/*'], 'Revoke for legacy user must remove granted origin cleanly');
+  }
 }
 
 function assertOnboardingLogic() {
@@ -1715,6 +1907,21 @@ async function assertBingResumeAndCompliance() {
       toggleEl.disabled = false;
       const refreshBtn = createMockElement('button', { id: 'bing-refresh-btn' });
       refreshBtn.disabled = false;
+      const bingPanelEl = createMockElement('div', { id: 'wallpaper-bing-panel' });
+      bingPanelEl.hidden = false;
+      const wallpaperPaneEl = createMockElement('div', { id: 'settings-pane-wallpaper' });
+      wallpaperPaneEl.hidden = false;
+      const bingEnabledOptionsEl = createMockElement('div', { id: 'bing-enabled-options' });
+      bingEnabledOptionsEl.hidden = !settings.bingEnabled;
+      const bingTimedOptionsEl = createMockElement('div', { id: 'bing-timed-options' });
+      bingTimedOptionsEl.hidden = settings.bingSwitchMode !== 'timed';
+      const bingSwitchModeOptionsEl = createMockElement('div', { id: 'bing-switch-mode-options' });
+      const bingRestoreTodayBtnEl = createMockElement('button', { id: 'bing-restore-today-btn' });
+      const bingGalleryEl = createMockElement('div', { id: 'bing-gallery' });
+      bingGalleryEl.querySelectorAll = () => [];
+      bingGalleryEl.insertBefore = (node) => { bingGalleryEl.append(node); return node; };
+      const panelEl = { hidden: true, classList: { contains: () => false } };
+      const segmentedSyncCalls = [];
 
       const applyLibrary = (next) => {
         if (next) Object.assign(settings, structuredClone(next));
@@ -1736,43 +1943,60 @@ async function assertBingResumeAndCompliance() {
         },
         async upsertOnlineWallpapers(items, opts = {}) {
           const prevList = Array.isArray(sharedSettings.onlineWallpapers) ? sharedSettings.onlineWallpapers : [];
-          const prevLatestKey = prevList[0]?.dateKey || '';
-          const prevActive = prevList.find((w) => w.dateKey === sharedSettings.activeBingDateKey);
           const existingById = new Map(prevList.map((w) => [w.id, w]));
           sharedSettings.onlineWallpapers = items.map((item) => ({
             ...item,
             hasData: Boolean(existingById.get(item.id)?.hasData),
           }));
           if (opts.syncDate) sharedSettings.bingLastSyncDate = opts.syncDate;
+          applyLibrary(sharedSettings);
+          return { changed: true, state: structuredClone(sharedSettings) };
+        },
+        async commitDailyBingWallpaper(dateKey, opts = {}) {
           const curSelVer = Number.isInteger(sharedSettings.bingSelectionVersion) ? sharedSettings.bingSelectionVersion : 0;
-          const selectionChanged = (opts.expectedSelectionVersion !== undefined && curSelVer !== opts.expectedSelectionVersion)
-            || (opts.expectedActiveBingDateKey !== undefined && sharedSettings.activeBingDateKey !== opts.expectedActiveBingDateKey);
-          const allowAutoAdvance = Boolean(opts.manual) || sharedSettings.bingAutoDaily !== false;
-          if (opts.activateDateKey) {
-            sharedSettings.activeBingDateKey = opts.activateDateKey;
-          } else if (
-            opts.activateTodayIfViewingBing
-            && allowAutoAdvance
-            && !selectionChanged
-            && sharedSettings.bgMode === 'wallpaper'
-            && sharedSettings.wallpaperSource === 'bing'
-            && sharedSettings.bingEnabled !== false
+          if (
+            !sharedSettings.bingEnabled
+            || sharedSettings.bgMode !== 'wallpaper'
+            || sharedSettings.wallpaperSource !== 'bing'
+            || sharedSettings.bingSwitchMode !== 'daily'
+            || sharedSettings.bingManualOverrideDate === opts.localDateKey
+            || (opts.expectedSelectionVersion !== undefined && curSelVer !== opts.expectedSelectionVersion)
           ) {
-            const todayKey = opts.todayDateKey || sharedSettings.onlineWallpapers[0]?.dateKey || '';
-            if (
-              todayKey
-              && (!sharedSettings.activeBingDateKey
-                || !prevActive
-                || (prevLatestKey && sharedSettings.activeBingDateKey === prevLatestKey))
-            ) {
-              sharedSettings.activeBingDateKey = todayKey;
-            }
+            return { changed: false, stale: true, state: structuredClone(sharedSettings) };
           }
-          if (opts.activateSource) {
-            sharedSettings.bingEnabled = true;
-            sharedSettings.wallpaperSource = 'bing';
-            sharedSettings.bgMode = 'wallpaper';
+          sharedSettings.activeBingDateKey = dateKey;
+          if (opts.markApplied !== false) {
+            sharedSettings.bingDailyAppliedDate = opts.localDateKey || today;
+            sharedSettings.bingManualOverrideDate = '';
           }
+          applyLibrary(sharedSettings);
+          return { changed: true, state: structuredClone(sharedSettings) };
+        },
+        async selectBingWallpaper(dateKey, opts = {}) {
+          const curSelVer = Number.isInteger(sharedSettings.bingSelectionVersion) ? sharedSettings.bingSelectionVersion : 0;
+          if (opts.expectedSelectionVersion !== undefined && curSelVer !== opts.expectedSelectionVersion) {
+            return { changed: false, stale: true, state: structuredClone(sharedSettings) };
+          }
+          sharedSettings.bgMode = 'wallpaper';
+          sharedSettings.wallpaperSource = 'bing';
+          sharedSettings.activeBingDateKey = dateKey;
+          sharedSettings.bingSelectionVersion = curSelVer + 1;
+          if (sharedSettings.bingSwitchMode === 'daily') {
+            sharedSettings.bingManualOverrideDate = opts.localDateKey || today;
+          }
+          applyLibrary(sharedSettings);
+          return { changed: true, state: structuredClone(sharedSettings) };
+        },
+        async clearBingDailyOverride() {
+          sharedSettings.bingManualOverrideDate = '';
+          sharedSettings.bingDailyAppliedDate = '';
+          sharedSettings.bingSelectionVersion = (Number(sharedSettings.bingSelectionVersion) || 0) + 1;
+          applyLibrary(sharedSettings);
+          return { changed: true, state: structuredClone(sharedSettings) };
+        },
+        async setBingSwitchConfig(patch) {
+          Object.assign(sharedSettings, patch);
+          sharedSettings.bingSelectionVersion = (Number(sharedSettings.bingSelectionVersion) || 0) + 1;
           applyLibrary(sharedSettings);
           return { changed: true, state: structuredClone(sharedSettings) };
         },
@@ -1782,6 +2006,10 @@ async function assertBingResumeAndCompliance() {
           const prevMode = sharedSettings.bgMode;
           const prevEnabled = sharedSettings.bingEnabled;
           Object.assign(sharedSettings, patch);
+          if (prevEnabled && !sharedSettings.bingEnabled && sharedSettings.wallpaperSource === 'bing') {
+            sharedSettings.wallpaperSource = 'local';
+            if ((sharedSettings.wallpapers || []).length === 0) sharedSettings.bgMode = 'color';
+          }
           if (
             sharedSettings.activeBingDateKey !== prevKey
             || sharedSettings.wallpaperSource !== prevSrc
@@ -1795,6 +2023,8 @@ async function assertBingResumeAndCompliance() {
         },
         getCachedThumbnail() { return ''; },
         isSafeImageDataUrl() { return true; },
+        ROTATION_INTERVALS: { '30m': 1_800_000, '1h': 3_600_000, '2h': 7_200_000, '24h': 86_400_000 },
+        DEFAULT_TIMED_INTERVAL: '1h',
       };
 
       const bingWallpaperProvider = {
@@ -1875,12 +2105,27 @@ async function assertBingResumeAndCompliance() {
           },
         } : undefined,
         document: {
+          hidden: false,
           documentElement: { lang: 'zh-CN' },
           getElementById(id) {
             if (id === 'bing-enable-toggle') return toggleEl;
             if (id === 'bing-refresh-btn') return refreshBtn;
+            if (id === 'wallpaper-bing-panel') return bingPanelEl;
+            if (id === 'settings-pane-wallpaper') return wallpaperPaneEl;
+            if (id === 'bing-enabled-options') return bingEnabledOptionsEl;
+            if (id === 'bing-timed-options') return bingTimedOptionsEl;
+            if (id === 'bing-switch-mode-options') return bingSwitchModeOptionsEl;
+            if (id === 'bing-restore-today-btn') return bingRestoreTodayBtnEl;
+            if (id === 'bing-gallery') return bingGalleryEl;
             return null;
           },
+          createElement(tag) { return createMockElement(tag); },
+          createElementNS(_ns, tag) { return createMockElement(tag); },
+        },
+        enableRadioKeyboard() {},
+        syncRadioOptions() {},
+        syncContainerSegmentedIndicators(rootEl, opts) {
+          segmentedSyncCalls.push({ id: rootEl?.id || '', opts: opts ? { ...opts } : {} });
         },
         window: {
           __i18n: { lang: 'zh-CN' },
@@ -1901,6 +2146,7 @@ async function assertBingResumeAndCompliance() {
           __wallpaperAssets: wallpaperAssets,
         },
         BING_HOST_PATTERN: 'https://www.bing.com/*',
+        BING_HOST_PATTERNS: ['https://www.bing.com/*', 'https://cn.bing.com/*'],
         bingWallpaperProvider,
         getLocalDateKey: () => today,
         showToast(msg, opts) { calls.toasts.push({ msg, opts }); },
@@ -1923,9 +2169,23 @@ async function assertBingResumeAndCompliance() {
           return res;
         },
         onSyncUI() {},
-        panel: { hidden: true, classList: { contains: () => false } },
+        panel: panelEl,
       });
-      return { api, settings, toggleEl, refreshBtn, writeBingPref: sb.window.__willowPreferences.write };
+      return {
+        api,
+        settings,
+        toggleEl,
+        refreshBtn,
+        panelEl,
+        bingPanelEl,
+        bingEnabledOptionsEl,
+        bingTimedOptionsEl,
+        bingSwitchModeOptionsEl,
+        bingRestoreTodayBtnEl,
+        bingGalleryEl,
+        segmentedSyncCalls,
+        writeBingPref: sb.window.__willowPreferences.write,
+      };
     }
 
     return {
@@ -1940,15 +2200,18 @@ async function assertBingResumeAndCompliance() {
     };
   }
 
-  // Case 1: bingAutoDaily=true, bingLastSyncDate===today, partial cache -> resume missing under download lock without refetching feed JSON
+  // Case 1: daily mode, bingLastSyncDate===today, partial cache -> resume missing under download lock without refetching feed JSON
   {
     const world = createSharedWorld({
       initialSettings: {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
+        bingSwitchMode: 'daily',
+        bingAutoReplenish: false,
         bingLastSyncDate: '20261223',
+        bingDailyAppliedDate: '20261223',
+        bingManualOverrideDate: '',
         activeBingDateKey: '20261223',
         wallpapers: [],
         onlineWallpapers: [
@@ -1973,8 +2236,11 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
+        bingSwitchMode: 'daily',
+        bingAutoReplenish: false,
         bingLastSyncDate: '20261223',
+        bingDailyAppliedDate: '20261223',
+        bingManualOverrideDate: '',
         activeBingDateKey: '20261223',
         wallpapers: [],
         onlineWallpapers: [
@@ -1988,7 +2254,6 @@ async function assertBingResumeAndCompliance() {
     const tab1 = world.createTab();
     await tab1.api.maybeAutoSyncOnStartup();
     assert.deepStrictEqual(world.calls.downloads, ['bing:20261222'], 'Offline failure must stop batch early and set shared backoff');
-    // A brand-new tab must also honor the shared localStorage backoff
     const tab2 = world.createTab();
     await tab2.api.maybeAutoSyncOnStartup();
     assert.strictEqual(world.calls.downloads.length, 1, 'New tab during shared offline backoff must be suppressed');
@@ -2000,60 +2265,72 @@ async function assertBingResumeAndCompliance() {
     assert(world.sharedSettings.onlineWallpapers.every((item) => item.hasData));
   }
 
-  // Case 3: bingAutoDaily=false & active wallpaper already cached -> zero background fetches
+  // Case 3 (Issue #34 strict compliance): fixed, timed+replenish=false, local, color, and daily+manualOverride all make ZERO automatic requests (even if images uncached)
+  for (const [label, cfg] of [
+    ['fixed', { bgMode: 'wallpaper', wallpaperSource: 'bing', bingSwitchMode: 'fixed', bingAutoReplenish: false }],
+    ['timed-no-replenish', { bgMode: 'wallpaper', wallpaperSource: 'bing', bingSwitchMode: 'timed', bingAutoReplenish: false }],
+    ['local-source', { bgMode: 'wallpaper', wallpaperSource: 'local', bingSwitchMode: 'daily', bingAutoReplenish: true }],
+    ['color-mode', { bgMode: 'color', wallpaperSource: 'bing', bingSwitchMode: 'daily', bingAutoReplenish: true }],
+    ['daily-manual-override', { bgMode: 'wallpaper', wallpaperSource: 'bing', bingSwitchMode: 'daily', bingManualOverrideDate: '20261223' }],
+  ]) {
+    const world = createSharedWorld({
+      initialSettings: {
+        bingEnabled: true,
+        bingLastSyncDate: '20261222',
+        bingDailyAppliedDate: '20261222',
+        bingManualOverrideDate: '',
+        activeBingDateKey: '20261222',
+        wallpapers: [],
+        onlineWallpapers: [
+          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
+          { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: false },
+        ],
+        ...cfg,
+      },
+    });
+    const tab = world.createTab();
+    await tab.api.maybeAutoSyncOnStartup();
+    assert.strictEqual(world.calls.fetchFeed, 0, `${label}: must make 0 feed requests`);
+    assert.deepStrictEqual(world.calls.downloads, [], `${label}: must make 0 image requests`);
+  }
+
+  // Case 4: timed + autoReplenish=true replenishes feed & missing cache without changing activeBingDateKey or bingLastRotationAt
   {
+    const startedAt = 1_766_399_400_000;
     const world = createSharedWorld({
       initialSettings: {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: false,
-        bingLastSyncDate: '20261223',
-        activeBingDateKey: '20261223',
+        bingSwitchMode: 'timed',
+        bingRotationInterval: '24h',
+        bingAutoReplenish: true,
+        bingLastRotationAt: startedAt,
+        bingLastSyncDate: '20261222',
+        activeBingDateKey: '20261222',
         wallpapers: [],
         onlineWallpapers: [
-          { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: true },
-          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
+          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: true },
+          { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: true },
         ],
       },
     });
     const tab = world.createTab();
     await tab.api.maybeAutoSyncOnStartup();
-    assert.strictEqual(world.calls.fetchFeed, 0);
-    assert.deepStrictEqual(world.calls.downloads, []);
+    assert.strictEqual(world.calls.fetchFeed, 1, 'Timed + autoReplenish must sync feed once on new local day');
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261222', 'Auto-replenish must NOT switch activeBingDateKey');
+    assert.strictEqual(world.sharedSettings.bingLastRotationAt, startedAt, 'Auto-replenish must NOT reset bingLastRotationAt');
+    assert(world.sharedSettings.onlineWallpapers.some((w) => w.dateKey === '20261223' && w.hasData), 'Auto-replenish must cache newest image');
   }
 
-  // Case 4: bingAutoDaily=false & active Bing wallpaper displayed without data -> download ONLY active item
-  {
-    const world = createSharedWorld({
-      initialSettings: {
-        bgMode: 'wallpaper',
-        wallpaperSource: 'bing',
-        bingEnabled: true,
-        bingAutoDaily: false,
-        bingLastSyncDate: '20261223',
-        activeBingDateKey: '20261223',
-        wallpapers: [],
-        onlineWallpapers: [
-          { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: false },
-          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
-        ],
-      },
-    });
-    const tab = world.createTab();
-    await tab.api.maybeAutoSyncOnStartup();
-    assert.strictEqual(world.calls.fetchFeed, 0);
-    assert.deepStrictEqual(world.calls.downloads, ['bing:20261223']);
-  }
-
-  // Case 5 (P2-3 color mode guard): bingAutoDaily=false, bgMode='color', wallpaperSource='bing' -> 0 downloads (both pre-lock & in-lock)
+  // Case 5 (P2-3 color mode guard): stale pre-lock snapshot says bgMode='wallpaper', but DB inside lock switched to 'color' -> 0 requests
   {
     const world = createSharedWorld({
       initialSettings: {
         bgMode: 'color',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: false,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '20261223',
         activeBingDateKey: '20261223',
         wallpapers: [],
@@ -2062,19 +2339,13 @@ async function assertBingResumeAndCompliance() {
         ],
       },
     });
-    const tabDirect = world.createTab();
-    await tabDirect.api.maybeAutoSyncOnStartup();
-    assert.strictEqual(world.calls.fetchFeed, 0, 'Color mode with bingAutoDaily=false must not fetch feed');
-    assert.deepStrictEqual(world.calls.downloads, [], 'Color mode with bingAutoDaily=false must not download missing active Bing image');
-
-    // Stale pre-lock snapshot says bgMode='wallpaper', but DB inside lock already switched to 'color'
     const tabStale = world.createTab({
       ...world.sharedSettings,
       bgMode: 'wallpaper',
     });
     await tabStale.api.maybeAutoSyncOnStartup();
     assert.strictEqual(world.calls.fetchFeed, 0);
-    assert.deepStrictEqual(world.calls.downloads, [], 'In-lock re-read must abort activeOnly when bgMode switched to color');
+    assert.deepStrictEqual(world.calls.downloads, [], 'In-lock re-read must abort auto-sync when bgMode switched to color');
   }
 
   // Case 6 (P1-2 lock split): Chrome Store cross-tab disable completes immediately while tab B is blocked on first image
@@ -2090,8 +2361,10 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '20261223',
+        bingDailyAppliedDate: '',
+        bingManualOverrideDate: '',
         activeBingDateKey: '20261223',
         wallpapers: [],
         onlineWallpapers: [
@@ -2118,11 +2391,9 @@ async function assertBingResumeAndCompliance() {
     const resumePromise = tabB.api.maybeAutoSyncOnStartup();
     await firstDownloadStarted;
 
-    // Trigger disable in tab A while tab B's first image is still blocked
     tabA.toggleEl.checked = false;
     const changeListener = tabA.toggleEl.listeners.change[0];
     changeListener();
-    // Wait until tab A finishes disabling (must NOT deadlock waiting for releaseFirst)
     for (let i = 0; i < 40 && (tabA.toggleEl.disabled || world.calls.revokePermission === 0); i += 1) {
       await new Promise((r) => setTimeout(r, 5));
     }
@@ -2135,7 +2406,7 @@ async function assertBingResumeAndCompliance() {
     assert.deepStrictEqual(world.calls.downloads, ['bing:20261223'], 'Tab B must never request images 2..4 after tab A disabled Bing');
   }
 
-  // Case 7 (P2-4 cross-tab dedup): concurrent cold start + mid-sync tab B open -> 1 feed request, 1 download per image
+  // Case 7 (P2-4 cross-tab dedup): concurrent cold start + mid-sync tab open -> 1 feed request, 1 download per image
   {
     let releaseSecond;
     let secondStarted;
@@ -2146,8 +2417,10 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '',
+        bingDailyAppliedDate: '',
+        bingManualOverrideDate: '',
         activeBingDateKey: '',
         wallpapers: [],
         onlineWallpapers: [],
@@ -2165,7 +2438,6 @@ async function assertBingResumeAndCompliance() {
     const runA = tabA.api.maybeAutoSyncOnStartup();
     const runColdB = tabColdB.api.maybeAutoSyncOnStartup();
     await secondDownloadStarted;
-    // Open a third tab C while A has cached image #1 and is downloading image #2
     const tabMidC = world.createTab();
     const runMidC = tabMidC.api.maybeAutoSyncOnStartup();
     releaseSecond();
@@ -2176,6 +2448,8 @@ async function assertBingResumeAndCompliance() {
       ['bing:20261220', 'bing:20261221', 'bing:20261222', 'bing:20261223'],
       'Each Bing image must be downloaded exactly once across concurrent tabs',
     );
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261223');
+    assert.strictEqual(world.sharedSettings.bingDailyAppliedDate, '20261223');
   }
 
   // Case 8 (P2-5 single-image 404): item #2 returns 404 -> #3 and #4 still cache, new tabs honor shared per-item backoff
@@ -2186,8 +2460,10 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '20261223',
+        bingDailyAppliedDate: '20261223',
+        bingManualOverrideDate: '',
         activeBingDateKey: '20261223',
         wallpapers: [],
         onlineWallpapers: [
@@ -2209,12 +2485,10 @@ async function assertBingResumeAndCompliance() {
     assert.deepStrictEqual(world.calls.downloads, ['bing:20261222', 'bing:20261221', 'bing:20261220']);
     assert.strictEqual(world.sharedSettings.onlineWallpapers.filter((w) => w.hasData).length, 3, '404 on image #2 must not block caching images #3 and #4');
 
-    // Open two additional new tabs within backoff window: #2 must not be retried immediately
     await world.createTab().api.maybeAutoSyncOnStartup();
     await world.createTab().api.maybeAutoSyncOnStartup();
     assert.strictEqual(world.calls.downloads.length, 3, 'New tabs must honor shared per-item backoff for 404 image #2');
 
-    // After backoff expires and image #2 recovers, next tab finishes 4/4
     failSecondWith404 = false;
     world.advanceMs(20_000);
     await world.createTab().api.maybeAutoSyncOnStartup();
@@ -2222,8 +2496,13 @@ async function assertBingResumeAndCompliance() {
     assert.strictEqual(world.sharedSettings.onlineWallpapers.filter((w) => w.hasData).length, 4);
   }
 
-  // Case 9 (Follow-up P2-1): Turning off bingAutoDaily and switching to color while awaiting fetchFeed must make 0 image downloads
-  {
+  // Case 9 (Issue #34 mid-feed transitions): Switching to fixed, local, color, or turning off autoReplenish while awaiting feed must make 0 image downloads
+  for (const [label, initialPatch, midFlightPatch] of [
+    ['to-fixed', { bingSwitchMode: 'daily' }, { bingSwitchMode: 'fixed' }],
+    ['to-local', { bingSwitchMode: 'daily' }, { wallpaperSource: 'local' }],
+    ['to-color', { bingSwitchMode: 'daily' }, { bgMode: 'color' }],
+    ['disable-replenish', { bingSwitchMode: 'timed', bingAutoReplenish: true }, { bingAutoReplenish: false }],
+  ]) {
     let markFeedStarted;
     let releaseFeed;
     const feedStarted = new Promise((resolve) => { markFeedStarted = resolve; });
@@ -2233,11 +2512,17 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
-        bingLastSyncDate: '',
-        activeBingDateKey: '',
+        bingSwitchMode: 'daily',
+        bingAutoReplenish: false,
+        bingLastSyncDate: '20261222',
+        bingDailyAppliedDate: '20261222',
+        bingManualOverrideDate: '',
+        activeBingDateKey: '20261222',
         wallpapers: [],
-        onlineWallpapers: [],
+        onlineWallpapers: [
+          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/t1.jpg', hasData: true },
+        ],
+        ...initialPatch,
       },
       async onFetchFeed({ defaultFeed }) {
         markFeedStarted();
@@ -2248,19 +2533,16 @@ async function assertBingResumeAndCompliance() {
     const tab = world.createTab();
     const runPromise = tab.api.maybeAutoSyncOnStartup();
     await feedStarted;
-    world.sharedSettings.bingAutoDaily = false;
-    world.sharedSettings.bgMode = 'color';
-    tab.settings.bingAutoDaily = false;
-    tab.settings.bgMode = 'color';
+    Object.assign(world.sharedSettings, midFlightPatch);
+    Object.assign(tab.settings, midFlightPatch);
     releaseFeed();
     await runPromise;
     assert.strictEqual(world.calls.fetchFeed, 1);
-    assert.deepStrictEqual(world.calls.downloads, [], 'Post-feed re-decision must not download first image when switched to color + bingAutoDaily=false');
-    assert.strictEqual(world.sharedSettings.bgMode, 'color');
-    assert.strictEqual(world.sharedSettings.onlineWallpapers.filter((w) => w.hasData).length, 0);
+    assert.deepStrictEqual(world.calls.downloads, [], `Mid-feed ${label} must make 0 image downloads`);
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261222', `Mid-feed ${label} must preserve previous wallpaper`);
   }
 
-  // Case 10 (Follow-up P2-2): Queued manual refresh disables button immediately, deduplicates repeated clicks, and does not overwrite later bgMode='color'
+  // Case 10 (Follow-up P2-2): Queued manual refresh disables button immediately, deduplicates repeated clicks, and does not overwrite later bgMode='color' or activeBingDateKey
   {
     let markSecondStarted;
     let releaseSecond;
@@ -2271,8 +2553,9 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '20261223',
+        bingDailyAppliedDate: '20261223',
         activeBingDateKey: '20261223',
         wallpapers: [],
         onlineWallpapers: [
@@ -2295,15 +2578,15 @@ async function assertBingResumeAndCompliance() {
     const runA = tabA.api.maybeAutoSyncOnStartup();
     await secondStarted;
 
-    // Click refresh twice on tabB while tabA holds download lock
     const clickRefresh = tabB.refreshBtn.listeners.click[0];
     clickRefresh();
     assert.strictEqual(tabB.refreshBtn.disabled, true, 'Refresh button must disable immediately while queued for download lock');
     clickRefresh();
 
-    // User switches to color mode before tabA releases the lock
     world.sharedSettings.bgMode = 'color';
+    world.sharedSettings.activeBingDateKey = '20261221';
     tabB.settings.bgMode = 'color';
+    tabB.settings.activeBingDateKey = '20261221';
     releaseSecond();
     await runA;
     for (let i = 0; i < 60 && tabB.refreshBtn.disabled; i += 1) {
@@ -2312,6 +2595,7 @@ async function assertBingResumeAndCompliance() {
     assert.strictEqual(tabB.refreshBtn.disabled, false);
     assert.strictEqual(world.calls.fetchFeed, 1, 'Repeated refresh clicks while queued must coalesce into a single feed request');
     assert.strictEqual(world.sharedSettings.bgMode, 'color', 'Queued manual refresh must not overwrite later bgMode=color');
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261221', 'Manual refresh must never switch activeBingDateKey');
   }
 
   // Case 11 (Follow-up P2-3): Corrupted legacy JSON in Chrome Store allows explicit toggle re-authorization while preserving cross-tab version check
@@ -2324,7 +2608,8 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'color',
         wallpaperSource: 'local',
         bingEnabled: false,
-        bingAutoDaily: true,
+        bingHasEverEnabled: false,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '',
         activeBingDateKey: '',
         wallpapers: [],
@@ -2338,10 +2623,9 @@ async function assertBingResumeAndCompliance() {
       await new Promise((r) => setTimeout(r, 5));
     }
     assert.strictEqual(world.calls.requestPermission, 1, 'Corrupted legacy JSON must still allow explicit Chrome Store Bing authorization');
-    assert.strictEqual(world.bingEnabledPref.value, true, 'Independent bingEnabled key must be written after authorization');
+    assert.strictEqual(world.bingEnabledPref.value, true, 'Independent bingEnabled key must be saved after authorization');
     assert.strictEqual(world.bingEnabledPref.failed, false);
 
-    // Cross-tab version guard still revokes permission if another tab writes bingEnabled=false while prompt is open
     let releasePrompt;
     let promptStarted;
     const promptReady = new Promise((resolve) => { promptStarted = resolve; });
@@ -2354,7 +2638,8 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'color',
         wallpaperSource: 'local',
         bingEnabled: false,
-        bingAutoDaily: true,
+        bingHasEverEnabled: false,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '',
         activeBingDateKey: '',
         wallpapers: [],
@@ -2388,7 +2673,7 @@ async function assertBingResumeAndCompliance() {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '',
         activeBingDateKey: '',
         wallpapers: [],
@@ -2408,42 +2693,263 @@ async function assertBingResumeAndCompliance() {
     assert.strictEqual(world.calls.toasts[0]?.opts?.isError, true);
   }
 
-  // Case 13 (Round3 P2-1): Turning off ONLY bingAutoDaily while awaiting auto-sync feed must keep cached yesterday wallpaper with 0 image downloads
+  // Case 13 (Issue #34 re-enable & daily failure): Re-enabling Bing when previous mode was 'fixed' makes 0 auto requests; daily latest download error preserves old image & does not mark applied
   {
-    let markFeedStarted;
-    let releaseFeed;
-    const feedStarted = new Promise((resolve) => { markFeedStarted = resolve; });
-    const feedGate = new Promise((resolve) => { releaseFeed = resolve; });
+    const world = createSharedWorld({
+      initialBingEnabledPref: { value: false, version: 'v0', failed: false },
+      initialSettings: {
+        bgMode: 'color',
+        wallpaperSource: 'local',
+        bingEnabled: false,
+        bingHasEverEnabled: true,
+        bingSwitchMode: 'fixed',
+        bingAutoReplenish: false,
+        bingLastSyncDate: '20261220',
+        activeBingDateKey: '20261220',
+        wallpapers: [],
+        onlineWallpapers: [
+          { id: 'bing:20261220', dateKey: '20261220', imageUrl: 'https://www.bing.com/old.jpg', hasData: true },
+        ],
+      },
+    });
+    const tab = world.createTab();
+    tab.toggleEl.checked = true;
+    tab.toggleEl.listeners.change[0]();
+    for (let i = 0; i < 60 && world.sharedSettings.bingEnabled !== true; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    assert.strictEqual(world.sharedSettings.bingSwitchMode, 'fixed', 'Re-enabling Bing must preserve prior switch mode');
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261220', 'Re-enabling Bing must preserve prior selection');
+    assert.strictEqual(world.calls.fetchFeed, 0, 'Re-enabling Bing in fixed mode must make 0 automatic feed requests');
+    assert.deepStrictEqual(world.calls.downloads, [], 'Re-enabling Bing in fixed mode must make 0 automatic downloads');
+  }
+
+  {
+    let failLatest = true;
     const world = createSharedWorld({
       initialSettings: {
         bgMode: 'wallpaper',
         wallpaperSource: 'bing',
         bingEnabled: true,
-        bingAutoDaily: true,
+        bingSwitchMode: 'daily',
         bingLastSyncDate: '20261222',
+        bingDailyAppliedDate: '20261222',
+        bingManualOverrideDate: '',
         activeBingDateKey: '20261222',
-        bingSelectionVersion: 1,
         wallpapers: [],
         onlineWallpapers: [
           { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/t1.jpg', hasData: true },
         ],
       },
-      async onFetchFeed({ defaultFeed }) {
-        markFeedStarted();
-        await feedGate;
-        return defaultFeed.slice(0, 2);
+      async onDownload(item) {
+        if (item.id === 'bing:20261223' && failLatest) {
+          throw Object.assign(new Error('Decode failed'), { isItemError: true });
+        }
+        return { data: 'data:image/webp;base64,AAAA', thumbnail: 'data:image/webp;base64,AAAA', brightness: 0.5, complexity: 0.2 };
+      },
+    });
+    const tab1 = world.createTab();
+    await tab1.api.maybeAutoSyncOnStartup();
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261222', 'Failed decode of today image must preserve yesterday image');
+    assert.strictEqual(world.sharedSettings.bingDailyAppliedDate, '20261222', 'Failed decode must NOT misrecord bingDailyAppliedDate=today');
+
+    // Within backoff window, another tab does not hammer failed latest image
+    const callsAfterFail = world.calls.downloads.length;
+    await world.createTab().api.maybeAutoSyncOnStartup();
+    assert.strictEqual(world.calls.downloads.length, callsAfterFail, 'Backed-off failed today image must not retry immediately');
+
+    // After backoff expires and image recovers, next tab switches to today cleanly without refetching feed
+    failLatest = false;
+    world.advanceMs(20_000);
+    await world.createTab().api.maybeAutoSyncOnStartup();
+    assert.strictEqual(world.calls.fetchFeed, 1, 'Retry of today image after backoff must reuse today feed');
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261223');
+    assert.strictEqual(world.sharedSettings.bingDailyAppliedDate, '20261223');
+  }
+
+  // Case 14 (PR #35 P2 review): Manual pick of uncached older image during in-flight daily auto-sync aborts auto-sync,
+  // prevents D0 commit or remaining background downloads if D3 fails, honors canAutoNetwork override, and aborts stale picks
+  {
+    let markD0Started;
+    let releaseD0;
+    const d0Started = new Promise((resolve) => { markD0Started = resolve; });
+    const d0Gate = new Promise((resolve) => { releaseD0 = resolve; });
+    const world = createSharedWorld({
+      initialSettings: {
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+        bingSwitchMode: 'daily',
+        bingLastSyncDate: '20261223',
+        bingDailyAppliedDate: '20261222',
+        bingManualOverrideDate: '',
+        activeBingDateKey: '20261222',
+        wallpapers: [],
+        onlineWallpapers: [
+          { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: false },
+          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: true },
+          { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: false },
+          { id: 'bing:20261220', dateKey: '20261220', imageUrl: 'https://www.bing.com/3.jpg', hasData: false },
+        ],
+      },
+      async onDownload(item, signal) {
+        if (item.id === 'bing:20261223') {
+          markD0Started();
+          await d0Gate;
+          if (signal?.aborted) {
+            throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+          }
+          return { data: 'data:image/webp;base64,AAAA', thumbnail: 'data:image/webp;base64,AAAA', brightness: 0.5, complexity: 0.2 };
+        }
+        if (item.id === 'bing:20261221') {
+          throw Object.assign(new Error('Not found'), { status: 404, isItemError: true });
+        }
+        return { data: 'data:image/webp;base64,AAAA', thumbnail: 'data:image/webp;base64,AAAA', brightness: 0.5, complexity: 0.2 };
       },
     });
     const tab = world.createTab();
-    const runPromise = tab.api.maybeAutoSyncOnStartup();
-    await feedStarted;
-    world.sharedSettings.bingAutoDaily = false;
-    tab.settings.bingAutoDaily = false;
-    releaseFeed();
-    await runPromise;
-    assert.strictEqual(world.calls.fetchFeed, 1);
-    assert.deepStrictEqual(world.calls.downloads, [], 'Closing bingAutoDaily while awaiting auto-sync feed must make 0 image downloads');
-    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261222', 'Cached yesterday wallpaper must remain selected');
+    assert.strictEqual(tab.api.canAutoNetwork({ ...tab.settings, bingManualOverrideDate: '20261223' }), false, 'canAutoNetwork must be false during same-day daily manual override');
+    assert.strictEqual(tab.api.canAutoNetwork(tab.settings), true, 'canAutoNetwork must be true for non-overridden daily mode');
+
+    const autoSyncPromise = tab.api.maybeAutoSyncOnStartup();
+    await d0Started;
+
+    // Simulate user clicking uncached 20261221 in #bing-gallery while D0 is still in flight
+    const clickGallery = tab.bingGalleryEl.listeners.click[0];
+    clickGallery({
+      target: {
+        closest(sel) {
+          if (sel === '.bing-thumb') return { dataset: { id: 'bing:20261221' } };
+          if (sel === '[data-bing-action]') return { dataset: { bingAction: 'activate' } };
+          return null;
+        },
+      },
+    });
+    releaseD0();
+    await autoSyncPromise;
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert(world.calls.abortedDownloads.includes('bing:20261223'), 'Manual Bing pick must abort in-flight daily auto-sync download');
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261222', 'Failed manual pick must preserve pre-pick wallpaper rather than committing D0');
+    assert.strictEqual(world.sharedSettings.bingDailyAppliedDate, '20261222', 'Aborted auto-sync must not mark bingDailyAppliedDate=today');
+    assert.strictEqual(world.calls.downloads.includes('bing:20261220'), false, 'Aborted daily auto-sync must not continue background caching remaining items');
+    assert(world.calls.toasts.some((item) => item.msg === 'toast.bingSyncFailed'), 'Failed manual pick must show error toast');
+  }
+
+  // Case 15 (PR #35 P2 & P3 review): Rapid second pick / mode switch aborts prior pick; syncUI only snaps newly revealed containers
+  {
+    let markPick1Started;
+    let releasePick1;
+    const pick1Started = new Promise((resolve) => { markPick1Started = resolve; });
+    const pick1Gate = new Promise((resolve) => { releasePick1 = resolve; });
+    const world = createSharedWorld({
+      initialSettings: {
+        bgMode: 'wallpaper',
+        wallpaperSource: 'bing',
+        bingEnabled: true,
+        bingSwitchMode: 'timed',
+        bingRotationInterval: '1h',
+        bingRotationOrder: 'sequence',
+        bingAutoReplenish: false,
+        bingLastSyncDate: '20261223',
+        activeBingDateKey: '20261223',
+        wallpapers: [],
+        onlineWallpapers: [
+          { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: true },
+          { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
+          { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: false },
+        ],
+      },
+      async onDownload(item, signal) {
+        if (item.id === 'bing:20261222') {
+          markPick1Started();
+          await new Promise((resolve, reject) => {
+            if (signal?.aborted) return reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+            signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+            pick1Gate.then(resolve);
+          });
+        }
+        return { data: 'data:image/webp;base64,AAAA', thumbnail: 'data:image/webp;base64,AAAA', brightness: 0.5, complexity: 0.2 };
+      },
+    });
+    const tab = world.createTab();
+    const clickGallery = tab.bingGalleryEl.listeners.click[0];
+    clickGallery({
+      target: {
+        closest(sel) {
+          if (sel === '.bing-thumb') return { dataset: { id: 'bing:20261222' } };
+          if (sel === '[data-bing-action]') return { dataset: { bingAction: 'activate' } };
+          return null;
+        },
+      },
+    });
+    await pick1Started;
+    // Rapidly pick 20261221 -> must abort 20261222 download without error toast and commit 20261221
+    clickGallery({
+      target: {
+        closest(sel) {
+          if (sel === '.bing-thumb') return { dataset: { id: 'bing:20261221' } };
+          if (sel === '[data-bing-action]') return { dataset: { bingAction: 'activate' } };
+          return null;
+        },
+      },
+    });
+    releasePick1();
+    for (let i = 0; i < 40 && world.sharedSettings.activeBingDateKey !== '20261221'; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert(world.calls.abortedDownloads.includes('bing:20261222'), 'Second rapid Bing pick must abort prior in-flight pick download');
+    assert.strictEqual(world.sharedSettings.activeBingDateKey, '20261221');
+    assert.strictEqual(world.calls.toasts.length, 0, 'Aborted prior pick must not display failure toast');
+
+    // P3 segmented indicator sync check: visible syncUI with no newly revealed section must NOT instant-snap bingPanel
+    tab.panelEl.hidden = false;
+    tab.bingEnabledOptionsEl.hidden = false;
+    tab.bingTimedOptionsEl.hidden = false;
+    tab.segmentedSyncCalls.length = 0;
+    tab.api.syncUI();
+    assert.strictEqual(tab.segmentedSyncCalls.length, 0, 'syncUI on already-visible Bing controls must not force instant segmented indicator snap');
+
+    // Revealing bingTimedOptions (hidden: true -> false) snaps only bingTimedOptions, never bingPanel
+    tab.bingTimedOptionsEl.hidden = true;
+    tab.api.syncUI();
+    assert.deepStrictEqual(
+      tab.segmentedSyncCalls,
+      [{ id: 'bing-timed-options', opts: { instant: true } }],
+      'Revealing bing-timed-options must instant-snap only bing-timed-options',
+    );
+  }
+
+  // Case 16: First-time enable in Chrome Store must not let refreshAvailability() clobber bingHasEverEnabled before setBingEnabled applies Daily mode
+  {
+    const world = createSharedWorld({
+      isChromeStore: true,
+      hasPermission: false,
+      initialBingEnabledPref: { value: false, version: 'v0', failed: false },
+      initialSettings: {
+        bgMode: 'color',
+        wallpaperSource: 'local',
+        bingEnabled: false,
+        bingHasEverEnabled: false,
+        bingSwitchMode: 'fixed',
+        bingLastSyncDate: '',
+        activeBingDateKey: '',
+        wallpapers: [],
+        onlineWallpapers: [],
+      },
+    });
+    const tab = world.createTab();
+    tab.toggleEl.checked = true;
+    tab.toggleEl.listeners.change[0]();
+    for (let i = 0; i < 60 && world.sharedSettings.bingSwitchMode !== 'daily'; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.strictEqual(world.sharedSettings.bingEnabled, true);
+    assert.strictEqual(world.sharedSettings.bingHasEverEnabled, true);
+    assert.strictEqual(world.sharedSettings.bingSwitchMode, 'daily', 'First enable must enter daily mode even if refreshAvailability fires on pref write');
+    assert.strictEqual(world.sharedSettings.wallpaperSource, 'bing');
+    assert.strictEqual(world.sharedSettings.bgMode, 'wallpaper');
   }
 }
 
@@ -2582,7 +3088,7 @@ async function assertBingLibraryRotation() {
       imageUrl: 'https://www.bing.com/d2.jpg',
       uhdImageUrl: 'https://www.bing.com/d2_uhd.jpg',
     },
-  ], { activateSource: true, activateDateKey: dk0 });
+  ], { syncDate: dk0 });
 
   for (const dk of [dk0, dk1, dk2]) {
     await assets.setOnlineWallpaperAsset(`bing:${dk}`, {
@@ -2592,7 +3098,8 @@ async function assertBingLibraryRotation() {
       complexity: 0.2,
     });
   }
-  await assets.setRotation({ wallpaperRotation: '30m', wallpaperRotationMode: 'sequence' });
+  await assets.selectBingWallpaper(dk0, { localDateKey: dk0 });
+  await assets.setBingSwitchConfig({ bingSwitchMode: 'timed', bingRotationInterval: '30m', bingRotationOrder: 'sequence' });
 
   // Inject an expired 20-day orphan record in onlineWallpapers store to verify initialize() prunes it cleanly
   dbStores.get('onlineWallpapers').records.set('bing:20260101', {
@@ -2602,34 +3109,51 @@ async function assertBingLibraryRotation() {
     data: 'data:image/png;base64,AAAA',
   });
 
-  // Simulate reopening extension: 0 local wallpapers must preserve Bing rotation config & prune expired orphan cache
+  // Simulate reopening extension: 0 local wallpapers must preserve Bing timed config & prune expired orphan cache
   assets = createSandbox();
   const reopened = await assets.initialize('旧壁纸');
   assert.strictEqual(reopened.wallpapers.length, 0);
-  assert.strictEqual(reopened.wallpaperRotation, '30m', 'Zero local wallpapers must preserve enabled Bing rotation across reopen');
+  assert.strictEqual(reopened.bingSwitchMode, 'timed', 'Zero local wallpapers must preserve Bing timed mode across reopen');
+  assert.strictEqual(reopened.bingRotationInterval, '30m');
   assert.strictEqual(dbStores.get('onlineWallpapers').records.has('bing:20260101'), false, 'Expired >14d orphan Bing record must be pruned on startup');
 
   // Rotate sequentially through cached Bing items
-  const seq1 = await assets.rotateIfDue(Date.now() + 31 * 60 * 1000);
+  const baseTs = reopened.bingLastRotationAt;
+  const seq1 = await assets.rotateIfDue(baseTs + 31 * 60 * 1000);
   assert.strictEqual(seq1.changed, true);
   assert.strictEqual(seq1.state.activeBingDateKey, dk1);
 
-  const seq2 = await assets.rotateIfDue(Date.now() + 62 * 60 * 1000);
+  const seq2 = await assets.rotateIfDue(baseTs + 62 * 60 * 1000);
   assert.strictEqual(seq2.changed, true);
   assert.strictEqual(seq2.state.activeBingDateKey, dk2);
 
-  // Switch to random mode and confirm active key advances to another cached candidate
-  await assets.setRotation({ wallpaperRotationMode: 'random' });
-  const randRes = await assets.rotateIfDue(Date.now() + 93 * 60 * 1000);
-  assert.strictEqual(randRes.changed, true);
-  assert.notStrictEqual(randRes.state.activeBingDateKey, dk2);
+  // Switch to random mode and verify 2 full rounds (6 switches) have no repeats within a round and no cross-round duplicate
+  await assets.setBingSwitchConfig({ bingRotationOrder: 'random' });
+  const randStart = (await assets.getLibrary()).activeBingDateKey;
+  let tsCursor = (await assets.getLibrary()).bingLastRotationAt;
+  const round1 = [randStart];
+  for (let i = 0; i < 2; i += 1) {
+    tsCursor += 31 * 60 * 1000;
+    const r = await assets.rotateIfDue(tsCursor);
+    assert.strictEqual(r.changed, true);
+    round1.push(r.state.activeBingDateKey);
+  }
+  assert.strictEqual(new Set(round1).size, 3, `Round 1 must visit all 3 images without repeat: ${JSON.stringify(round1)}`);
+  const round2 = [];
+  for (let i = 0; i < 3; i += 1) {
+    tsCursor += 31 * 60 * 1000;
+    const r = await assets.rotateIfDue(tsCursor);
+    assert.strictEqual(r.changed, true);
+    round2.push(r.state.activeBingDateKey);
+  }
+  assert.strictEqual(new Set(round2).size, 3, `Round 2 must visit all 3 images without repeat: ${JSON.stringify(round2)}`);
+  assert.notStrictEqual(round2[0], round1[2], `Cross-round boundary must not repeat: ${JSON.stringify([round1, round2])}`);
 
   // Verify Phase 4 IndexedDB Blob storage & legacy data:image/... backward compatibility + hash dedup
   const storedBingRec = dbStores.get('onlineWallpapers').records.get(`bing:${dk0}`);
   assert(storedBingRec.data instanceof Blob, 'New Bing wallpaper records must be stored as native Blob in IndexedDB');
   assert(storedBingRec.thumbnail instanceof Blob, 'New Bing thumbnails must be stored as native Blob in IndexedDB');
 
-  // New local wallpaper stores native Blobs for both full image and thumbnail
   const sampleDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const addBlobRes = await assets.addWallpaper({
     id: 'local-blob-1',
@@ -2644,7 +3168,6 @@ async function assertBingLibraryRotation() {
   assert(dbStores.get('wallpapers').records.get('local-blob-1').data instanceof Blob, 'Local wallpaper must be stored as Blob');
   assert(dbStores.get('thumbnails').records.get('local-blob-1') instanceof Blob, 'Local thumbnail must be stored as Blob');
 
-  // Duplicate detection works across Blob & legacy data: URL records
   const dupBlobRes = await assets.addWallpaper({
     id: 'local-blob-dup',
     data: new Blob([Uint8Array.from(atob(sampleDataUrl.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/png' }),
@@ -2656,7 +3179,6 @@ async function assertBingLibraryRotation() {
   }, sampleDataUrl, false);
   assert.strictEqual(dupBlobRes.duplicate, true, 'Identical Blob wallpaper must deduplicate against stored Blob');
 
-  // Legacy data:image/... string records remain readable and deduplicate against incoming Blob imports
   const legacyDataUrl = 'data:image/png;base64,AAAA';
   dbStores.get('wallpapers').records.set('legacy-wall-1', {
     id: 'legacy-wall-1',
@@ -2692,67 +3214,512 @@ async function assertBingLibraryRotation() {
   }, legacyDataUrl, false);
   assert.strictEqual(dupAgainstLegacy.duplicate, true, 'New Blob import must deduplicate against legacy data: string record');
 
-  // Verify real assets.js transaction guards for Round 3 P2-1 & P2-2:
-  // 1) Auto-sync upsert (manual=false) when bingAutoDaily=false must NOT advance activeBingDateKey from cached yesterday to new today
-  await assets.setBingConfig({
-    bingEnabled: true,
-    wallpaperSource: 'bing',
-    bgMode: 'wallpaper',
-    bingAutoDaily: false,
-    activeBingDateKey: dk1,
-  });
-  const libBeforeAutoUpsert = await assets.getLibrary();
-  const autoUpsertRes = await assets.upsertOnlineWallpapers([
+  // Verify upsertOnlineWallpapers never changes activeBingDateKey or bingLastRotationAt
+  await assets.selectBingWallpaper(dk1, { localDateKey: dk0 });
+  const beforeUpsert = await assets.getLibrary();
+  const upsertKeep = await assets.upsertOnlineWallpapers([
     { id: `bing:${dk0}`, provider: 'bing', dateKey: dk0, title: 'Day 0', imageUrl: 'https://www.bing.com/d0.jpg' },
     { id: `bing:${dk1}`, provider: 'bing', dateKey: dk1, title: 'Day 1', imageUrl: 'https://www.bing.com/d1.jpg' },
-  ], {
-    syncDate: dk0,
-    activateTodayIfViewingBing: true,
-    todayDateKey: dk0,
-    manual: false,
-    expectedSelectionVersion: libBeforeAutoUpsert.bingSelectionVersion,
-    expectedActiveBingDateKey: dk1,
+  ], { syncDate: dk0 });
+  assert.strictEqual(upsertKeep.state.activeBingDateKey, dk1, 'upsertOnlineWallpapers must never switch activeBingDateKey');
+  assert.strictEqual(upsertKeep.state.bingLastRotationAt, beforeUpsert.bingLastRotationAt, 'upsertOnlineWallpapers must never reset bingLastRotationAt');
+
+  // Verify 14-day active-selection exemption: expired active image stays while selected/enabled, pruned on reselect or Bing disable, local copy unaffected
+  const expiredKey = formatDateKey(20);
+  const expiredTime = Date.now() - 20 * 24 * 60 * 60 * 1000;
+  dbStores.get('onlineWallpapers').records.set(`bing:${expiredKey}`, {
+    id: `bing:${expiredKey}`,
+    provider: 'bing',
+    dateKey: expiredKey,
+    title: 'Expired Active',
+    imageUrl: 'https://www.bing.com/exp.jpg',
+    fetchedAt: expiredTime,
+    hasData: true,
+    data: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+    thumbnail: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
   });
-  assert.strictEqual(
-    autoUpsertRes.state.activeBingDateKey,
-    dk1,
-    'Auto-sync upsert with bingAutoDaily=false must keep existing cached activeBingDateKey',
+  const expiredOtherKey = formatDateKey(21);
+  dbStores.get('onlineWallpapers').records.set(`bing:${expiredOtherKey}`, {
+    id: `bing:${expiredOtherKey}`,
+    provider: 'bing',
+    dateKey: expiredOtherKey,
+    title: 'Expired Non-Active',
+    imageUrl: 'https://www.bing.com/exp2.jpg',
+    fetchedAt: expiredTime,
+    hasData: true,
+    data: new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' }),
+  });
+  const stateRef = dbStores.get('library').records.get('state');
+  stateRef.activeBingDateKey = expiredKey;
+  stateRef.bingSwitchMode = 'fixed';
+  stateRef.onlineWallpapers.push(
+    { id: `bing:${expiredKey}`, dateKey: expiredKey, hasData: true, fetchedAt: expiredTime },
+    { id: `bing:${expiredOtherKey}`, dateKey: expiredOtherKey, hasData: true, fetchedAt: expiredTime },
+  );
+  // Save expired active image to local before testing prune
+  await assets.saveOnlineToLocal(`bing:${expiredKey}`);
+  const afterStartupPrune = await createSandbox().initialize('旧壁纸');
+  assert(afterStartupPrune.onlineWallpapers.some((w) => w.dateKey === expiredKey), 'Active expired Bing image must remain exempted');
+  assert(!afterStartupPrune.onlineWallpapers.some((w) => w.dateKey === expiredOtherKey), 'Non-active expired Bing image must be pruned');
+  // Switching to local keeps Bing selection & exemption
+  await assets.useSource('local');
+  const afterLocalReopen = await createSandbox().initialize('旧壁纸');
+  assert(afterLocalReopen.onlineWallpapers.some((w) => w.dateKey === expiredKey), 'Active Bing image stays exempted while viewing local');
+  // Selecting another Bing image immediately prunes the previously exempted expired image
+  await assets.selectBingWallpaper(dk0, { localDateKey: dk0 });
+  assert.strictEqual(dbStores.get('onlineWallpapers').records.has(`bing:${expiredKey}`), false, 'Reselecting another Bing image must prune previously exempted expired image');
+  assert(
+    (await assets.getLibrary()).wallpapers.some((w) => w.sourcePath === `bing:${expiredKey}`),
+    'Favorited local copy must remain untouched after Bing cache prune',
   );
 
-  // 2) Manual refresh started while viewing today (dk0), then user selects uncached older date (dk3) -> feed returning first must keep dk3
-  const dk3 = formatDateKey(3);
-  await assets.setBingConfig({ bingAutoDaily: true, activeBingDateKey: dk0 });
-  await assets.upsertOnlineWallpapers([
-    { id: `bing:${dk0}`, provider: 'bing', dateKey: dk0, title: 'Day 0', imageUrl: 'https://www.bing.com/d0.jpg' },
-    { id: `bing:${dk3}`, provider: 'bing', dateKey: dk3, title: 'Day 3 Uncached', imageUrl: 'https://www.bing.com/d3.jpg' },
-  ], { syncDate: dk0 });
-  const beforeManualRefresh = await assets.getLibrary();
-  const beforeVersion = beforeManualRefresh.bingSelectionVersion;
-  const beforeDateKey = beforeManualRefresh.activeBingDateKey;
-  assert.strictEqual(beforeDateKey, dk0);
-  // User selects uncached dk3 while refresh feed request is in flight
-  const afterUserPick = await assets.setBingConfig({ activeBingDateKey: dk3 });
-  assert(
-    afterUserPick.state.bingSelectionVersion > beforeVersion,
-    'Selecting another Bing wallpaper must increment bingSelectionVersion',
-  );
-  // Feed returns BEFORE dk3 image finishes downloading
-  const manualUpsertRes = await assets.upsertOnlineWallpapers([
-    { id: `bing:${dk0}`, provider: 'bing', dateKey: dk0, title: 'Day 0', imageUrl: 'https://www.bing.com/d0.jpg' },
-    { id: `bing:${dk3}`, provider: 'bing', dateKey: dk3, title: 'Day 3 Uncached', imageUrl: 'https://www.bing.com/d3.jpg' },
-  ], {
-    syncDate: dk0,
-    activateTodayIfViewingBing: true,
-    todayDateKey: dk0,
-    manual: true,
-    expectedSelectionVersion: beforeVersion,
-    expectedActiveBingDateKey: beforeDateKey,
+  // Also test disabling Bing immediately prunes an exempted expired active image
+  dbStores.get('onlineWallpapers').records.set(`bing:${expiredKey}`, {
+    id: `bing:${expiredKey}`,
+    provider: 'bing',
+    dateKey: expiredKey,
+    title: 'Expired Active 2',
+    imageUrl: 'https://www.bing.com/exp.jpg',
+    fetchedAt: expiredTime,
+    hasData: true,
+    data: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+    thumbnail: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
   });
-  assert.strictEqual(
-    manualUpsertRes.state.activeBingDateKey,
-    dk3,
-    'Manual refresh feed returning while user-selected older wallpaper is still downloading must keep dk3',
-  );
+  const libBeforeDisable = dbStores.get('library').records.get('state');
+  libBeforeDisable.activeBingDateKey = expiredKey;
+  libBeforeDisable.onlineWallpapers.push({ id: `bing:${expiredKey}`, dateKey: expiredKey, hasData: true, fetchedAt: expiredTime });
+  await assets.setBingConfig({ bingEnabled: false });
+  assert.strictEqual(dbStores.get('onlineWallpapers').records.has(`bing:${expiredKey}`), false, 'Disabling Bing must remove exemption and prune expired active image');
+}
+
+async function assertIssue34MigrationAndRules() {
+  const assetsSource = fs.readFileSync(path.join(root, 'js', 'assets.js'), 'utf8');
+
+  function makeHarness({
+    initialV1Library = null,
+    initialOnlineRecords = [],
+    initialLocalRecords = [],
+    isChromeStore = false,
+    bingEnabledPref = { value: undefined, version: '', failed: false },
+    legacyState = { data: {}, failed: false },
+    nowMs = new Date(2026, 11, 23, 12, 0, 0).getTime(),
+  } = {}) {
+    const localStore = new Map();
+    const dbStores = new Map();
+    let dbVersionCreated = false;
+    let currentNow = nowMs;
+
+    function makeStoreHandle(storeObj) {
+      const req = (value) => {
+        const r = { onsuccess: null, onerror: null, result: value };
+        queueMicrotask(() => r.onsuccess?.());
+        return r;
+      };
+      return {
+        get(key) { return req(storeObj.records.get(key)); },
+        getAll() { return req(Array.from(storeObj.records.values())); },
+        getKey(key) { return req(storeObj.records.has(key) ? key : undefined); },
+        add(val) {
+          const key = storeObj.keyPath ? val[storeObj.keyPath] : val.id;
+          storeObj.records.set(key, structuredClone(val));
+          return req(key);
+        },
+        put(val, explicitKey) {
+          const key = storeObj.keyPath ? val[storeObj.keyPath] : explicitKey;
+          storeObj.records.set(key, structuredClone(val));
+          return req(key);
+        },
+        delete(key) {
+          storeObj.records.delete(key);
+          return req(undefined);
+        },
+      };
+    }
+
+    // Serialize readwrite transactions to verify multi-tab concurrent initialization idempotency
+    let txChain = Promise.resolve();
+    const mockIndexedDB = {
+      open() {
+        const request = { onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null, result: null };
+        const db = {
+          objectStoreNames: { contains(name) { return dbStores.has(name); } },
+          createObjectStore(name, opts) {
+            if (!dbStores.has(name)) {
+              dbStores.set(name, { keyPath: opts?.keyPath || null, records: new Map() });
+            }
+            return dbStores.get(name);
+          },
+          close() {},
+          transaction(_names, mode) {
+            const tx = { oncomplete: null, onabort: null, error: null, _aborted: false };
+            const ready = mode === 'readwrite'
+              ? (() => {
+                let release;
+                const gate = new Promise((r) => { release = r; });
+                const prev = txChain;
+                txChain = prev.then(() => gate);
+                tx._release = release;
+                return prev;
+              })()
+              : Promise.resolve();
+            tx.objectStore = (name) => {
+              const rawHandle = makeStoreHandle(dbStores.get(name));
+              const wrapped = {};
+              for (const fn of ['get', 'getAll', 'getKey', 'add', 'put', 'delete']) {
+                wrapped[fn] = (...args) => {
+                  const r = { onsuccess: null, onerror: null, result: undefined };
+                  ready.then(() => {
+                    const inner = rawHandle[fn](...args);
+                    inner.onsuccess = () => { r.result = inner.result; r.onsuccess?.(); };
+                  });
+                  return r;
+                };
+              }
+              return wrapped;
+            };
+            tx.abort = () => {
+              tx._aborted = true;
+              tx._release?.();
+              queueMicrotask(() => tx.onabort?.());
+            };
+            ready.then(() => setTimeout(() => {
+              if (!tx._aborted) {
+                tx.oncomplete?.();
+                tx._release?.();
+              }
+            }, 0));
+            return tx;
+          },
+        };
+        request.result = db;
+        queueMicrotask(() => {
+          if (!dbVersionCreated) {
+            dbVersionCreated = true;
+            request.onupgradeneeded?.();
+            if (initialV1Library) {
+              dbStores.get('library').records.set('state', structuredClone(initialV1Library));
+            }
+            for (const rec of initialOnlineRecords) {
+              dbStores.get('onlineWallpapers').records.set(rec.id, structuredClone(rec));
+            }
+            for (const rec of initialLocalRecords) {
+              dbStores.get('wallpapers').records.set(rec.id, structuredClone(rec));
+            }
+          }
+          request.onsuccess?.();
+        });
+        return request;
+      },
+    };
+
+    function createClient() {
+      const sb = {
+        Date: class extends Date {
+          constructor(...args) { super(...(args.length ? args : [currentNow])); }
+          static now() { return currentNow; }
+        },
+        Math,
+        JSON,
+        Blob,
+        Uint8Array,
+        atob,
+        crypto: globalThis.crypto,
+        indexedDB: mockIndexedDB,
+        localStorage: {
+          getItem(k) { return localStore.has(k) ? localStore.get(k) : null; },
+          setItem(k, v) { localStore.set(k, String(v)); },
+          removeItem(k) { localStore.delete(k); },
+        },
+        window: {
+          __willowWallpaperPolicy: policy,
+          __willowPreferences: {
+            isChromeStore,
+            readLegacyState() { return structuredClone(legacyState); },
+            readLegacy() { return structuredClone(legacyState.data || {}); },
+            readEntry(field) {
+              if (field === 'bingEnabled') return { ...bingEnabledPref };
+              return { value: undefined, version: '', failed: false };
+            },
+            clearMigratedWallpaperData() {},
+          },
+        },
+        setTimeout,
+        clearTimeout,
+        queueMicrotask,
+        Promise,
+      };
+      vm.runInNewContext(assetsSource, sb, { filename: 'js/assets.js' });
+      return sb.window.__wallpaperAssets;
+    }
+
+    return { createClient, localStore, dbStores, advanceMs(ms) { currentNow += ms; } };
+  }
+
+  const now = new Date(2026, 11, 23, 12, 0, 0).getTime();
+  const prevTick = now - 3 * 60 * 60 * 1000;
+  const twoBingRecords = [
+    { id: 'bing:20261223', dateKey: '20261223', fetchedAt: now, hasData: true, data: 'data:image/png;base64,AAAA' },
+    { id: 'bing:20261222', dateKey: '20261222', fetchedAt: now, hasData: true, data: 'data:image/png;base64,AAAA' },
+  ];
+  const twoLocalRecords = [
+    { id: 'loc-1', name: '1.png', data: 'data:image/png;base64,AAAA', brightness: 0.4, complexity: 0.2 },
+    { id: 'loc-2', name: '2.png', data: 'data:image/png;base64,AAAA', brightness: 0.4, complexity: 0.2 },
+  ];
+
+  // 4-row migration matrix + active/inactive timestamp inheritance + older-image daily override
+  const matrix = [
+    {
+      name: 'off + autoDaily=true (viewing older Bing)',
+      v1: {
+        revision: 3, bgMode: 'wallpaper', wallpaperSource: 'bing', bingEnabled: true,
+        wallpaperRotation: 'off', wallpaperRotationMode: 'sequence', bingAutoDaily: true,
+        lastWallpaperRotationAt: prevTick, activeBingDateKey: '20261222', bingLastSyncDate: '20261223',
+        activeWallpaperId: 'loc-1', wallpapers: twoLocalRecords.map(({ id, name }) => ({ id, name })),
+        onlineWallpapers: twoBingRecords.map(({ id, dateKey, hasData, fetchedAt }) => ({ id, dateKey, hasData, fetchedAt })),
+      },
+      expect: {
+        bingSwitchMode: 'daily', bingAutoReplenish: false, localSwitchMode: 'fixed',
+        bingLastRotationAt: 0, localLastRotationAt: 0,
+        bingManualOverrideDate: '20261223', bingManualOverrideFromMigration: true,
+      },
+    },
+    {
+      name: 'off + autoDaily=false (viewing Bing)',
+      v1: {
+        revision: 3, bgMode: 'wallpaper', wallpaperSource: 'bing', bingEnabled: true,
+        wallpaperRotation: 'off', wallpaperRotationMode: 'random', bingAutoDaily: false,
+        lastWallpaperRotationAt: prevTick, activeBingDateKey: '20261223', bingLastSyncDate: '20261223',
+        activeWallpaperId: 'loc-1', wallpapers: twoLocalRecords.map(({ id, name }) => ({ id, name })),
+        onlineWallpapers: twoBingRecords.map(({ id, dateKey, hasData, fetchedAt }) => ({ id, dateKey, hasData, fetchedAt })),
+      },
+      expect: {
+        bingSwitchMode: 'fixed', bingAutoReplenish: false, localSwitchMode: 'fixed',
+        bingRotationOrder: 'random', localRotationOrder: 'random',
+        bingLastRotationAt: 0, localLastRotationAt: 0,
+      },
+    },
+    {
+      name: '24h + autoDaily=true (viewing Bing)',
+      v1: {
+        revision: 3, bgMode: 'wallpaper', wallpaperSource: 'bing', bingEnabled: true,
+        wallpaperRotation: '24h', wallpaperRotationMode: 'random', bingAutoDaily: true,
+        lastWallpaperRotationAt: prevTick, activeBingDateKey: '20261223', bingLastSyncDate: '20261222',
+        activeWallpaperId: 'loc-1', wallpapers: twoLocalRecords.map(({ id, name }) => ({ id, name })),
+        onlineWallpapers: twoBingRecords.map(({ id, dateKey, hasData, fetchedAt }) => ({ id, dateKey, hasData, fetchedAt })),
+      },
+      expect: {
+        bingSwitchMode: 'timed', bingAutoReplenish: true, localSwitchMode: 'timed',
+        bingRotationInterval: '24h', localRotationInterval: '24h',
+        bingRotationOrder: 'random', localRotationOrder: 'random',
+        bingLastRotationAt: prevTick, localLastRotationAt: 0,
+      },
+    },
+    {
+      name: '24h + autoDaily=false (viewing Local)',
+      v1: {
+        revision: 3, bgMode: 'wallpaper', wallpaperSource: 'local', bingEnabled: true,
+        wallpaperRotation: '24h', wallpaperRotationMode: 'sequence', bingAutoDaily: false,
+        lastWallpaperRotationAt: prevTick, activeBingDateKey: '20261223', bingLastSyncDate: '20261222',
+        activeWallpaperId: 'loc-1', wallpapers: twoLocalRecords.map(({ id, name }) => ({ id, name })),
+        onlineWallpapers: twoBingRecords.map(({ id, dateKey, hasData, fetchedAt }) => ({ id, dateKey, hasData, fetchedAt })),
+      },
+      expect: {
+        bingSwitchMode: 'timed', bingAutoReplenish: false, localSwitchMode: 'timed',
+        bingRotationInterval: '24h', localRotationInterval: '24h',
+        bingLastRotationAt: 0, localLastRotationAt: prevTick,
+      },
+    },
+    {
+      name: '24h + autoDaily=false (color mode, neither inherits timer)',
+      v1: {
+        revision: 3, bgMode: 'color', wallpaperSource: 'local', bingEnabled: false,
+        wallpaperRotation: '24h', wallpaperRotationMode: 'sequence', bingAutoDaily: false,
+        lastWallpaperRotationAt: prevTick, activeBingDateKey: '', bingLastSyncDate: '',
+        activeWallpaperId: 'loc-1', wallpapers: [twoLocalRecords[0]].map(({ id, name }) => ({ id, name })),
+        onlineWallpapers: [],
+      },
+      expect: {
+        bgMode: 'color', bingEnabled: false,
+        bingSwitchMode: 'timed', bingAutoReplenish: false, localSwitchMode: 'timed',
+        bingRotationInterval: '24h', localRotationInterval: '24h',
+        bingLastRotationAt: 0, localLastRotationAt: 0,
+      },
+    },
+    {
+      name: 'corrupted legacy values + unknown auth must not expand networking',
+      v1: {
+        revision: 3, bgMode: 'wallpaper', wallpaperSource: 'bing', bingEnabled: true,
+        wallpaperRotation: 'corrupt-interval', wallpaperRotationMode: 'bad', bingAutoDaily: 'yes',
+        lastWallpaperRotationAt: 'not-a-number', activeBingDateKey: '20261223', bingLastSyncDate: 'bad-date',
+        activeWallpaperId: '', wallpapers: [], onlineWallpapers: [],
+      },
+      bingEnabledPref: { value: undefined, version: '__corrupt_field__', failed: true },
+      expect: {
+        bingEnabled: false, bgMode: 'color', wallpaperSource: 'local',
+        bingSwitchMode: 'fixed', bingAutoReplenish: false, localSwitchMode: 'fixed',
+        bingLastRotationAt: 0, localLastRotationAt: 0,
+      },
+    },
+  ];
+
+  for (const tc of matrix) {
+    const h = makeHarness({
+      initialV1Library: tc.v1,
+      initialOnlineRecords: twoBingRecords,
+      initialLocalRecords: twoLocalRecords,
+      bingEnabledPref: tc.bingEnabledPref || { value: tc.v1.bingEnabled, version: 'v1', failed: false },
+      nowMs: now,
+    });
+    // Concurrent dual-tab initialization must migrate once and stay idempotent on reopen
+    const [s1, s2] = await Promise.all([h.createClient().initialize('旧壁纸'), h.createClient().initialize('旧壁纸')]);
+    const s3 = await h.createClient().initialize('旧壁纸');
+    assert.strictEqual(s1.schemaVersion, 2, `${tc.name}: schemaVersion must be 2`);
+    assert.strictEqual(s2.revision, s1.revision, `${tc.name}: concurrent init must not double-migrate`);
+    assert.strictEqual(s3.revision, s1.revision, `${tc.name}: reopen must not double-migrate`);
+    assert.strictEqual(Object.hasOwn(s1, 'wallpaperRotation'), false, `${tc.name}: legacy wallpaperRotation must be removed`);
+    assert.strictEqual(Object.hasOwn(s1, 'bingAutoDaily'), false, `${tc.name}: legacy bingAutoDaily must be removed`);
+    for (const [k, v] of Object.entries(tc.expect)) {
+      assert.strictEqual(s1[k], v, `${tc.name}: expected ${k}=${JSON.stringify(v)}, got ${JSON.stringify(s1[k])}`);
+    }
+  }
+
+  // Pause & resume on < 2 local wallpapers + deleting last local wallpaper falls back to color without enabling Bing
+  {
+    const h = makeHarness({ nowMs: now, isChromeStore: true });
+    const a = h.createClient();
+    await a.initialize('旧壁纸');
+    await a.addWallpaper({ id: 'l1', name: '1.png', sourcePath: '1.png', data: 'data:image/png;base64,AAAA' }, null, true);
+    await a.addWallpaper({ id: 'l2', name: '2.png', sourcePath: '2.png', data: 'data:image/png;base64,BBBB' }, null, false);
+    await a.setLocalSwitchConfig({ localSwitchMode: 'timed', localRotationInterval: '1h', localRotationOrder: 'random' });
+    let lib = await a.getLibrary();
+    assert.strictEqual(lib.localSwitchMode, 'timed');
+    assert(lib.localLastRotationAt > 0, 'Timed local rotation with 2 images must have active timer');
+
+    // Delete down to 1 image -> pauses timer while preserving timed/1h/random preferences
+    await a.removeWallpapers(['l2']);
+    lib = await a.getLibrary();
+    assert.strictEqual(lib.wallpapers.length, 1);
+    assert.strictEqual(lib.localSwitchMode, 'timed', 'Pause must preserve localSwitchMode=timed');
+    assert.strictEqual(lib.localRotationInterval, '1h');
+    assert.strictEqual(lib.localRotationOrder, 'random');
+    assert.strictEqual(lib.localLastRotationAt, 0, 'Pause (<2 images) must clear timer');
+
+    // Add 2nd image back -> resumes timer from recovery timestamp
+    h.advanceMs(60_000);
+    await a.addWallpaper({ id: 'l3', name: '3.png', sourcePath: '3.png', data: 'data:image/png;base64,CCCC' }, null, false);
+    lib = await a.getLibrary();
+    assert.strictEqual(lib.wallpapers.length, 2);
+    assert.strictEqual(lib.localLastRotationAt, now + 60_000, 'Recovering to 2 images must restart timer');
+
+    // Delete all remaining local wallpapers -> falls back to color without enabling Bing
+    await a.removeWallpapers(['l1', 'l3']);
+    lib = await a.getLibrary();
+    assert.strictEqual(lib.wallpapers.length, 0);
+    assert.strictEqual(lib.bgMode, 'color', 'Deleting last local wallpaper must fall back to solid color');
+    assert.strictEqual(lib.bingEnabled, false, 'Deleting last local wallpaper must never auto-enable Bing');
+  }
+
+  // Hibernation over multiple periods rotates strictly once and restarts from actual switch time
+  {
+    const h = makeHarness({ nowMs: now, isChromeStore: true });
+    const a = h.createClient();
+    await a.initialize('旧壁纸');
+    await a.addWallpaper({ id: 'h1', name: '1.png', sourcePath: '1.png', data: 'data:image/png;base64,AAAA' }, null, true);
+    await a.addWallpaper({ id: 'h2', name: '2.png', sourcePath: '2.png', data: 'data:image/png;base64,BBBB' }, null, false);
+    await a.addWallpaper({ id: 'h3', name: '3.png', sourcePath: '3.png', data: 'data:image/png;base64,CCCC' }, null, false);
+    await a.setLocalSwitchConfig({ localSwitchMode: 'timed', localRotationInterval: '1h', localRotationOrder: 'sequence' });
+    const wakeTime = now + 5 * 60 * 60 * 1000; // slept 5 cycles
+    const [rA, rB] = await Promise.all([a.rotateIfDue(wakeTime), h.createClient().rotateIfDue(wakeTime)]);
+    assert.strictEqual(Number(rA.changed) + Number(rB.changed), 1, 'Two tabs waking simultaneously must commit strictly once');
+    const lib = await a.getLibrary();
+    assert.strictEqual(lib.activeWallpaperId, 'h2', 'Multi-cycle hibernation must advance strictly one step');
+    assert.strictEqual(lib.localLastRotationAt, wakeTime, 'Timer must restart from actual switch time');
+  }
+
+  // PR #35 P1 & P2 (#3) regressions:
+  // 1) Empty activeBingDateKey initializes on first cached asset / useSource('bing') / initialize() while staying empty for metadata-only
+  // 2) rotateIfDue does NOT bump bingSelectionVersion so an in-flight manual uncached pick is not rejected as stale
+  {
+    const h = makeHarness({ nowMs: now, isChromeStore: false });
+    const a = h.createClient();
+    await a.initialize('旧壁纸');
+    await a.setBingConfig({
+      bingEnabled: true,
+      bingHasEverEnabled: true,
+      bgMode: 'wallpaper',
+      wallpaperSource: 'bing',
+      bingSwitchMode: 'timed',
+      bingRotationInterval: '1h',
+      bingRotationOrder: 'random',
+      activeBingDateKey: '',
+    });
+    // Metadata-only upsert must keep activeBingDateKey empty
+    await a.upsertOnlineWallpapers([
+      { id: 'bing:20261223', provider: 'bing', dateKey: '20261223', title: 'D0', imageUrl: 'https://www.bing.com/d0.jpg' },
+      { id: 'bing:20261222', provider: 'bing', dateKey: '20261222', title: 'D1', imageUrl: 'https://www.bing.com/d1.jpg' },
+      { id: 'bing:20261221', provider: 'bing', dateKey: '20261221', title: 'D2', imageUrl: 'https://www.bing.com/d2.jpg' },
+    ], { syncDate: '20261223' });
+    let lib = await a.getLibrary();
+    assert.strictEqual(lib.activeBingDateKey, '', 'Metadata-only Bing upsert must keep activeBingDateKey empty');
+
+    // First cached image initializes activeBingDateKey; second preserves it, starts timer, and excludes it from random queue
+    await a.setOnlineWallpaperAsset('bing:20261223', {
+      data: 'data:image/png;base64,AAAA',
+      thumbnail: 'data:image/png;base64,AAAA',
+      brightness: 0.5,
+      complexity: 0.2,
+    });
+    lib = await a.getLibrary();
+    assert.strictEqual(lib.activeBingDateKey, '20261223', 'First cached Bing image must initialize empty activeBingDateKey');
+
+    await a.setOnlineWallpaperAsset('bing:20261222', {
+      data: 'data:image/png;base64,BBBB',
+      thumbnail: 'data:image/png;base64,BBBB',
+      brightness: 0.5,
+      complexity: 0.2,
+    });
+    lib = await a.getLibrary();
+    assert.strictEqual(lib.activeBingDateKey, '20261223', 'Second cached Bing image must not overwrite initialized activeBingDateKey');
+    assert(lib.bingLastRotationAt > 0, 'Reaching 2 cached Bing images in timed mode must start rotation timer');
+    assert.deepStrictEqual(lib.bingRandomQueue, ['20261222'], 'Initial random queue must exclude initialized activeBingDateKey');
+
+    // Simulate background rotateIfDue firing while user's uncached pick (20261221) is downloading
+    const expectedSelectionVersion = lib.bingSelectionVersion;
+    const rotated = await a.rotateIfDue(lib.bingLastRotationAt + 2 * 60 * 60 * 1000);
+    assert.strictEqual(rotated.changed, true);
+    assert.strictEqual(rotated.state.activeBingDateKey, '20261222');
+    assert.strictEqual(rotated.state.bingSelectionVersion, expectedSelectionVersion, 'Bing rotateIfDue must NOT bump bingSelectionVersion');
+
+    // User's uncached pick finishes downloading and commits cleanly using pre-rotation expectedSelectionVersion
+    await a.setOnlineWallpaperAsset('bing:20261221', {
+      data: 'data:image/png;base64,CCCC',
+      thumbnail: 'data:image/png;base64,CCCC',
+      brightness: 0.5,
+      complexity: 0.2,
+    });
+    const pickCommit = await a.selectBingWallpaper('20261221', {
+      localDateKey: '20261223',
+      now: now + 2 * 60 * 60 * 1000,
+      expectedSelectionVersion,
+    });
+    assert.strictEqual(pickCommit.changed, true, 'User Bing pick must not be rejected as stale after background rotateIfDue');
+    assert.strictEqual(pickCommit.state.activeBingDateKey, '20261221');
+
+    // Verify useSource('bing') and initialize() backfill empty activeBingDateKey when cached items exist
+    await a.addWallpaper({ id: 'loc-p1', name: 'loc.png', sourcePath: 'loc.png', data: 'data:image/png;base64,DDDD' }, null, false);
+    await a.useSource('local');
+    const rawState = h.dbStores.get('library').records.get('state');
+    rawState.activeBingDateKey = '';
+    rawState.bingRandomQueue = [];
+    const switchedToBing = await a.useSource('bing');
+    assert.strictEqual(switchedToBing.state.activeBingDateKey, '20261223', 'useSource(bing) must initialize empty activeBingDateKey from first cached item');
+    assert.strictEqual(switchedToBing.state.bingRandomQueue.includes('20261223'), false, 'useSource(bing) random queue must exclude initialized activeBingDateKey');
+
+    const rawState2 = h.dbStores.get('library').records.get('state');
+    rawState2.activeBingDateKey = '';
+    const normalizedOnReopen = await h.createClient().initialize('旧壁纸');
+    assert.strictEqual(normalizedOnReopen.activeBingDateKey, '20261223', 'initialize() must backfill empty activeBingDateKey when cached items exist');
+  }
 }
 
 async function assertStartupPreviewAndPreload() {
@@ -2962,8 +3929,9 @@ async function main() {
   assertI18nInterpolation();
   assertChromeStoreEngineDefaultI18n();
   assertNoLocalAbsolutePaths();
-  assertBingProviderSecurity();
+  await assertBingProviderSecurity();
   await assertBingLibraryRotation();
+  await assertIssue34MigrationAndRules();
   await assertStartupPreviewAndPreload();
   assertOnboardingLogic();
   assertWallpaperHoverPolarityLock();

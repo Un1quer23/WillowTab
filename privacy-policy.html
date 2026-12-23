@@ -53,8 +53,8 @@
   <li data-i18n="privacy.section2_2.li4">字体、阴影、全局遮罩强度、可读性保护、搜索框玻璃风格、标签页标题、时钟样式、搜索框标语及引导状态等界面偏好</li>
   <li data-i18n="privacy.section2_2.li5">显示模式偏好（跟随系统 / 深色 / 浅色）</li>
   <li data-i18n="privacy.section2_2.li6">当前选择的搜索引擎和搜索联想开关</li>
-  <li data-i18n="privacy.section2_2.li7">当前壁纸和壁纸轮播设置</li>
-  <li data-i18n="privacy.section2_2.li8">必应每日壁纸开关、最近缓存图片（未收藏至本地库时最多保留 14 天）以及标题和出处元数据</li>
+  <li data-i18n="privacy.section2_2.li7">必应壁纸与本地壁纸库各自的当前选图、换图方式（每日一图 / 定时轮播 / 固定壁纸）、切换间隔、轮播顺序与计时记录</li>
+  <li data-i18n="privacy.section2_2.li8">必应壁纸总开关、标题与出处元数据，以及最近缓存图片（未收藏至本地库的普通缓存保留 14 天后自动清理；仅必应当前选中的一张图片例外，包含固定壁纸与离线回退图且切换至本地壁纸时仍保留选择，改选其他图片或关闭必应壁纸后该例外解除，已过期缓存随即清理；不会自动复制进本地壁纸库）</li>
 </ul>
 <p data-i18n="privacy.section2_2.p2">你可以通过卸载本扩展，或使用浏览器提供的扩展数据或网站数据清理功能，删除上述本地信息；具体可用方式取决于你使用的浏览器。</p>
 
@@ -65,13 +65,13 @@
 <p data-i18n="privacy.section3_1.p">当搜索联想开启时，你在搜索框中输入的关键词会直接发送到当前选择的搜索引擎（Google、百度、Bing 或 DuckDuckGo）以获取自动补全建议。通用版默认开启搜索联想，可在设置中关闭；Chrome Web Store 版默认关闭，只有在你主动开启并授权相应主机权限后才会请求建议接口。提交搜索时，支持“浏览器默认”的版本会通过浏览器的默认搜索服务提交查询；手动选择其他搜索引擎时，关键词会直接发送到该搜索服务。WillowTab 不会主动附加账户标识或设备 ID；所选搜索服务仍会接收查询词以及完成 HTTPS 请求所需的常规网络信息（例如 IP 地址和浏览器请求头），并按照其自身的隐私政策处理这些信息。</p>
 
 <h3 data-i18n="privacy.section3_2.title">3.2 必应每日壁纸</h3>
-<p data-i18n="privacy.section3_2.p">通用版默认开启必应每日壁纸，可在设置中随时关闭；Chrome Web Store 版默认关闭，只有在你主动开启并授权 www.bing.com 可选主机权限后才会发起请求。开启后，扩展会直接向 https://www.bing.com 请求最近 8 天的壁纸元数据及图片并缓存在本地 IndexedDB（开启每日自动更新时每个本地自然日最多自动同步一次壁纸列表，未缓存完的当期壁纸图片会在后续打开新标签页时继续补齐，或在你点击“刷新”时拉取）。必应服务器会接收完成 HTTPS 请求所需的常规网络信息（如 IP 地址、请求头与语言区域 mkt 参数），其处理适用微软必应的隐私政策。WillowTab 不经过任何开发者中转服务器；关闭该功能后不再发起请求，Chrome Web Store 版还会自动撤销 www.bing.com 权限。</p>
+<p data-i18n="privacy.section3_2.p">通用版在满足全新安装条件时默认开启必应壁纸并采用「每日一图」，尊重已有本地壁纸、纯色背景或显式关闭的选择，也可在设置中随时关闭；Chrome Web Store 版默认关闭，只有在你主动开启并授予 www.bing.com / cn.bing.com 可选主机权限后才会发起请求。仅在当前正在展示必应壁纸且已授权、同时换图方式为「每日一图」或已开启「自动补充最新壁纸」的「定时轮播」时，扩展才会向 https://www.bing.com 或 https://cn.bing.com 自动请求最近 8 天的壁纸元数据及图片并缓存在本地 IndexedDB（每个本地自然日最多自动同步一次壁纸列表，未缓存完的当期壁纸图片会在后续打开可见新标签页时继续补齐）；切换到本地壁纸、纯色背景、「固定壁纸」或关闭自动补图的「定时轮播」时不会发起自动请求，但在总开关开启且已授权时仍可通过点击「刷新图库」或点选未缓存图片主动拉取。必应服务器会接收完成 HTTPS 请求所需的常规网络信息（如 IP 地址、请求头与语言区域 mkt 参数），其处理适用微软必应的隐私政策。WillowTab 不经过任何开发者中转服务器；关闭该功能后不再发起请求，Chrome Web Store 版还会自动撤销必应主机权限。</p>
 
 <h2 data-i18n="privacy.section4.title">四、权限说明</h2>
 <p data-i18n="privacy.section4.p">本扩展在浏览器中声明了以下权限，均仅用于实现核心功能：</p>
 <ul>
   <li data-i18n-html="privacy.section4.li1"><strong>新标签页覆盖（newtab）</strong>：用于替换浏览器默认新标签页，显示 WillowTab 界面。</li>
-  <li data-i18n-html="privacy.section4.li2"><strong>主机权限（host_permissions / optional_host_permissions）</strong>：用于在用户开启对应功能时请求搜索引擎的搜索建议接口以及必应（www.bing.com）每日壁纸。通用版在清单中声明对应主机权限并通过设置开关控制；Chrome Web Store 版使用可选主机权限，仅在主动开启对应功能时请求，关闭后会立即撤销。</li>
+  <li data-i18n-html="privacy.section4.li2"><strong>主机权限（host_permissions / optional_host_permissions）</strong>：用于在用户开启对应功能时请求搜索引擎的搜索建议接口以及必应（www.bing.com / cn.bing.com）每日壁纸。通用版在清单中声明对应主机权限并通过设置开关控制；Chrome Web Store 版使用可选主机权限，仅在主动开启对应功能时请求，关闭后会立即撤销。</li>
   <li data-i18n-html="privacy.section4.li3"><strong>搜索权限（search，仅 Chrome Web Store 版）</strong>：用于通过浏览器的搜索 API 将查询词提交给当前配置的默认搜索服务，并在当前标签页打开结果。</li>
 </ul>
 
@@ -79,7 +79,7 @@
 <ul>
   <li data-i18n-html="privacy.section5.li1">本扩展<strong>不集成</strong>任何第三方统计分析 SDK、广告联盟、用户画像或行为跟踪服务。</li>
   <li data-i18n="privacy.section5.li2">搜索建议请求直接发往各搜索引擎的公开 API 接口，各搜索引擎的隐私政策请参见其官方网站。</li>
-  <li data-i18n-html="privacy.section5.li3">开启必应每日壁纸时，壁纸图片与出处信息直接来自微软必应公开接口（<code>www.bing.com</code>），图片版权归其各自版权方所有。</li>
+  <li data-i18n-html="privacy.section5.li3">开启必应每日壁纸时，壁纸图片与出处信息直接来自微软必应公开接口（<code>www.bing.com</code> / <code>cn.bing.com</code>），图片版权归其各自版权方所有。</li>
 </ul>
 <p data-i18n="privacy.section5.limitedUse">WillowTab 严格仅将相关信息用于提供单一用途的新标签页核心功能，并遵守《Chrome 应用商店用户数据政策》（Chrome Web Store User Data Policy），包括其中的有限使用（Limited Use）要求：我们不会向第三方出售用户数据，也不会将任何信息用于个性化广告定向、数据经纪、信用评估或贷款决策。</p>
 
