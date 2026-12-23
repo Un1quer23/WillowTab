@@ -187,6 +187,11 @@ function assertRuntimeWiring() {
     assert.doesNotMatch(settingsPanel, /clockSubtitleMode|showGreeting/, `${label} settings-panel must not retain removed clock subtitle state`);
     assert.match(settingsPanel, /setSettingsCategory/);
     assert.match(settingsPanel, /onboarding-replay-btn/);
+    assert.match(
+      settingsPanel,
+      /function flushSettings\([\s\S]*?showToast\(t\('error\.settingsSaveFailed'\),\s*\{\s*isError:\s*true\s*\}\)/,
+      `${label} settings-panel flushSettings must pass { isError: true } on save error`,
+    );
     assert.doesNotMatch(settingsPanel, /reconcileWallpaperStorage|serializeSettings|fontOptions\.innerHTML|clock-open-btn|radiusOptions|applyRadius/);
 
     const wallpaperBing = fs.readFileSync(path.join(root, prefix, 'js', 'modules', 'wallpaper-bing.js'), 'utf8');
@@ -776,6 +781,13 @@ function assertI18nInterpolation() {
     i18n.t('bing.permissionDescGeneric'),
     '当前已关闭。开启后将直接从 www.bing.com 获取最近 8 天的必应每日壁纸并缓存到本地，断网时仍可展示。',
   );
+  // Replacement pattern characters ($&, $$, $`, $') must be interpolated literally
+  const specialName = "scene_$&_$$_$`_$'.avif";
+  assert.strictEqual(
+    i18n.t('wallpaper.use', { name: specialName }),
+    `使用壁纸 ${specialName}`,
+    'i18n interpolation must not expand JS replacement tokens like $&, $$, $`, or $\'',
+  );
 }
 
 function assertChromeStoreEngineDefaultI18n() {
@@ -883,6 +895,7 @@ function assertBingProviderSecurity() {
     window: { __willowPreferences: { isChromeStore: false } },
     compressImage: async () => { throw new Error('unused'); },
     analyzeWallpaperImage: async () => { throw new Error('unused'); },
+    getTargetWallpaperMaxEdge: () => 1920,
   };
   vm.runInNewContext(source, sandbox, { filename: 'js/modules/wallpaper-providers/bing.js' });
 
@@ -1217,6 +1230,395 @@ function assertReadabilityStrengthNormalization() {
   sandbox.document.body.dataset.wallpaperTimeTone = 'dark';
   theme.applyWallpaperClockShadow(25);
   assert(styleMap.get('--text-shadow-time').includes('rgba(255,255,255,0.780)'), 'runtime dark tone fallback must use white shadow');
+}
+
+function assertPreferencesToleranceAndNormalization() {
+  const prefsSource = fs.readFileSync(path.join(root, 'js', 'preferences.js'), 'utf8');
+  const themeSource = fs.readFileSync(path.join(root, 'js', 'theme.js'), 'utf8');
+
+  // 1) Corrupted per-field JSON and clearMigratedWallpaperData write errors must not throw
+  const store = new Map();
+  let throwOnSet = false;
+  const createSandbox = (ls) => {
+    const styleMap = new Map();
+    const sb = {
+      Date,
+      Math,
+      JSON,
+      Number,
+      String,
+      Object,
+      Array,
+      Set,
+      crypto: { randomUUID: () => 'uuid-p2' },
+      localStorage: ls,
+      document: {
+        documentElement: {
+          dataset: {},
+          style: {
+            getPropertyValue(k) { return styleMap.get(k) || ''; },
+            setProperty(k, v) { styleMap.set(k, String(v)); },
+            removeProperty(k) { styleMap.delete(k); },
+          },
+          setAttribute() {},
+          removeAttribute() {},
+          getAttribute() { return 'light'; },
+          hasAttribute() { return false; },
+        },
+        body: { dataset: {} },
+        getElementById() { return null; },
+        addEventListener() {},
+      },
+      window: {
+        matchMedia() { return { matches: false, addEventListener() {} }; },
+        addEventListener() {},
+        __wallpaperAssets: {
+          readStartupLibrary() {
+            return {
+              bgMode: 'wallpaper',
+              activeStartupId: 'w1',
+              activeWallpaperId: 'w1',
+              wallpapers: [{ id: 'w1', brightness: 0.4 }],
+            };
+          },
+          getStartupPreview() { return ''; },
+          preload() {},
+        },
+      },
+    };
+    sb.window.window = sb.window;
+    sb._styleMap = styleMap;
+    return sb;
+  };
+
+  store.set('newtab-settings', JSON.stringify({
+    clockStyle: 'serif',
+    overlayStrength: 88,
+    shadowStrength: 17,
+    wallpaper: 'data:image/png;base64,AAAA',
+  }));
+  store.set('newtab-setting:clockStyle', '{corrupt-json');
+  store.set('newtab-setting:overlayStrength', JSON.stringify({ value: 73, version: 'v1' }));
+  store.set('newtab-setting:shadowStrength', JSON.stringify({ value: -12, version: 'v2' }));
+
+  const corruptSb = createSandbox({
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) {
+      if (throwOnSet) throw new Error('QuotaExceededError');
+      store.set(k, String(v));
+    },
+    removeItem(k) { store.delete(k); },
+  });
+  vm.runInNewContext(prefsSource, corruptSb, { filename: 'js/preferences.js' });
+  const prefs = corruptSb.window.__willowPreferences;
+
+  // Corrupted per-field JSON falls back cleanly to legacy entry
+  assert.strictEqual(prefs.readEntry('clockStyle').value, 'serif');
+  assert.strictEqual(prefs.readEntry('overlayStrength').value, 50, 'overlayStrength > 50 must clamp to 50');
+  assert.strictEqual(prefs.readEntry('shadowStrength').value, 0, 'shadowStrength < 0 must clamp to 0');
+
+  // Unstepped & invalid values normalize to [0, 50] step 5 with defaults 5 / 20
+  assert.strictEqual(prefs.normalizeOverlayStrength(undefined), 5);
+  assert.strictEqual(prefs.normalizeOverlayStrength(''), 5);
+  assert.strictEqual(prefs.normalizeOverlayStrength('bad'), 5);
+  assert.strictEqual(prefs.normalizeOverlayStrength(-5), 0);
+  assert.strictEqual(prefs.normalizeOverlayStrength(17), 15);
+  assert.strictEqual(prefs.normalizeOverlayStrength(18), 20);
+  assert.strictEqual(prefs.normalizeOverlayStrength(120), 50);
+
+  assert.strictEqual(prefs.normalizeShadowStrength(undefined), 20);
+  assert.strictEqual(prefs.normalizeShadowStrength(''), 20);
+  assert.strictEqual(prefs.normalizeShadowStrength(NaN), 20);
+  assert.strictEqual(prefs.normalizeShadowStrength(-10), 0);
+  assert.strictEqual(prefs.normalizeShadowStrength(22), 20);
+  assert.strictEqual(prefs.normalizeShadowStrength(23), 25);
+  assert.strictEqual(prefs.normalizeShadowStrength(99), 50);
+
+  // Writes normalize before persisting
+  prefs.write('overlayStrength', 73);
+  assert.strictEqual(JSON.parse(store.get('newtab-setting:overlayStrength')).value, 50);
+  prefs.write('shadowStrength', 17);
+  assert.strictEqual(JSON.parse(store.get('newtab-setting:shadowStrength')).value, 15);
+
+  // clearMigratedWallpaperData catches storage write failure cleanly
+  throwOnSet = true;
+  assert.doesNotThrow(() => prefs.clearMigratedWallpaperData());
+  throwOnSet = false;
+
+  // theme.js startup consumes normalized overlayStrength (<= 0.5) & shadowStrength
+  vm.runInNewContext(themeSource, corruptSb, { filename: 'js/theme.js' });
+  assert.strictEqual(corruptSb._styleMap.get('--startup-overlay-strength'), '0.5');
+
+  // 2) SecurityError from localStorage must not crash preferences.js or theme.js initialization
+  const secErr = Object.assign(new Error('Access denied'), { name: 'SecurityError' });
+  const secSb = createSandbox({
+    getItem() { throw secErr; },
+    setItem() { throw secErr; },
+    removeItem() { throw secErr; },
+  });
+  assert.doesNotThrow(() => {
+    vm.runInNewContext(prefsSource, secSb, { filename: 'js/preferences.js' });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(secSb.window.__willowPreferences.readEntry('bingEnabled'))), { version: '' });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(secSb.window.__willowPreferences.read())), {});
+    secSb.window.__willowPreferences.clearMigratedWallpaperData();
+    vm.runInNewContext(themeSource, secSb, { filename: 'js/theme.js' });
+  }, 'SecurityError from localStorage must not abort startup');
+}
+
+function assertWallpaperImportHelpers() {
+  const gallerySource = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-gallery.js'), 'utf8');
+  const viewSource = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-view.js'), 'utf8');
+
+  assert.match(gallerySource, /compressImage\(dataUrl,\s*getTargetWallpaperMaxEdge\(\)\)/, 'Local wallpaper import must use shared getTargetWallpaperMaxEdge()');
+  const isWallFnMatch = gallerySource.match(/function isWallpaperFile\(file\)\s*\{[\s\S]*?\}/);
+  assert(isWallFnMatch, 'isWallpaperFile helper not found in wallpaper-gallery.js');
+  const isWallpaperFile = vm.runInNewContext(`(${isWallFnMatch[0]})`, {});
+  assert.strictEqual(isWallpaperFile({ name: 'photo.avif', type: '' }), true, 'No-MIME .avif must be accepted');
+  assert.strictEqual(isWallpaperFile({ name: 'PHOTO.AVIF', type: '' }), true, 'Uppercase .AVIF must be accepted');
+  assert.strictEqual(isWallpaperFile({ name: 'photo.webp', type: '' }), true);
+  assert.strictEqual(isWallpaperFile({ name: 'notes.txt', type: '' }), false);
+  assert.strictEqual(isWallpaperFile({ name: 'blob-no-ext', type: 'image/avif' }), true);
+
+  const edgeFnMatch = viewSource.match(/export function getTargetWallpaperMaxEdge\(\)\s*\{[\s\S]*?\}/);
+  assert(edgeFnMatch, 'getTargetWallpaperMaxEdge helper not found in wallpaper-view.js');
+  const edgeCode = `(${edgeFnMatch[0].replace(/^export\s+/, '')})`;
+  assert.strictEqual(vm.runInNewContext(edgeCode, { screen: { width: 1366, height: 768 }, devicePixelRatio: 1 })(), 1920);
+  assert.strictEqual(vm.runInNewContext(edgeCode, { screen: { width: 1280, height: 800 }, devicePixelRatio: 2 })(), 2560);
+  assert.strictEqual(vm.runInNewContext(edgeCode, { screen: { width: 2560, height: 1440 }, devicePixelRatio: 2 })(), 3840);
+}
+
+async function assertBingResumeAndCompliance() {
+  const bingModuleSource = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-bing.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?;\r?\n/gm, '')
+    .replace(/\bexport\s+(?=(const|function)\b)/g, '');
+
+  function createHarness({ initialSettings, failDownloads = false }) {
+    let now = 1_766_400_000_000;
+    const today = '20261223';
+    const sessionMap = new Map();
+    const calls = { fetchFeed: 0, downloads: [], locks: 0 };
+    const settings = structuredClone(initialSettings);
+
+    const applyLibrary = (next) => {
+      if (next) Object.assign(settings, structuredClone(next));
+    };
+    const wallpaperAssets = {
+      async getLibrary() { return structuredClone(settings); },
+      async setOnlineWallpaperAsset(id, asset) {
+        const target = settings.onlineWallpapers.find((item) => item.id === id);
+        if (target) {
+          target.hasData = true;
+          target.brightness = asset.brightness;
+          target.complexity = asset.complexity;
+        }
+        return { changed: true, state: structuredClone(settings) };
+      },
+      async upsertOnlineWallpapers(items, opts = {}) {
+        settings.onlineWallpapers = items.map((item) => ({ ...item, hasData: false }));
+        if (opts.syncDate) settings.bingLastSyncDate = opts.syncDate;
+        if (opts.activateDateKey) settings.activeBingDateKey = opts.activateDateKey;
+        return { changed: true, state: structuredClone(settings) };
+      },
+      async setBingConfig(patch) {
+        Object.assign(settings, patch);
+        return { changed: true, state: structuredClone(settings) };
+      },
+      getCachedThumbnail() { return ''; },
+      isSafeImageDataUrl() { return true; },
+    };
+
+    const bingWallpaperProvider = {
+      async hasPermission() { return true; },
+      async fetchFeed() {
+        calls.fetchFeed += 1;
+        return [
+          { id: `bing:${today}`, provider: 'bing', dateKey: today, title: 'Today', imageUrl: 'https://www.bing.com/t0.jpg' },
+          { id: 'bing:20261222', provider: 'bing', dateKey: '20261222', title: 'Prev', imageUrl: 'https://www.bing.com/t1.jpg' },
+        ];
+      },
+      async downloadImage(item) {
+        calls.downloads.push(item.id);
+        if (harness.failDownloads) {
+          throw new Error('Network unavailable');
+        }
+        return {
+          data: 'data:image/webp;base64,AAAA',
+          thumbnail: 'data:image/webp;base64,AAAA',
+          brightness: 0.5,
+          complexity: 0.2,
+        };
+      },
+    };
+
+    const sb = {
+      Date: class extends Date {
+        constructor(...args) { super(...(args.length ? args : [now])); }
+        static now() { return now; }
+      },
+      Math,
+      JSON,
+      Map,
+      Set,
+      Array,
+      Object,
+      Number,
+      String,
+      Promise,
+      AbortController,
+      IntersectionObserver: class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+      sessionStorage: {
+        getItem(k) { return sessionMap.has(k) ? sessionMap.get(k) : null; },
+        setItem(k, v) { sessionMap.set(k, String(v)); },
+        removeItem(k) { sessionMap.delete(k); },
+      },
+      navigator: {
+        locks: {
+          async request(_name, fn) {
+            calls.locks += 1;
+            return fn();
+          },
+        },
+      },
+      document: {
+        documentElement: { lang: 'zh-CN' },
+        getElementById() { return null; },
+      },
+      window: {
+        __i18n: { lang: 'zh-CN' },
+        __willowPreferences: {
+          isChromeStore: false,
+          readEntry(field) {
+            return { value: field === 'bingEnabled' ? true : undefined, version: 'v1' };
+          },
+          subscribe() {},
+        },
+        __wallpaperAssets: wallpaperAssets,
+      },
+      BING_HOST_PATTERN: 'https://www.bing.com/*',
+      bingWallpaperProvider,
+      getLocalDateKey: () => today,
+      showToast() {},
+    };
+    sb.globalThis = sb;
+    vm.runInNewContext(bingModuleSource, sb, { filename: 'js/modules/wallpaper-bing.js' });
+    const api = sb.initWallpaperBing({
+      settings,
+      t: (k) => k,
+      ensureLibrary: async () => settings,
+      applyLibrary,
+      updateLibrary: async (fn) => {
+        const res = await fn();
+        if (res?.state) applyLibrary(res.state);
+        return res;
+      },
+      onSyncUI() {},
+      panel: { hidden: true, classList: { contains: () => false } },
+    });
+    const harness = {
+      api,
+      settings,
+      calls,
+      failDownloads,
+      advanceMs(ms) { now += ms; },
+    };
+    return harness;
+  }
+
+  // Case 1: bingAutoDaily=true, bingLastSyncDate===today, partial cache -> resume missing under withBingLock without refetching feed JSON
+  const c1 = createHarness({
+    initialSettings: {
+      bgMode: 'wallpaper',
+      wallpaperSource: 'bing',
+      bingEnabled: true,
+      bingAutoDaily: true,
+      bingLastSyncDate: '20261223',
+      activeBingDateKey: '20261223',
+      wallpapers: [],
+      onlineWallpapers: [
+        { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: true },
+        { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
+        { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: false },
+      ],
+    },
+  });
+  await c1.api.maybeAutoSyncOnStartup();
+  assert.strictEqual(c1.calls.fetchFeed, 0, 'Resuming missing Bing images must not re-fetch feed JSON');
+  assert(c1.calls.locks >= 1, 'Resuming missing Bing images must execute inside withBingLock');
+  assert.deepStrictEqual(c1.calls.downloads, ['bing:20261222', 'bing:20261221']);
+  assert(c1.settings.onlineWallpapers.every((item) => item.hasData), 'All missing items should now be cached');
+
+  // Case 2: bingAutoDaily=true download failure triggers session backoff, then recovers after backoff expires
+  const c2 = createHarness({
+    failDownloads: true,
+    initialSettings: {
+      bgMode: 'wallpaper',
+      wallpaperSource: 'bing',
+      bingEnabled: true,
+      bingAutoDaily: true,
+      bingLastSyncDate: '20261223',
+      activeBingDateKey: '20261223',
+      wallpapers: [],
+      onlineWallpapers: [
+        { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: true },
+        { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
+        { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: false },
+      ],
+    },
+  });
+  await c2.api.maybeAutoSyncOnStartup();
+  assert.deepStrictEqual(c2.calls.downloads, ['bing:20261222'], 'Failure should break loop early and set backoff');
+  await c2.api.maybeAutoSyncOnStartup();
+  assert.strictEqual(c2.calls.downloads.length, 1, 'Immediate retry during session backoff must be suppressed');
+  c2.failDownloads = false;
+  c2.advanceMs(20_000);
+  await c2.api.maybeAutoSyncOnStartup();
+  assert.deepStrictEqual(c2.calls.downloads, ['bing:20261222', 'bing:20261222', 'bing:20261221']);
+
+  // Case 3: bingAutoDaily=false & active wallpaper already cached -> zero background fetches even if other days lack data
+  const c3 = createHarness({
+    initialSettings: {
+      bgMode: 'wallpaper',
+      wallpaperSource: 'bing',
+      bingEnabled: true,
+      bingAutoDaily: false,
+      bingLastSyncDate: '20261223',
+      activeBingDateKey: '20261223',
+      wallpapers: [],
+      onlineWallpapers: [
+        { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: true },
+        { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
+        { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: false },
+      ],
+    },
+  });
+  await c3.api.maybeAutoSyncOnStartup();
+  assert.strictEqual(c3.calls.fetchFeed, 0, 'bingAutoDaily=false must not fetch feed');
+  assert.deepStrictEqual(c3.calls.downloads, [], 'bingAutoDaily=false must not prefetch non-active images');
+
+  // Case 4: bingAutoDaily=false & active Bing wallpaper has no local data -> download ONLY active item, never non-active items
+  const c4 = createHarness({
+    initialSettings: {
+      bgMode: 'wallpaper',
+      wallpaperSource: 'bing',
+      bingEnabled: true,
+      bingAutoDaily: false,
+      bingLastSyncDate: '20261223',
+      activeBingDateKey: '20261223',
+      wallpapers: [],
+      onlineWallpapers: [
+        { id: 'bing:20261223', dateKey: '20261223', imageUrl: 'https://www.bing.com/0.jpg', hasData: false },
+        { id: 'bing:20261222', dateKey: '20261222', imageUrl: 'https://www.bing.com/1.jpg', hasData: false },
+        { id: 'bing:20261221', dateKey: '20261221', imageUrl: 'https://www.bing.com/2.jpg', hasData: false },
+      ],
+    },
+  });
+  await c4.api.maybeAutoSyncOnStartup();
+  assert.strictEqual(c4.calls.fetchFeed, 0, 'bingAutoDaily=false active download with metadata must not refetch feed');
+  assert.deepStrictEqual(c4.calls.downloads, ['bing:20261223'], 'bingAutoDaily=false must download ONLY active missing wallpaper');
 }
 
 async function assertBingLibraryRotation() {
@@ -1606,6 +2008,9 @@ async function main() {
   assertOnboardingLogic();
   assertWallpaperHoverPolarityLock();
   assertReadabilityStrengthNormalization();
+  assertPreferencesToleranceAndNormalization();
+  assertWallpaperImportHelpers();
+  await assertBingResumeAndCompliance();
   console.log('Runtime validation passed.');
 }
 

@@ -108,7 +108,10 @@
     const readabilityToken = hasExplicitStrength && Number.isFinite(numericStrength)
       ? `r${window.__willowPreferences.normalizeReadabilityStrength(numericStrength)}`
       : (readability ? 1 : 0);
-    return `${id}|${Number(overlayStrength) || 0}|${readabilityToken}|${surfaceMode || 'unified-v1'}`;
+    const normalizedOverlay = window.__willowPreferences?.normalizeOverlayStrength
+      ? window.__willowPreferences.normalizeOverlayStrength(overlayStrength)
+      : (Number(overlayStrength) || 0);
+    return `${id}|${normalizedOverlay}|${readabilityToken}|${surfaceMode || 'unified-v1'}`;
   }
 
   function getStartupAppearance(key, colorScheme) {

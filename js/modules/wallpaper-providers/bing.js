@@ -1,4 +1,4 @@
-import { analyzeWallpaperImage, compressImage } from '../wallpaper-view.js';
+import { analyzeWallpaperImage, compressImage, getTargetWallpaperMaxEdge } from '../wallpaper-view.js';
 
 export const BING_ORIGIN = 'https://www.bing.com';
 export const BING_HOST_PATTERN = 'https://www.bing.com/*';
@@ -53,14 +53,6 @@ export function normalizeBingImageItem(raw) {
     imageUrl,
     uhdImageUrl,
   };
-}
-
-function getTargetBingMaxEdge() {
-  const screenWidth = Number(globalThis.screen?.width) || 1920;
-  const screenHeight = Number(globalThis.screen?.height) || 1080;
-  const dpr = Math.max(1, Number(globalThis.devicePixelRatio) || 1);
-  const physicalLongEdge = Math.round(Math.max(screenWidth, screenHeight) * dpr);
-  return Math.min(3840, Math.max(1920, physicalLongEdge));
 }
 
 function blobToDataUrl(blob) {
@@ -172,7 +164,7 @@ export const bingWallpaperProvider = {
   },
 
   async downloadImage(item, signal) {
-    const maxEdge = getTargetBingMaxEdge();
+    const maxEdge = getTargetWallpaperMaxEdge();
     const safeUhd = maxEdge > 1920 ? resolveBingUrl(item?.uhdImageUrl) : '';
     const safeFallback = resolveBingUrl(item?.imageUrl);
     if (safeUhd && safeUhd !== safeFallback) {

@@ -514,7 +514,7 @@
       let text = (DICT[state.lang] && DICT[state.lang][key]) || DICT.en[key] || key;
       if (vars) {
         for (const [k, v] of Object.entries(vars)) {
-          text = text.replaceAll(`{${k}}`, v);
+          text = text.replaceAll(`{${k}}`, () => String(v));
         }
       }
       return text;

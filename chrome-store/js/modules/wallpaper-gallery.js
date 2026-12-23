@@ -10,7 +10,7 @@ import {
   syncSegmentedIndicator,
 } from './modal.js';
 import { showToast } from './toast.js';
-import { analyzeWallpaperImage, compressImage } from './wallpaper-view.js';
+import { analyzeWallpaperImage, compressImage, getTargetWallpaperMaxEdge } from './wallpaper-view.js';
 
 export function initWallpaperGallery({
   settings,
@@ -688,7 +688,7 @@ export function initWallpaperGallery({
   }
 
   function isWallpaperFile(file) {
-    return /\.(jpg|jpeg|png|webp|gif|bmp|svg)$/i.test(file.name) || /^image\//i.test(file.type || '');
+    return /\.(jpg|jpeg|png|webp|avif|gif|bmp|svg)$/i.test(file.name) || /^image\//i.test(file.type || '');
   }
 
   async function importWallpaperFiles(fileList, source) {
@@ -747,7 +747,7 @@ export function initWallpaperGallery({
             reader.onerror = () => reject(reader.error);
             reader.readAsDataURL(file);
           });
-          const processed = await compressImage(dataUrl, 1920);
+          const processed = await compressImage(dataUrl, getTargetWallpaperMaxEdge());
           if (!wallpaperPolicy.validateFile(file, processed.sourceWidth, processed.sourceHeight).ok) {
             limited += 1;
             continue;

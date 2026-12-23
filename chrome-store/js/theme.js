@@ -7,9 +7,30 @@
   const CLOCK_SIZES = ['compact', 'normal', 'large'];
   const DEFAULT_CLOCK_SIZE = 'normal';
   const CLOCK_RENDER_SCHEMA_VERSION = 2;
-  const DEFAULT_OVERLAY_STRENGTH = 5;
-  const { defaultReadabilityStrength, normalizeReadabilityStrength } = window.__willowPreferences;
-  const DEFAULT_SHADOW_STRENGTH = 20;
+  const DEFAULT_OVERLAY_STRENGTH = window.__willowPreferences?.defaultOverlayStrength ?? 5;
+  const defaultReadabilityStrength = window.__willowPreferences?.defaultReadabilityStrength ?? 100;
+  const DEFAULT_SHADOW_STRENGTH = window.__willowPreferences?.defaultShadowStrength ?? 20;
+  const normalizeReadabilityStrength = window.__willowPreferences?.normalizeReadabilityStrength
+    || ((value) => {
+      if (value == null || value === '') return defaultReadabilityStrength;
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric)) return defaultReadabilityStrength;
+      return Math.round(Math.min(100, Math.max(0, numeric)) / 5) * 5;
+    });
+  const normalizeOverlayStrength = window.__willowPreferences?.normalizeOverlayStrength
+    || ((value) => {
+      if (value == null || value === '') return DEFAULT_OVERLAY_STRENGTH;
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric)) return DEFAULT_OVERLAY_STRENGTH;
+      return Math.round(Math.min(50, Math.max(0, numeric)) / 5) * 5;
+    });
+  const normalizeShadowStrength = window.__willowPreferences?.normalizeShadowStrength
+    || ((value) => {
+      if (value == null || value === '') return DEFAULT_SHADOW_STRENGTH;
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric)) return DEFAULT_SHADOW_STRENGTH;
+      return Math.round(Math.min(50, Math.max(0, numeric)) / 5) * 5;
+    });
   const DOT_GLYPHS = {
     0: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
     1: ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
@@ -827,8 +848,7 @@
 
   // Use the same slider and cached wallpaper tone before and after image decode.
   function applyWallpaperClockShadow(strength = DEFAULT_SHADOW_STRENGTH) {
-    const raw = strength == null || strength === '' ? DEFAULT_SHADOW_STRENGTH : Number(strength);
-    const scale = (Number.isFinite(raw) ? Math.max(0, raw) : DEFAULT_SHADOW_STRENGTH) / 25;
+    const scale = normalizeShadowStrength(strength) / 25;
     const isDarkTime = html.dataset.startupWallpaperTimeTone === 'dark'
       || document.body?.dataset?.wallpaperTimeTone === 'dark';
     const rgb = html.style.getPropertyValue('--wallpaper-protection-rgb').trim()
@@ -878,8 +898,7 @@
         }
       }
       if (active?.id) window.__wallpaperAssets?.preload?.(active.id);
-      const rawOverlay = Number(settings.overlayStrength ?? DEFAULT_OVERLAY_STRENGTH);
-      const overlayStrength = Number.isFinite(rawOverlay) ? Math.min(100, Math.max(0, rawOverlay)) : DEFAULT_OVERLAY_STRENGTH;
+      const overlayStrength = normalizeOverlayStrength(settings.overlayStrength);
       html.style.setProperty('--startup-overlay-strength', overlayStrength / 100);
       const readabilityStrength = normalizeReadabilityStrength(settings.readabilityStrength);
       const readabilityScale = readabilityStrength / 100;
@@ -957,7 +976,9 @@
     defaultReadabilityStrength,
     defaultShadowStrength: DEFAULT_SHADOW_STRENGTH,
     applyWallpaperClockShadow,
+    normalizeOverlayStrength,
     normalizeReadabilityStrength,
+    normalizeShadowStrength,
     setClockStyle,
     setClockSize,
     searchGlassStyles: SEARCH_GLASS_STYLES,

@@ -3,6 +3,10 @@
   const FIELD_PREFIX = 'newtab-setting:';
   const READABILITY_STEP = 5;
   const DEFAULT_READABILITY_STRENGTH = 100;
+  const OVERLAY_STEP = 5;
+  const DEFAULT_OVERLAY_STRENGTH = 5;
+  const SHADOW_STEP = 5;
+  const DEFAULT_SHADOW_STRENGTH = 20;
   const FIELDS = [
     'bgColor', 'lightPalette', 'darkPalette', 'searchGlassStyle',
     'font', 'overlayStrength', 'readabilityStrength', 'shadowStrength', 'tabTitle',
@@ -14,11 +18,45 @@
   let legacyRaw;
   let legacySettings = {};
 
-  function normalizeReadabilityStrength(value) {
-    if (value == null || value === '') return DEFAULT_READABILITY_STRENGTH;
+  function normalizeSteppedRange(value, { min, max, step, fallback }) {
+    if (value == null || value === '') return fallback;
     const numeric = Number(value);
-    if (!Number.isFinite(numeric)) return DEFAULT_READABILITY_STRENGTH;
-    return Math.round(Math.min(100, Math.max(0, numeric)) / READABILITY_STEP) * READABILITY_STEP;
+    if (!Number.isFinite(numeric)) return fallback;
+    return Math.round(Math.min(max, Math.max(min, numeric)) / step) * step;
+  }
+
+  function normalizeReadabilityStrength(value) {
+    return normalizeSteppedRange(value, {
+      min: 0,
+      max: 100,
+      step: READABILITY_STEP,
+      fallback: DEFAULT_READABILITY_STRENGTH,
+    });
+  }
+
+  function normalizeOverlayStrength(value) {
+    return normalizeSteppedRange(value, {
+      min: 0,
+      max: 50,
+      step: OVERLAY_STEP,
+      fallback: DEFAULT_OVERLAY_STRENGTH,
+    });
+  }
+
+  function normalizeShadowStrength(value) {
+    return normalizeSteppedRange(value, {
+      min: 0,
+      max: 50,
+      step: SHADOW_STEP,
+      fallback: DEFAULT_SHADOW_STRENGTH,
+    });
+  }
+
+  function normalizeFieldValue(field, value) {
+    if (field === 'readabilityStrength') return normalizeReadabilityStrength(value);
+    if (field === 'overlayStrength') return normalizeOverlayStrength(value);
+    if (field === 'shadowStrength') return normalizeShadowStrength(value);
+    return value;
   }
 
   function readLegacy() {
@@ -36,13 +74,23 @@
   }
 
   function readEntry(field) {
-    const raw = localStorage.getItem(FIELD_PREFIX + field);
-    let entry = raw === null ? null : JSON.parse(raw);
-    if (!entry || !Object.hasOwn(entry, 'value')) {
+    let entry = null;
+    try {
+      const raw = localStorage.getItem(FIELD_PREFIX + field);
+      if (raw !== null) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'value')) {
+          entry = { value: parsed.value, version: parsed.version ?? '' };
+        }
+      }
+    } catch (_) {
+      entry = null;
+    }
+    if (!entry) {
       entry = { value: readLegacy()[field], version: '' };
     }
-    if (field === 'readabilityStrength' && entry.value !== undefined) {
-      entry.value = normalizeReadabilityStrength(entry.value);
+    if (entry.value !== undefined) {
+      entry.value = normalizeFieldValue(field, entry.value);
     }
     return entry;
   }
@@ -64,7 +112,7 @@
 
   function write(field, value) {
     localStorage.setItem(FIELD_PREFIX + field, JSON.stringify({
-      value: field === 'readabilityStrength' ? normalizeReadabilityStrength(value) : value,
+      value: normalizeFieldValue(field, value),
       version: crypto.randomUUID(),
     }));
     notify(field);
@@ -85,18 +133,31 @@
         return metadata;
       });
     }
-    localStorage.setItem(LEGACY_KEY, JSON.stringify(next));
+    try {
+      const serialized = JSON.stringify(next);
+      localStorage.setItem(LEGACY_KEY, serialized);
+      legacyRaw = serialized;
+      legacySettings = next;
+    } catch (_) {}
   }
 
   window.addEventListener('storage', (event) => {
-    if (event.storageArea !== localStorage) return;
+    try {
+      if (event.storageArea !== localStorage) return;
+    } catch (_) {
+      return;
+    }
     if (event.key === null) notify(null);
     else if (event.key.startsWith(FIELD_PREFIX)) notify(event.key.slice(FIELD_PREFIX.length));
   });
 
   window.__willowPreferences = {
     defaultReadabilityStrength: DEFAULT_READABILITY_STRENGTH,
+    defaultOverlayStrength: DEFAULT_OVERLAY_STRENGTH,
+    defaultShadowStrength: DEFAULT_SHADOW_STRENGTH,
     normalizeReadabilityStrength,
+    normalizeOverlayStrength,
+    normalizeShadowStrength,
     readLegacy,
     readEntry,
     read,

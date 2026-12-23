@@ -7,6 +7,14 @@ const WALLPAPER_MOTTO_TARGET = 5.05;
 // Stay safely below Chromium's 2 MiB (2,097,152 B) CSS custom property limit (CSSVariableData::kMaxVariableBytes).
 const MAX_CSS_WALLPAPER_VAR_CHARS = 1_500_000;
 
+export function getTargetWallpaperMaxEdge() {
+  const screenWidth = Number(globalThis.screen?.width) || 1920;
+  const screenHeight = Number(globalThis.screen?.height) || 1080;
+  const dpr = Math.max(1, Number(globalThis.devicePixelRatio) || 1);
+  const physicalLongEdge = Math.round(Math.max(screenWidth, screenHeight) * dpr);
+  return Math.min(3840, Math.max(1920, physicalLongEdge));
+}
+
 export async function compressImage(dataUrl, maxEdge = 1920) {
   const wallpaperAssets = window.__wallpaperAssets;
   const policy = window.__willowWallpaperPolicy;
@@ -244,6 +252,18 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
 
   function getReadabilityStrength() {
     return window.__willowPreferences.normalizeReadabilityStrength(settings.readabilityStrength);
+  }
+
+  function getOverlayStrength() {
+    return window.__willowPreferences?.normalizeOverlayStrength
+      ? window.__willowPreferences.normalizeOverlayStrength(settings.overlayStrength)
+      : (Number(settings.overlayStrength) || 0);
+  }
+
+  function getShadowStrength() {
+    return window.__willowPreferences?.normalizeShadowStrength
+      ? window.__willowPreferences.normalizeShadowStrength(settings.shadowStrength)
+      : (Number(settings.shadowStrength) || 0);
   }
 
   function getReadabilityScale() {
@@ -515,7 +535,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       wallpaperId: activeWallpaperId,
       viewport: { ...getStageViewport(), dpr: 1 }, // Sample one pixel per CSS pixel.
       backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
-      overlayAlpha: settings.overlayStrength / 100,
+      overlayAlpha: getOverlayStrength() / 100,
       readability: scale > 0,
       searchLayers: true,
       saturation: searchSaturation(),
@@ -694,7 +714,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     root.style.setProperty('--wallpaper-suggest-control-hover-bg', palette.controlHoverBg);
   }
 
-  function computeAmbientColor(img, overlayStrength = settings.overlayStrength) {
+  function computeAmbientColor(img, overlayStrength = getOverlayStrength()) {
     if (!img || !img.naturalWidth || !img.naturalHeight) return '';
     try {
       const size = 16;
@@ -740,7 +760,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   }
 
   function resolveUnifiedLightSurface(brightness, surfaceAnalysis) {
-    const overlayScale = 1 - settings.overlayStrength / 100;
+    const overlayScale = 1 - getOverlayStrength() / 100;
     const effective = brightness * overlayScale;
     const wholeLight = window.__theme.isLightWallpaperSurface(brightness, effective);
     const surfaceBrightness = surfaceAnalysis ? surfaceAnalysis.brightness : brightness;
@@ -933,7 +953,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         wallpaperId: getActiveWallpaper()?.id || '',
         element: time,
         viewport: getStageViewport(),
-        overlayAlpha: settings.overlayStrength / 100,
+        overlayAlpha: getOverlayStrength() / 100,
         backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
         readability: readabilityScale > 0,
         protectionColor: protection,
@@ -1176,7 +1196,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
         image: activeWallpaperImage,
         wallpaperId: getActiveWallpaper()?.id || '',
         viewport: getStageViewport(),
-        overlayAlpha: settings.overlayStrength / 100,
+        overlayAlpha: getOverlayStrength() / 100,
         backgroundColor: styles.getPropertyValue('--wallpaper-background-color').trim(),
         readability: readabilityScale > 0,
         protectionColor: protection,
@@ -1327,7 +1347,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     const readabilityActive = readabilityStrength > 0;
     const key = wallpaperAssets.getStartupAppearanceKey?.({
       id: active.id,
-      overlayStrength: settings.overlayStrength,
+      overlayStrength: getOverlayStrength(),
       readability: readabilityActive,
       readabilityStrength,
       surfaceMode: 'unified-v1',
@@ -1347,7 +1367,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       readable: readabilityActive,
       timeTone: unifiedTone,
       searchTone: unifiedTone,
-      bgColor: computeAmbientColor(activeWallpaperImage, settings.overlayStrength),
+      bgColor: computeAmbientColor(activeWallpaperImage, getOverlayStrength()),
       vars,
     });
   }
@@ -1378,7 +1398,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
   }
 
   function applyShadowStrength() {
-    const scale = settings.shadowStrength / 25;
+    const shadowStrength = getShadowStrength();
+    const scale = shadowStrength / 25;
     const root = document.documentElement;
     const hasWallpaper = document.body.classList.contains('has-wallpaper');
     const isDark = root.dataset.colorScheme === 'dark';
@@ -1401,7 +1422,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       root.style.setProperty('--input-shadow-focus', scale === 0
         ? 'none'
         : `0 0 0 3px color-mix(in srgb, var(--wallpaper-search-focus-stroke) ${(18 * scale).toFixed(1)}%, transparent), 0 4px 12px rgba(0, 0, 0, ${(0.24 * scale).toFixed(3)}), 0 14px 36px rgba(0, 0, 0, ${(0.22 * scale).toFixed(3)})`);
-      window.__theme.applyWallpaperClockShadow(settings.shadowStrength);
+      window.__theme.applyWallpaperClockShadow(shadowStrength);
     } else if (isDark) {
       root.style.setProperty('--input-shadow', scale === 0
         ? 'none'
@@ -1467,7 +1488,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       body.dataset.wallpaperPanelTone = root.dataset.colorScheme;
       body.classList.add('has-wallpaper');
       body.classList.toggle('wallpaper-readable', getReadabilityScale() > 0);
-      root.style.setProperty('--overlay-strength', settings.overlayStrength / 100);
+      root.style.setProperty('--overlay-strength', getOverlayStrength() / 100);
       if (!body.style.getPropertyValue('--wallpaper').trim() && active.id) {
         const seedPreview = wallpaperAssets?.getStartupPreview?.(active.id)
           || wallpaperAssets?.getCachedThumbnail?.(active.id)
