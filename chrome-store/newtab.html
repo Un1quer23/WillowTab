@@ -209,13 +209,16 @@
 
           <section id="wallpaper-library-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-library-tab" tabindex="0" hidden>
             <section class="setting-group setting-card local-settings-card">
-              <div id="local-source-bar" class="wallpaper-source-bar">
-                <span id="local-source-status" class="wallpaper-source-badge"></span>
-                <button id="local-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useThisSource" hidden>使用此来源</button>
+              <div id="local-source-bar" class="wallpaper-source-bar" hidden>
+                <p id="local-source-bar-text" class="settings-inline-hint"></p>
+                <button id="local-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useThisSource">使用此来源</button>
               </div>
 
               <div class="setting-row">
-                <div class="setting-label" data-i18n="settings.switchMode">换图方式</div>
+                <div class="setting-label setting-label-row">
+                  <span data-i18n="settings.switchMode">换图方式</span>
+                  <span id="local-source-status" class="wallpaper-source-badge" hidden></span>
+                </div>
                 <div class="theme-options" id="local-switch-mode-options" role="radiogroup" data-i18n-aria="settings.switchMode" aria-label="换图方式">
                   <button type="button" class="theme-option active" data-local-switch-mode="fixed" data-i18n="settings.switchModeFixed">固定壁纸</button>
                   <button type="button" class="theme-option" data-local-switch-mode="timed" data-i18n="settings.switchModeTimed">定时轮播</button>
@@ -291,13 +294,16 @@
               </div>
 
               <div id="bing-enabled-options" class="bing-enabled-options" hidden>
-                <div id="bing-source-bar" class="wallpaper-source-bar">
-                  <span id="bing-source-status" class="wallpaper-source-badge"></span>
-                  <button id="bing-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useThisSource" hidden>使用此来源</button>
+                <div id="bing-source-bar" class="wallpaper-source-bar" hidden>
+                  <p id="bing-source-bar-text" class="settings-inline-hint"></p>
+                  <button id="bing-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useThisSource">使用此来源</button>
                 </div>
 
                 <div class="setting-row">
-                  <div class="setting-label" data-i18n="settings.switchMode">换图方式</div>
+                  <div class="setting-label setting-label-row">
+                    <span data-i18n="settings.switchMode">换图方式</span>
+                    <span id="bing-source-status" class="wallpaper-source-badge" hidden></span>
+                  </div>
                   <div class="theme-options" id="bing-switch-mode-options" role="radiogroup" data-i18n-aria="settings.switchMode" aria-label="换图方式">
                     <button type="button" class="theme-option active" data-bing-switch-mode="daily" data-i18n="settings.switchModeDaily">每日一图</button>
                     <button type="button" class="theme-option" data-bing-switch-mode="timed" data-i18n="settings.switchModeTimed">定时轮播</button>

@@ -102,6 +102,8 @@ export function initWallpaperBing({
   const bingDisabledCard = document.getElementById('bing-disabled-card');
   const bingEnabledOptions = document.getElementById('bing-enabled-options');
   const bingEnabledControls = document.getElementById('bing-enabled-controls');
+  const bingSourceBar = document.getElementById('bing-source-bar');
+  const bingSourceBarText = document.getElementById('bing-source-bar-text');
   const bingSourceStatus = document.getElementById('bing-source-status');
   const bingUseSourceBtn = document.getElementById('bing-use-source-btn');
   const bingSwitchModeOptions = document.getElementById('bing-switch-mode-options');
@@ -1420,11 +1422,17 @@ export function initWallpaperBing({
     if (bingEnabledControls) bingEnabledControls.hidden = !enabled;
 
     if (bingSourceStatus) {
-      let badgeKey = 'wallpaper.sourceInactive';
-      if (isBingActive) badgeKey = 'wallpaper.sourceCurrent';
-      else if (isSolidColor) badgeKey = 'wallpaper.sourceSolidColor';
-      bingSourceStatus.textContent = t(badgeKey);
+      bingSourceStatus.hidden = !isBingActive;
+      bingSourceStatus.textContent = isBingActive ? t('wallpaper.sourceCurrent') : '';
       bingSourceStatus.classList.toggle('is-active', isBingActive);
+    }
+    if (bingSourceBar) {
+      bingSourceBar.hidden = isBingActive;
+    }
+    if (bingSourceBarText) {
+      bingSourceBarText.textContent = isBingActive
+        ? ''
+        : t(isSolidColor ? 'wallpaper.sourceSolidColor' : 'wallpaper.sourceInactive');
     }
     if (bingUseSourceBtn) {
       bingUseSourceBtn.hidden = isBingActive;

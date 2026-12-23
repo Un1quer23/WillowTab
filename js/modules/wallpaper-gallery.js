@@ -43,6 +43,8 @@ export function initWallpaperGallery({
   const wallpaperFolderBtn = document.getElementById('wallpaper-folder-btn');
   const wallpaperFolderInput = document.getElementById('wallpaper-folder-input');
   const wallpaperGallery = document.getElementById('wallpaper-gallery');
+  const localSourceBar = document.getElementById('local-source-bar');
+  const localSourceBarText = document.getElementById('local-source-bar-text');
   const localSourceStatus = document.getElementById('local-source-status');
   const localUseSourceBtn = document.getElementById('local-use-source-btn');
   const localSwitchModeOptions = document.getElementById('local-switch-mode-options');
@@ -216,11 +218,17 @@ export function initWallpaperGallery({
     const localOrder = settings.localRotationOrder === 'random' ? 'random' : 'sequence';
 
     if (localSourceStatus) {
-      let badgeKey = 'wallpaper.sourceInactive';
-      if (isLocalActive) badgeKey = 'wallpaper.sourceCurrent';
-      else if (isSolidColor) badgeKey = 'wallpaper.sourceSolidColor';
-      localSourceStatus.textContent = t(badgeKey);
+      localSourceStatus.hidden = !isLocalActive;
+      localSourceStatus.textContent = isLocalActive ? t('wallpaper.sourceCurrent') : '';
       localSourceStatus.classList.toggle('is-active', isLocalActive);
+    }
+    if (localSourceBar) {
+      localSourceBar.hidden = isLocalActive;
+    }
+    if (localSourceBarText) {
+      localSourceBarText.textContent = isLocalActive
+        ? ''
+        : t(isSolidColor ? 'wallpaper.sourceSolidColor' : 'wallpaper.sourceInactive');
     }
     if (localUseSourceBtn) {
       localUseSourceBtn.hidden = isLocalActive;
