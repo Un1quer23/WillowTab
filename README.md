@@ -29,7 +29,7 @@ Open the split-stage live-preview settings panel from the **search engine menu �
 
 - **3 search bar glass styles** (`crystal`, `classic`, `minimal`) and shadow strength
 - **3 canvas fonts** (system sans, serif, monospace) isolated from the settings UI font
-- **6 clock styles** (`mono`, `serif`, `sans`, `stacked`, `analog`, `flip`), 12/24-hour format, seconds toggle, 4 subtitle modes, and custom search motto
+- **9 clock styles** (`mono`, `serif`, `sans`, `stacked`, `analog`, `flip`, `swiss`, `dotmatrix`, `editorial`), **3 clock sizes** (`compact`, `normal`, `large`), 12/24-hour format, seconds toggle, and customizable search motto
 - Custom browser tab title
 
 ### Privacy-Friendly
@@ -52,9 +52,9 @@ flowchart TD
     C --> D["color.js<br/>OKLCH contrast solver and legacy HEX migration"]
     B -->|Wallpaper| E["wallpaper-color.js<br/>Actual cover crop at viewport and DPR"]
     E --> F["Final surface composition<br/>Overlay, readability, glass blur and SVG masks"]
-    D --> G["Role-specific contrast checks"]
+    D --> G["Role-specific WCAG AA checks"]
     F --> G
-    H["Targets by role and mode<br/><br/>Static light & dark palettes<br/>Clock: >= 6.0:1 | Flip cards: >= 9.0:1<br/>Input text: >= 7.0:1 | Controls & body: >= 4.5:1<br/><br/>Wallpaper mode<br/>Clock and paired search controls: 4.5:1"] --> G
+    H["Targets by role and mode (WCAG AA)<br/><br/>Static light & dark palettes & panels<br/>Text, clock & flip cards: >= 4.5:1<br/>Borders, controls, accents & focus rings: >= 3.0:1<br/><br/>Wallpaper mode<br/>Large clock & search controls: >= 3.0:1<br/>Small clock details, bar text, menu & suggestions: >= 4.5:1"] --> G
     G --> I["Semantic CSS variables"]
     I --> J["Clock, text and search controls"]
     K["Versioned cache keys and generation tokens"] -. Guard asynchronous analysis .-> E
@@ -62,24 +62,25 @@ flowchart TD
 
 - [`css/style.css`](css/style.css) uses `@layer reset, tokens, base, components, modes, states, utilities;` and defines semantic tokens
   for **6 light presets** and **4 dark presets**, UI panels, three search glass styles, and wallpaper glass. Components consume these
-  semantic roles instead of sharing raw light/dark color values. Across both light and dark static palettes, contrast targets are `>= 6.0:1`
-  for the clock over primary/tertiary canvas backgrounds, `>= 9.0:1` inside flip clock cards, `>= 7.0:1` for search input text, `>= 4.5:1`
-  for primary/secondary canvas text, placeholders, search controls, and accents, and `>= 3.8:1` for the decorative motto; panel chrome enforces
-  `>= 4.5:1` in light mode, `>= 6.0:1` in dark mode, `>= 7.0:1` on toasts, and `>= 10.0:1` self-contrast on the double focus ring.
+  semantic roles instead of sharing raw light/dark color values. Across both light and dark static palettes and UI chrome, contrast targets
+  follow WCAG AA floors: `>= 4.5:1` for clock text, flip cards, search input text, canvas/panel text, placeholders, motto, selected segments,
+  and toasts, and `>= 3.0:1` for borders, Swiss second-hand accents, search controls, accents, range tracks, and double focus rings.
 - [`js/color.js`](js/color.js) exports the curated `LIGHT_PRESETS` and `DARK_PRESETS` tables, OKLCH / WCAG contrast helpers (`readableColor`,
   `minimumContrast`), and `findNearestLightPalette` for deterministic migration of legacy palette IDs and custom HEX colors into the nearest
   light preset.
 - [`js/wallpaper-color.js`](js/wallpaper-color.js) samples the actual `cover` crop at the current viewport and DPR, composites the global
   overlay and readability layer, reproduces the glass blur, and masks the exact SVG control shapes. `solveControlPair` evaluates `#132336`
   and `#f4f8fc` Aero endpoints without injecting local scrims (`scrimAlpha = 0`), picks the shared color that maximizes the lower final-surface
-  contrast of the engine and submit icons (`4.5:1` target for controls and clock text), locks normal-state polarity across hover states, and
-  records best-effort diagnostics when a split surface cannot meet the target.
+  contrast of the engine and submit icons (`3.0:1` WCAG AA floor for large clock text and search controls; `4.5:1` for small clock annotations,
+  search bar text, engine menu, and suggestions), locks normal-state polarity across hover states, and records best-effort diagnostics when a
+  split surface cannot meet the target.
 - Wallpaper analysis cache keys include the image, viewport, overlay, readability settings, blur, solver version, and element geometry.
   [`js/modules/wallpaper-view.js`](js/modules/wallpaper-view.js) guards async image application and surface analysis with incrementing
   `wallpaperApplyToken` and `wallpaperSurfaceAnalysisToken` counters so stale work cannot overwrite newer wallpapers or resized viewports.
 - [`scripts/validate-colors.js`](scripts/validate-colors.js) verifies the `@layer` architecture, removal of legacy unrestricted color inputs
-  and unused tokens, all 6 light + 4 dark static palettes, light/dark panel, toast, and double focus ring contrast, light/dark/split/high-complexity
-  wallpaper solvers, paired shared-color controls with hover polarity lock and zero-scrim diagnostics, and worst-case wallpaper flip clock contrast.
+  and unconsumed non-diagnostic CSS custom properties, all 6 light + 4 dark static palettes, light/dark panel, toast, and double focus ring
+  contrast, light/dark/split/high-complexity wallpaper solvers, paired shared-color controls with hover polarity lock and zero-scrim
+  diagnostics, and worst-case wallpaper flip clock contrast.
 
 ## Install
 
@@ -113,7 +114,7 @@ Manual installation steps:
 
 ### Build Packages
 
-This source builds `WillowTab-v1.7.10.zip` for Chromium-based browsers and `WillowTab-for-Chrome-v1.7.10.zip` for Chrome Web Store submission and review.
+This source builds `WillowTab-v2.0.0.zip` for Chromium-based browsers and `WillowTab-for-Chrome-v2.0.0.zip` for Chrome Web Store submission and review.
 
 ## Project Structure
 
@@ -129,6 +130,7 @@ WillowTab/
 │   └── style.css
 ├── js/
 │   ├── assets.js
+│   ├── clock-renderers.js
 │   ├── color.js
 │   ├── i18n.js
 │   ├── main.js

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check all tracked JS files
+        run: |
+          status=0
+          while IFS= read -r file; do
+            node --check "$file" || status=1
+          done < <(git ls-files -- '*.js')
+          exit "$status"
+
+      - name: Runtime validation
+        run: node scripts/validate-runtime.js
+
+      - name: Color and contrast validation
+        run: node scripts/validate-colors.js
+
+      - name: Verify chrome-store sync is up to date
+        run: |
+          node scripts/build-chrome-store.js
+          git diff --exit-code
+
+      - name: Build and validate release ZIP packages
+        run: |
+          node pack-zip.js generic
+          node pack-zip.js chrome
+          node scripts/validate-release.js

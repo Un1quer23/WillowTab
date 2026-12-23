@@ -246,9 +246,12 @@ function assertPrivacyDisclosure() {
     const html = fs.readFileSync(path.join(root, prefix, 'newtab.html'), 'utf8');
     const i18n = fs.readFileSync(path.join(root, prefix, 'js', 'i18n.js'), 'utf8');
 
-    assert.match(privacy, /datetime="2026-11-19"/, `${label} privacy date is stale`);
+    assert.match(privacy, /datetime="2026-12-23"/, `${label} privacy date is stale`);
     assert.match(privacy, /privacy\.section3_2/, `${label} privacy policy omits Bing wallpaper section`);
+    assert.match(privacy, /未缓存完的当期壁纸图片会在后续打开新标签页时继续补齐/, `${label} privacy policy omits Bing resume-caching disclosure`);
     assert.match(privacy, /privacy\.section4\.li3/, `${label} privacy policy omits the search permission`);
+    assert.match(privacy, /privacy\.section5\.limitedUse/, `${label} privacy policy omits Limited Use disclosure element`);
+    assert.match(privacy, /Chrome Web Store User Data Policy[\s\S]*Limited Use/, `${label} privacy policy omits Chrome Web Store Limited Use compliance text`);
     assert.match(privacy, /prefers-color-scheme:\s*dark/, `${label} privacy policy lacks dark mode styling`);
     assert.match(privacy, /搜索联想开关/, `${label} privacy policy omits the local suggestions setting`);
     assert.match(privacy, /IP 地址和浏览器请求头/, `${label} privacy policy omits routine network information`);
@@ -257,7 +260,14 @@ function assertPrivacyDisclosure() {
     assert.match(html, /settings\.suggestionsDesc">开启后，输入的关键词会发送到当前选择的搜索引擎/);
     assert.match(i18n, /'privacy\.section3_2\.title':/);
     assert.match(i18n, /'privacy\.section4\.li3':/);
-    assert.match(i18n, /November 19, 2026/);
+    assert.match(i18n, /'privacy\.section5\.limitedUse':/);
+    assert.match(i18n, /December 23, 2026/);
+    assert.match(i18n, /resumes caching any remaining images from the current feed on subsequent new tab opens/);
+    assert.match(
+      i18n,
+      /WillowTab handles information strictly to provide its single-purpose new tab functionality and adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements\./,
+      `${label} i18n missing explicit English CWS Limited Use compliance sentence`,
+    );
     assert.match(i18n, /www\.bing\.com/);
     assert.match(i18n, /such as an IP address and browser request headers/);
     assert.doesNotMatch(i18n, /completely offline|no risk of server-side data breaches/);

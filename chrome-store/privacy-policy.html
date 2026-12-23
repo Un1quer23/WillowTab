@@ -32,7 +32,7 @@
 <p class="update-date">
   <span data-i18n="privacy.effectiveLabel">生效日期：</span><time datetime="2026-05-08" data-i18n="privacy.effectiveValue">2026年5月8日</time>
   <span aria-hidden="true">　|　</span>
-  <span data-i18n="privacy.updatedLabel">最后更新：</span><time datetime="2026-11-19" data-i18n="privacy.updatedValue">2026年11月19日</time>
+  <span data-i18n="privacy.updatedLabel">最后更新：</span><time datetime="2026-12-23" data-i18n="privacy.updatedValue">2026年12月23日</time>
 </p>
 
 <h2 data-i18n="privacy.section1.title">一、引言</h2>
@@ -65,7 +65,7 @@
 <p data-i18n="privacy.section3_1.p">当搜索联想开启时，你在搜索框中输入的关键词会直接发送到当前选择的搜索引擎（Google、百度、Bing 或 DuckDuckGo）以获取自动补全建议。通用版默认开启搜索联想，可在设置中关闭；Chrome Web Store 版默认关闭，只有在你主动开启并授权相应主机权限后才会请求建议接口。提交搜索时，支持“浏览器默认”的版本会通过浏览器的默认搜索服务提交查询；手动选择其他搜索引擎时，关键词会直接发送到该搜索服务。WillowTab 不会主动附加账户标识或设备 ID；所选搜索服务仍会接收查询词以及完成 HTTPS 请求所需的常规网络信息（例如 IP 地址和浏览器请求头），并按照其自身的隐私政策处理这些信息。</p>
 
 <h3 data-i18n="privacy.section3_2.title">3.2 必应每日壁纸</h3>
-<p data-i18n="privacy.section3_2.p">通用版默认开启必应每日壁纸，可在设置中随时关闭；Chrome Web Store 版默认关闭，只有在你主动开启并授权 www.bing.com 可选主机权限后才会发起请求。开启后，扩展会直接向 https://www.bing.com 请求最近 8 天的壁纸元数据及图片并缓存在本地 IndexedDB（开启每日自动更新时每个本地自然日最多自动同步一次，或在你点击“刷新”时拉取）。必应服务器会接收完成 HTTPS 请求所需的常规网络信息（如 IP 地址、请求头与语言区域 mkt 参数），其处理适用微软必应的隐私政策。WillowTab 不经过任何开发者中转服务器；关闭该功能后不再发起请求，Chrome Web Store 版还会自动撤销 www.bing.com 权限。</p>
+<p data-i18n="privacy.section3_2.p">通用版默认开启必应每日壁纸，可在设置中随时关闭；Chrome Web Store 版默认关闭，只有在你主动开启并授权 www.bing.com 可选主机权限后才会发起请求。开启后，扩展会直接向 https://www.bing.com 请求最近 8 天的壁纸元数据及图片并缓存在本地 IndexedDB（开启每日自动更新时每个本地自然日最多自动同步一次壁纸列表，未缓存完的当期壁纸图片会在后续打开新标签页时继续补齐，或在你点击“刷新”时拉取）。必应服务器会接收完成 HTTPS 请求所需的常规网络信息（如 IP 地址、请求头与语言区域 mkt 参数），其处理适用微软必应的隐私政策。WillowTab 不经过任何开发者中转服务器；关闭该功能后不再发起请求，Chrome Web Store 版还会自动撤销 www.bing.com 权限。</p>
 
 <h2 data-i18n="privacy.section4.title">四、权限说明</h2>
 <p data-i18n="privacy.section4.p">本扩展在浏览器中声明了以下权限，均仅用于实现核心功能：</p>
@@ -81,6 +81,7 @@
   <li data-i18n="privacy.section5.li2">搜索建议请求直接发往各搜索引擎的公开 API 接口，各搜索引擎的隐私政策请参见其官方网站。</li>
   <li data-i18n-html="privacy.section5.li3">开启必应每日壁纸时，壁纸图片与出处信息直接来自微软必应公开接口（<code>www.bing.com</code>），图片版权归其各自版权方所有。</li>
 </ul>
+<p data-i18n="privacy.section5.limitedUse">WillowTab 严格仅将相关信息用于提供单一用途的新标签页核心功能，并遵守《Chrome 应用商店用户数据政策》（Chrome Web Store User Data Policy），包括其中的有限使用（Limited Use）要求：我们不会向第三方出售用户数据，也不会将任何信息用于个性化广告定向、数据经纪、信用评估或贷款决策。</p>
 
 <h2 data-i18n="privacy.section6.title">六、信息安全</h2>
 <p data-i18n="privacy.section6.p1">所有个性化设置和壁纸数据均存储在浏览器本地沙箱中，受浏览器自身的安全机制保护。WillowTab 不运营用于保存这些设置或壁纸的服务器；搜索建议和搜索提交涉及的查询词则由所选搜索服务处理，其安全和保留方式适用该服务的政策。</p>
