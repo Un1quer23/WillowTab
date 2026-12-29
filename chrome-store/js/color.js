@@ -76,11 +76,18 @@
     return mix(background, foreground, clamp(alpha));
   }
 
+  function linearChannel(channel) {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }
+
+  // ImageData channels are bytes. Keep full precision for fractional composited colors.
+  const linearBytes = Float64Array.from({ length: 256 }, (_, i) => linearChannel(i));
+  function convert(channel) {
+    return linearBytes[channel] ?? linearChannel(channel);
+  }
+
   function relativeLuminance(color) {
-    const convert = (channel) => {
-      const value = channel / 255;
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    };
     return 0.2126 * convert(color.r) + 0.7152 * convert(color.g) + 0.0722 * convert(color.b);
   }
 
