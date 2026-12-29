@@ -268,17 +268,17 @@
     }
   }
 
-  function makeScaledImageDataUrl(image, maxEdge, quality = 0.8) {
+  function makeScaledCanvas(image, maxEdge) {
     const scale = Math.min(1, maxEdge / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/webp', quality);
+    return canvas;
   }
 
   function makeThumbnail(image) {
-    return makeScaledImageDataUrl(image, PREVIEW_SIZE, 0.8);
+    return makeScaledCanvas(image, PREVIEW_SIZE).toDataURL('image/webp', 0.8);
   }
 
   function tryWriteStartupPreview(meta, dataUrl) {
@@ -292,70 +292,57 @@
     }
   }
 
-  function makePreviewDataUrl(image, rawData = '') {
-    try {
-      const safeRaw = normalizeDataUrl(rawData);
-      const rawMaxEdge = image ? Math.max(image.naturalWidth || 0, image.naturalHeight || 0) : 0;
-      if (safeRaw.length > 0 && safeRaw.length <= STARTUP_PREVIEW_MAX_CHARS
-        && (!image || rawMaxEdge <= STARTUP_PREVIEW_MAX_RAW_EDGE)
-        && isSafeImageDataUrl(safeRaw)) {
-        return safeRaw;
-      }
-      if (image && image.naturalWidth > 0 && image.naturalHeight > 0) {
-        for (let i = 0; i < STARTUP_PREVIEW_TIERS.length; i += 1) {
-          const { maxEdge, quality } = STARTUP_PREVIEW_TIERS[i];
-          const encoded = normalizeDataUrl(makeScaledImageDataUrl(image, maxEdge, quality));
-          const isLast = i === STARTUP_PREVIEW_TIERS.length - 1;
-          if (isSafeImageDataUrl(encoded) && (encoded.length <= STARTUP_PREVIEW_MAX_CHARS || isLast)) {
-            return encoded;
-          }
-        }
-      }
-    } catch (_) {}
-    return '';
+  async function encodePreview(image, maxEdge, quality) {
+    const canvas = makeScaledCanvas(image, maxEdge);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+    if (!blob) return '';
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reader.onabort = () => resolve('');
+      reader.readAsDataURL(blob);
+    });
   }
 
-  function saveStartupPreview(id, image, rawData = '') {
-    let bestPreview = '';
-    try {
+  async function makePreviewDataUrl(image, rawData = '', id = '', isCurrent = () => true) {
+    const canSave = () => {
+      if (!isCurrent()) return false;
+      if (!id) return true;
       const cached = readCache(STARTUP_LIBRARY_KEY);
-      const matchesActive = cached?.activeStartupId === id || cached?.activeWallpaperId === id;
-      if (cached?.bgMode !== 'wallpaper' || !matchesActive) return '';
+      return cached?.bgMode === 'wallpaper' && (cached.activeStartupId ?? cached.activeWallpaperId) === id;
+    };
+    let bestPreview = '';
+    function accept(dataUrl, maxEdge) {
+      if (!isSafeImageDataUrl(dataUrl)) return false;
+      if (!bestPreview) bestPreview = dataUrl;
+      return !id || tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: !maxEdge, maxEdge }, dataUrl);
+    }
 
-      // Remove legacy combined JSON entry before writing tiered v3 entries so quota checks reflect real headroom.
-      localStorage.removeItem(STARTUP_PREVIEW_KEY);
-
-      const safeRaw = normalizeDataUrl(rawData);
-      const rawMaxEdge = image ? Math.max(image.naturalWidth || 0, image.naturalHeight || 0) : 0;
-      if (safeRaw.length > 0 && safeRaw.length <= STARTUP_PREVIEW_MAX_CHARS
-        && (!image || rawMaxEdge <= STARTUP_PREVIEW_MAX_RAW_EDGE)) {
-        if (isSafeImageDataUrl(safeRaw)) bestPreview = safeRaw;
-        if (tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: true, maxEdge: 0 }, safeRaw)) {
-          return safeRaw;
+    try {
+      if (!canSave()) return '';
+      if (id) localStorage.removeItem(STARTUP_PREVIEW_KEY);
+      const rawMaxEdge = image ? Math.max(image.naturalWidth, image.naturalHeight) : 0;
+      if (rawData && rawData.length <= STARTUP_PREVIEW_MAX_CHARS && rawMaxEdge <= STARTUP_PREVIEW_MAX_RAW_EDGE) {
+        const raw = normalizeDataUrl(rawData);
+        if (accept(raw, 0)) return raw;
+      }
+      if (image && rawMaxEdge > 0) {
+        for (const { maxEdge, quality } of STARTUP_PREVIEW_TIERS) {
+          const encoded = await encodePreview(image, maxEdge, quality);
+          // Both this page and another tab can replace the selection during encoding.
+          if (!canSave()) return '';
+          if (encoded.length <= STARTUP_PREVIEW_MAX_CHARS && accept(encoded, maxEdge)) return encoded;
         }
       }
-
-      if (image) {
-        for (let i = 0; i < STARTUP_PREVIEW_TIERS.length; i += 1) {
-          const { maxEdge, quality } = STARTUP_PREVIEW_TIERS[i];
-          const encoded = normalizeDataUrl(makeScaledImageDataUrl(image, maxEdge, quality));
-          const isLast = i === STARTUP_PREVIEW_TIERS.length - 1;
-          if (encoded.length <= STARTUP_PREVIEW_MAX_CHARS || isLast) {
-            if (!bestPreview && isSafeImageDataUrl(encoded)) bestPreview = encoded;
-            if (tryWriteStartupPreview({ id, v: STARTUP_PREVIEW_VERSION, isFull: false, maxEdge }, encoded)) {
-              return encoded;
-            }
-          }
-        }
-      }
-
-      clearStartupPreview();
-      return bestPreview;
     } catch (_) {
       // The full image stays in IndexedDB if a preview cannot be stored.
-      clearStartupPreview();
-      return bestPreview;
     }
+    if (id && canSave()) clearStartupPreview();
+    return bestPreview;
+  }
+
+  function saveStartupPreview(id, image, rawData, isCurrent) {
+    return makePreviewDataUrl(image, rawData, id, isCurrent);
   }
 
   function openDB() {
@@ -518,52 +505,30 @@
     return state.onlineWallpapers.filter((item) => item?.hasData);
   }
 
-  function getProtectedBingDateKey(state, records = []) {
-    if (!state?.bingEnabled) return '';
-    const sorted = Array.isArray(records)
-      ? [...records].filter((r) => r?.dateKey).sort((a, b) => String(b.dateKey).localeCompare(String(a.dateKey)))
-      : [];
-    const active = state.activeBingDateKey
-      ? sorted.find((r) => String(r.dateKey) === state.activeBingDateKey)
-      : null;
-    if (active && (isSafeImageAsset(active.data) || active.hasData)) {
-      return String(active.dateKey);
-    }
-    const fallback = sorted.find((r) => isSafeImageAsset(r.data) || r.hasData);
-    if (fallback) return String(fallback.dateKey);
-    return state.activeBingDateKey || '';
+  function selectedCachedKey(items, requested) {
+    const ready = items.filter((item) => item.hasData);
+    return ready.find((item) => item.dateKey === requested)?.dateKey || ready[0]?.dateKey || '';
   }
 
+  function expiredOnlineIds(state, now) {
+    const items = state.onlineWallpapers || [];
+    const protectedKey = state.bingEnabled ? selectedCachedKey(items, state.activeBingDateKey) : '';
+    return new Set(items.filter((item) => item.dateKey !== protectedKey && (
+      now - item.fetchedAt > ONLINE_CACHE_MAX_AGE_MS
+      || now - parseDateKeyMs(item.dateKey) > ONLINE_CACHE_MAX_AGE_MS
+    )).map((item) => item.id));
+  }
+
+  // The library already contains fetchedAt and hasData. Never read all image blobs just to select a card.
   async function pruneExpiredOnlineWallpapers(state, onlineStore, now = Date.now()) {
-    const existingRecords = await resultOf(onlineStore.getAll()) || [];
-    const sortedRecords = existingRecords
-      .filter((rec) => rec?.id)
-      .sort((a, b) => String(b.dateKey || '').localeCompare(String(a.dateKey || '')));
-    const protectedDateKey = getProtectedBingDateKey(state, sortedRecords);
-    const metaIds = new Set((Array.isArray(state.onlineWallpapers) ? state.onlineWallpapers : []).map((w) => w?.id));
-    const surviving = [];
-    let pruned = false;
-
-    for (const rec of sortedRecords) {
-      const ageByFetch = now - (Number(rec.fetchedAt) || now);
-      const dateMs = parseDateKeyMs(rec.dateKey);
-      const ageByDate = Number.isFinite(dateMs) ? (now - dateMs) : 0;
-      const isProtected = Boolean(protectedDateKey && String(rec.dateKey || '') === protectedDateKey);
-      const stale = (ageByFetch > ONLINE_CACHE_MAX_AGE_MS || ageByDate > ONLINE_CACHE_MAX_AGE_MS) && !isProtected;
-      const orphan = !metaIds.has(rec.id) && ageByFetch > ONLINE_CACHE_MAX_AGE_MS && !isProtected;
-      if (stale || orphan) {
-        await resultOf(onlineStore.delete(rec.id));
-        thumbnailCache.delete(rec.id);
-        pruned = true;
-      } else {
-        surviving.push(onlineMetadata(rec));
-      }
+    const expired = expiredOnlineIds(state, now);
+    if (!expired.size) return false;
+    for (const id of expired) {
+      await resultOf(onlineStore.delete(id));
+      thumbnailCache.delete(id);
     }
-
-    if (pruned || (sortedRecords.length > 0 && surviving.length !== (state.onlineWallpapers?.length || 0))) {
-      state.onlineWallpapers = surviving.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
-    }
-    return pruned;
+    state.onlineWallpapers = state.onlineWallpapers.filter((item) => !expired.has(item.id));
+    return true;
   }
 
   function bumpSelectionVersion(state) {
@@ -636,9 +601,7 @@
     const activeLocalId = localList.some((w) => w?.id === rawState.activeWallpaperId)
       ? rawState.activeWallpaperId
       : (localList[0]?.id || '');
-    const activeBingKey = typeof rawState.activeBingDateKey === 'string' && onlineList.some((w) => w.dateKey === rawState.activeBingDateKey)
-      ? rawState.activeBingDateKey
-      : (onlineList.find((w) => w.hasData)?.dateKey || onlineList[0]?.dateKey || '');
+    const activeBingKey = selectedCachedKey(onlineList, rawState.activeBingDateKey);
     const lastSyncDate = typeof rawState.bingLastSyncDate === 'string' && /^\d{8}$/.test(rawState.bingLastSyncDate)
       ? rawState.bingLastSyncDate
       : '';
@@ -756,12 +719,7 @@
     if (!state.bingEnabled && state.wallpaperSource === 'bing') {
       state.wallpaperSource = 'local';
     }
-    if (state.onlineWallpapers.length === 0) {
-      state.activeBingDateKey = '';
-    } else if (!state.activeBingDateKey || !state.onlineWallpapers.some((item) => item.dateKey === state.activeBingDateKey)) {
-      const preferredCached = state.onlineWallpapers.find((item) => item.hasData);
-      state.activeBingDateKey = preferredCached ? preferredCached.dateKey : '';
-    }
+    state.activeBingDateKey = selectedCachedKey(state.onlineWallpapers, state.activeBingDateKey);
 
     const readyBingKeys = getReadyOnlineWallpapers(state).map((item) => item.dateKey);
     const localIds = state.wallpapers.map((item) => item.id);
@@ -846,6 +804,26 @@
     const legacy = legacyState.data || {};
     const isChromeStore = Boolean(window.__willowPreferences?.isChromeStore);
     const bingPrefEntry = window.__willowPreferences?.readEntry?.('bingEnabled') || null;
+    // Recheck under the write lock if another tab repaired the library first.
+    async function isCurrent(saved, store) {
+      if (saved?.schemaVersion !== SCHEMA_VERSION || !Array.isArray(saved.onlineWallpapers)
+        || !Array.isArray(saved.wallpapers)) return false;
+      const keys = await resultOf(store.getAllKeys());
+      const ids = new Set(saved.onlineWallpapers.map((w) => w.id));
+      if (keys.length !== ids.size || keys.some((id) => !ids.has(id)) || expiredOnlineIds(saved, Date.now()).size
+        || saved.activeBingDateKey !== selectedCachedKey(saved.onlineWallpapers, saved.activeBingDateKey)) return false;
+      return true;
+    }
+    const existing = await transact([LIBRARY, ONLINE_WALLPAPERS], 'readonly', async (tx) => {
+      const saved = await resultOf(tx.objectStore(LIBRARY).get(LIBRARY_KEY));
+      if (!await isCurrent(saved, tx.objectStore(ONLINE_WALLPAPERS))) return null;
+      normalizeLibrary(saved);
+      return saved;
+    });
+    if (existing) {
+      if (readStartupLibrary()?.revision !== existing.revision) await refreshStartupLibrary().catch(() => {});
+      return existing;
+    }
     const state = await transact([LIBRARY, WALLPAPERS, ONLINE_WALLPAPERS], 'readwrite', async (tx) => {
       const library = tx.objectStore(LIBRARY);
       const onlineStore = tx.objectStore(ONLINE_WALLPAPERS);
@@ -854,20 +832,12 @@
       const todayKey = getLocalDateKey(new Date(now));
 
       if (current) {
-        let mutated = false;
+        if (await isCurrent(current, onlineStore)) return current;
         const needsSchemaMigration = !Number.isInteger(current.schemaVersion) || current.schemaVersion < SCHEMA_VERSION;
+        // On migration or index drift rebuild summaries from stored records, including orphaned entries.
+        const records = await resultOf(onlineStore.getAll()) || [];
+        current.onlineWallpapers = records.map(onlineMetadata).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
         if (needsSchemaMigration) {
-          // Read raw online records so migration sees exact cached status before pruning or normalization.
-          const existingOnline = await resultOf(onlineStore.getAll()) || [];
-          if (existingOnline.length > 0 && (!Array.isArray(current.onlineWallpapers) || current.onlineWallpapers.length === 0)) {
-            current.onlineWallpapers = existingOnline.map(onlineMetadata);
-          } else if (Array.isArray(current.onlineWallpapers)) {
-            const byId = new Map(existingOnline.map((r) => [r?.id, r]));
-            current.onlineWallpapers = current.onlineWallpapers.map((meta) => {
-              const rec = byId.get(meta?.id);
-              return rec ? onlineMetadata(rec) : onlineMetadata(meta);
-            });
-          }
           migrateLegacyLibraryState(current, {
             now,
             todayKey,
@@ -875,17 +845,11 @@
             bingPrefEntry,
             legacyFailed: legacyState.failed,
           });
-          mutated = true;
         }
-
-        const onlinePruned = await pruneExpiredOnlineWallpapers(current, onlineStore, now);
-        if (onlinePruned) mutated = true;
-
+        await pruneExpiredOnlineWallpapers(current, onlineStore, now);
         normalizeLibrary(current);
-        if (mutated) {
-          current.revision = (Number.isInteger(current.revision) ? current.revision : 1) + 1;
-          await resultOf(library.put(current, LIBRARY_KEY));
-        }
+        current.revision = (Number.isInteger(current.revision) ? current.revision : 1) + 1;
+        await resultOf(library.put(current, LIBRARY_KEY));
         return current;
       }
 
@@ -1007,7 +971,7 @@
       return { ...outcome, state };
     });
     if (result.changed) {
-      await refreshStartupLibrary().catch(() => {});
+      if (!result.intentOnly) await refreshStartupLibrary().catch(() => {});
       libraryUpdates?.postMessage(result.state.revision);
     }
     return result;
@@ -1337,7 +1301,6 @@
       const prevMode = state.bingSwitchMode;
       const prevInterval = state.bingRotationInterval;
       const prevOrder = state.bingRotationOrder;
-      const prevReplenish = state.bingAutoReplenish;
 
       if (Object.hasOwn(patch, 'bingSwitchMode') && ['daily', 'timed', 'fixed'].includes(patch.bingSwitchMode)) {
         if (state.bingSwitchMode !== patch.bingSwitchMode) {
@@ -1375,9 +1338,8 @@
       const modeChanged = state.bingSwitchMode !== prevMode;
       const intervalChanged = state.bingRotationInterval !== prevInterval;
       const orderChanged = state.bingRotationOrder !== prevOrder;
-      const replenishChanged = state.bingAutoReplenish !== prevReplenish;
 
-      if (modeChanged || replenishChanged) {
+      if (modeChanged) {
         bumpSelectionVersion(state);
       }
       if (modeChanged && state.bingSwitchMode === 'daily') {
@@ -1403,6 +1365,17 @@
         state.bingRandomQueue = [];
       }
       return { changed: true };
+    });
+  }
+
+  // Reserve in click order across tabs. Downloads may finish in any order.
+  function beginBingPick(dateKey) {
+    return changeLibrary([], (state) => {
+      if (!state.bingEnabled || !state.onlineWallpapers.some((item) => item.dateKey === dateKey)) {
+        return { changed: false };
+      }
+      bumpSelectionVersion(state);
+      return { changed: true, intentOnly: true };
     });
   }
 
@@ -1515,7 +1488,7 @@
           state.bingLastRotationAt = now;
           return { changed: true };
         }
-        if (!state.bingLastRotationAt) {
+        if (!state.bingLastRotationAt || state.bingLastRotationAt > now + 60_000) {
           state.bingLastRotationAt = now;
           return { changed: true };
         }
@@ -1553,7 +1526,7 @@
         state.localLastRotationAt = now;
         return { changed: true };
       }
-      if (!state.localLastRotationAt) {
+      if (!state.localLastRotationAt || state.localLastRotationAt > now + 60_000) {
         state.localLastRotationAt = now;
         return { changed: true };
       }
@@ -1609,54 +1582,26 @@
     const incomingList = Array.isArray(items) ? items : [];
     return changeLibrary([ONLINE_WALLPAPERS], async (state, tx) => {
       const store = tx.objectStore(ONLINE_WALLPAPERS);
-      const existingRecords = await resultOf(store.getAll()) || [];
-      const byId = new Map();
-      for (const rec of existingRecords) {
-        if (rec?.id) byId.set(rec.id, rec);
-      }
-
+      const byId = new Map(state.onlineWallpapers.map((item) => [item.id, item]));
+      const fields = ['title', 'copyright', 'copyrightLink', 'imageUrl', 'uhdImageUrl'];
       for (const entry of incomingList) {
         if (!entry?.id || !entry?.dateKey) continue;
         const prev = byId.get(entry.id);
+        if (prev && !fields.some((key) => entry[key] && entry[key] !== prev[key])) continue;
+        const record = prev ? await resultOf(store.get(entry.id)) : null;
         const merged = {
-          ...(prev || {}),
+          ...record,
           id: entry.id,
-          provider: entry.provider || 'bing',
+          provider: 'bing',
           dateKey: String(entry.dateKey),
-          title: entry.title || prev?.title || '',
-          copyright: entry.copyright || prev?.copyright || '',
-          copyrightLink: entry.copyrightLink || prev?.copyrightLink || '',
-          imageUrl: entry.imageUrl || prev?.imageUrl || '',
-          uhdImageUrl: entry.uhdImageUrl || prev?.uhdImageUrl || '',
           fetchedAt: prev?.fetchedAt || now,
         };
-        byId.set(merged.id, merged);
+        for (const key of fields) merged[key] = entry[key] || prev?.[key] || '';
+        await resultOf(store.put(merged));
+        byId.set(merged.id, onlineMetadata(merged));
       }
-
-      const sortedAll = Array.from(byId.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
-      const protectedDateKey = getProtectedBingDateKey(state, sortedAll);
-
-      const surviving = [];
-      for (const rec of sortedAll) {
-        const ageByFetch = now - (Number(rec.fetchedAt) || now);
-        const dateMs = parseDateKeyMs(rec.dateKey);
-        const ageByDate = Number.isFinite(dateMs) ? (now - dateMs) : 0;
-        const isProtected = Boolean(protectedDateKey && rec.dateKey === protectedDateKey);
-        const stale = (ageByFetch > ONLINE_CACHE_MAX_AGE_MS || ageByDate > ONLINE_CACHE_MAX_AGE_MS) && !isProtected;
-        if (stale) {
-          await resultOf(store.delete(rec.id));
-          thumbnailCache.delete(rec.id);
-        } else {
-          await resultOf(store.put(rec));
-          surviving.push(onlineMetadata(rec));
-        }
-      }
-
-      state.onlineWallpapers = surviving.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
-      if (state.activeBingDateKey && !state.onlineWallpapers.some((item) => item.dateKey === state.activeBingDateKey)) {
-        const fallback = state.onlineWallpapers.find((item) => item.hasData);
-        state.activeBingDateKey = fallback?.dateKey || '';
-      }
+      state.onlineWallpapers = [...byId.values()].sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      await pruneExpiredOnlineWallpapers(state, store, now);
       if (typeof syncDate === 'string' && syncDate) {
         state.bingLastSyncDate = syncDate;
       }
@@ -1933,6 +1878,7 @@
     reorder,
     setLocalSwitchConfig,
     setBingSwitchConfig,
+    beginBingPick,
     selectBingWallpaper,
     commitDailyBingWallpaper,
     clearBingDailyOverride,

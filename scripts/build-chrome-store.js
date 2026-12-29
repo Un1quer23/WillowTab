@@ -23,6 +23,7 @@ const sharedFiles = [
   'js/modules/theme-picker.js',
   'js/modules/toast.js',
   'js/modules/wallpaper-bing.js',
+  'js/modules/wallpaper-controls.js',
   'js/modules/wallpaper-gallery.js',
   'js/modules/wallpaper-providers/bing.js',
   'js/modules/wallpaper-view.js',

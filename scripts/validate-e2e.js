@@ -6342,6 +6342,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
         bingEnabled: true,
       });
       const imgCounts = [0, 0, 0, 0];
+      const missingHosts = [];
       await ctx404.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         const m = /OHR\.PR33_(\d)_/.exec(route.request().url());
         if (!m) {
@@ -6351,6 +6352,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
         const idx = Number(m[1]);
         imgCounts[idx] += 1;
         if (idx === 1) {
+          missingHosts.push(new URL(route.request().url()).hostname);
           await route.fulfill({ status: 404, headers: corsHeaders, body: 'Not Found' });
           return;
         }
@@ -6364,7 +6366,9 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
         const lib = await window.__wallpaperAssets?.getLibrary?.();
         return (lib?.onlineWallpapers || []).filter((item) => item.hasData).length === 3;
       });
-      assert.deepStrictEqual(imgCounts, [0, 1, 1, 1], `P2-5a: 404 on #2 must allow #3 & #4 to cache, got ${JSON.stringify(imgCounts)}`);
+      assert.deepStrictEqual(imgCounts, [0, 2, 1, 1], `P2-5a: 404 on #2 must allow #3 & #4 to cache, got ${JSON.stringify(imgCounts)}`);
+
+      assert.deepStrictEqual(missingHosts, ['www.bing.com', 'cn.bing.com'], 'Try original host first and only one alternate on 404');
 
       // Open two fresh tabs immediately: shared localStorage per-item backoff must prevent retrying #2
       for (const tabLabel of ['tab2', 'tab3']) {
@@ -6374,7 +6378,7 @@ async function checkPr33ReviewRegressions(browser, baseUrl, errors) {
         await nextTab.waitForTimeout(250);
         await nextTab.close();
       }
-      assert.deepStrictEqual(imgCounts, [0, 1, 1, 1], `P2-5a: fresh tabs must honor shared backoff for 404 image #2, got ${JSON.stringify(imgCounts)}`);
+      assert.deepStrictEqual(imgCounts, [0, 2, 1, 1], `P2-5a: fresh tabs must honor shared backoff for 404 image #2, got ${JSON.stringify(imgCounts)}`);
     } finally {
       await ctx404.close();
     }
@@ -7213,8 +7217,13 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
 
       // Click Use This Source on Local, reload, and verify both sources preserved their independent preferences
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.click('#local-use-source-btn');
+      const modeTop = () => page.$eval('#local-switch-mode-options', (el) => el.offsetTop);
+      await page.focus('#local-use-source-btn');
+      const beforeUse = await modeTop();
+      await page.keyboard.press('Enter');
       await page.waitForSelector('#local-source-status.is-active');
+      assert.strictEqual(await modeTop(), beforeUse, 'Source bar must reserve its height');
+      assert(await page.locator('#local-switch-mode-options .active:focus').count(), 'Local action restores focus');
       await maybeScreenshot(page, `issue34-local-${locale}.png`);
       await page.click('#wallpaper-bing-tab');
       await maybeScreenshot(page, `issue34-bing-${locale}.png`);
@@ -7228,6 +7237,14 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
       assert.strictEqual(reloadedLib.bingSwitchMode, 'timed');
       assert.strictEqual(reloadedLib.bingRotationInterval, '24h');
       assert.strictEqual(reloadedLib.bingAutoReplenish, true);
+      await openSettings(page);
+      await page.click('#settings-tab-wallpaper');
+      await page.waitForSelector('#wallpaper-library-tab.active[aria-current="true"]');
+      await page.click('#wallpaper-bing-tab');
+      await page.focus('#bing-use-source-btn');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('#bing-source-status.is-active');
+      assert(await page.locator('#bing-switch-mode-options .active:focus').count(), 'Bing action restores focus');
     } finally {
       await ctx.close();
     }
@@ -7398,10 +7415,12 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
       // Click Restore Today -> immediately switches back to 20261222 reusing cache (0 feed requests)
       await openSettings(page);
       await page.click('#settings-tab-wallpaper');
-      await page.click('#bing-restore-today-btn');
+      await page.focus('#bing-restore-today-btn');
+      await page.keyboard.press('Enter');
       await waitForAsyncCondition(page, async () => (await window.__wallpaperAssets.getLibrary()).activeBingDateKey === '20261222');
       assert.strictEqual(await page.isHidden('#bing-daily-status-row'), true);
       assert.strictEqual(feedCount, 0, 'Restore Today on already-synced day must reuse cache');
+      assert(await page.locator('#bing-switch-mode-options .active:focus').count(), 'Restore Today restores keyboard focus');
 
       // Override again on Day 1, then advance clock to Day 2 and return to foreground -> auto-follows Day 2!
       await page.click('#bing-gallery .bing-thumb[data-date-key="20261221"] [data-bing-action="activate"]');
@@ -7481,6 +7500,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
   {
     const ctxMig = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
     try {
+      await installMockClock(ctxMig, new Date(2026, 11, 23, 10).getTime());
       const migRequests = [];
       await ctxMig.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
         migRequests.push(route.request().url());
@@ -7838,6 +7858,7 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
     });
     let releaseHungUhd = () => {};
     try {
+      await installMockClock(ctxFallback, new Date(2026, 11, 23, 10).getTime());
       await ctxFallback.addInitScript(() => {
         localStorage.setItem('willowtab-onboarding-v1', '1');
       });
@@ -7887,6 +7908,140 @@ async function checkIssue34WallpaperSwitchModes(browser, baseUrl, errors) {
     } finally {
       releaseHungUhd();
       await ctxFallback.close();
+    }
+  }
+
+  // The peer sees the permission preference before the granting tab has finished its recheck.
+  {
+    const ctx = await createStoreBingContext();
+    try {
+      const [owner, peer] = await Promise.all([ctx.newPage(), ctx.newPage()]);
+      const storeUrl = `${baseUrl}/chrome-store/newtab.html`;
+      const [today] = makeLocalDateKeys(1);
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, (route) => (
+        route.request().url().includes('HPImageArchive')
+          ? route.fulfill({ headers: corsHeaders, json: { images: [{ enddate: today, url: '/th?id=OHR.First_1920x1080.jpg' }] } })
+          : route.fulfill({ headers: corsHeaders, contentType: 'image/png', body: pngA })
+      ));
+      await owner.goto(storeUrl, { waitUntil: 'networkidle' });
+      await owner.evaluate(async () => {
+        await window.__wallpaperAssets.setBingSwitchConfig({ bingSwitchMode: 'fixed' });
+        const contains = chrome.permissions.contains;
+        chrome.permissions.contains = async (...args) => {
+          if (window.__willowPreferences.readEntry('bingEnabled').value && !window.__resumeGrant) {
+            await new Promise((resolve) => { window.__resumeGrant = resolve; });
+          }
+          return contains(...args);
+        };
+      });
+      await peer.goto(storeUrl, { waitUntil: 'networkidle' });
+      await openSettings(owner);
+      await owner.click('#settings-tab-wallpaper');
+      await owner.click('#bing-enable-toggle');
+      await owner.waitForFunction(() => Boolean(window.__resumeGrant));
+      await peer.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await peer.waitForTimeout(120);
+      assert.strictEqual(await peer.evaluate(async () => (await window.__wallpaperAssets.getLibrary()).bingHasEverEnabled), false);
+      await owner.evaluate(() => window.__resumeGrant());
+      await waitForAsyncCondition(peer, async () => {
+        const lib = await window.__wallpaperAssets.getLibrary();
+        return lib.bingHasEverEnabled && lib.bingSwitchMode === 'daily' && lib.activeBingDateKey;
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // Deliberately hold network responses so the order does not depend on machine speed.
+  for (const scenario of ['two-picks', 'auto-pick', 'hidden', 'replenish', 'local-pick']) {
+    const ctx = await setupContext(browser, { locale: 'zh-CN', allowDefaultBing: true });
+    const held = [];
+    const started = new Map();
+    try {
+      const keys = makeLocalDateKeys(3);
+      const auto = scenario === 'auto-pick' || scenario === 'hidden';
+      const local = scenario === 'local-pick';
+      const url = `${baseUrl}/newtab.html`;
+      await seedBingState(ctx, url, {
+        dateKeys: keys, cachedCount: 1,
+        bingSwitchMode: auto ? 'daily' : (scenario === 'replenish' ? 'timed' : 'fixed'),
+        bingDailyAppliedDate: keys[0],
+      });
+      await ctx.route(/^https:\/\/(?:www|cn)\.bing\.com\//, async (route) => {
+        await new Promise((resolve) => {
+          held.push(resolve);
+          const index = Number(/PR33_(\d+)_/.exec(route.request().url())?.[1]);
+          started.get(index)?.();
+        });
+        await route.fulfill({ headers: corsHeaders, contentType: 'image/png', body: pngA }).catch(() => {});
+      });
+      const a = await ctx.newPage();
+      const open = async (p) => {
+        p.on('pageerror', (err) => errors.push(`review ${scenario}: ${err.message}`));
+        await p.goto(url, { waitUntil: 'domcontentloaded' });
+        await openSettings(p);
+        await p.click('#settings-tab-wallpaper');
+        await p.click('#wallpaper-bing-tab');
+      };
+      const pick = async (p, i) => p.click(`#bing-gallery [data-date-key="${keys[i]}"] [data-bing-action="activate"]`);
+      const waitRequest = (i) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`${scenario}: missing image request ${i}`)), 8000);
+        started.set(i, () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+      const first = waitRequest(1);
+      await open(a);
+      if (local) {
+        await a.evaluate(async (base64) => {
+          for (const id of ['local-a', 'local-b']) {
+            await window.__wallpaperAssets.addWallpaper({ id, name: id, data: 'data:image/png;base64,' + base64 }, null, id === 'local-a');
+          }
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, pngA.toString('base64'));
+        await a.waitForSelector('#local-source-status.is-active');
+      }
+      if (!auto) await pick(a, 1);
+      await first;
+      const library = () => a.evaluate(() => window.__wallpaperAssets.getLibrary());
+      if (scenario === 'hidden') {
+        await a.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+      } else if (local || scenario === 'two-picks') {
+        const b = await ctx.newPage();
+        await open(b);
+        if (local) {
+          await b.click('#wallpaper-library-tab');
+          await b.locator('.wallpaper-thumb', { hasText: 'local-b' }).locator('.wallpaper-thumb-main').click();
+        } else {
+          await Promise.all([waitRequest(2), pick(b, 2)]);
+        }
+        await a.waitForSelector('#bing-gallery [aria-busy="true"]', { state: 'detached', timeout: 5000 });
+      } else if (scenario === 'auto-pick') {
+        await Promise.all([waitRequest(1), pick(a, 1)]);
+      } else {
+        await a.click('#bing-auto-replenish-toggle');
+        await waitForAsyncCondition(a, async () => (await window.__wallpaperAssets.getLibrary()).bingAutoReplenish);
+      }
+      held[0]();
+      if (local || scenario === 'hidden') {
+        await a.waitForTimeout(150);
+        const lib = await library();
+        assert.strictEqual(lib.onlineWallpapers[1].hasData, false, scenario + ' must abort stale downloads');
+        if (local) assert.strictEqual(lib.activeWallpaperId, 'local-b');
+        else assert.strictEqual(held.length, 1);
+      } else {
+        if (scenario === 'two-picks') assert.strictEqual((await library()).activeBingDateKey, keys[0]);
+        held[1]?.();
+        await waitForAsyncCondition(a, async (key) => (await window.__wallpaperAssets.getLibrary()).activeBingDateKey === key,
+          keys[scenario === 'two-picks' ? 2 : 1], 6000);
+      }
+    } finally {
+      held.forEach((release) => release());
+      await ctx.close();
     }
   }
 

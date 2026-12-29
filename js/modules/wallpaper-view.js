@@ -15,30 +15,33 @@ export function getTargetWallpaperMaxEdge() {
   return Math.min(3840, Math.max(1920, physicalLongEdge));
 }
 
-export async function compressImage(dataUrl, maxEdge = 1920) {
-  const wallpaperAssets = window.__wallpaperAssets;
-  const policy = window.__willowWallpaperPolicy;
-  if (!wallpaperAssets?.isSafeImageDataUrl?.(dataUrl)) {
-    throw new Error('Unsafe wallpaper image data URL');
-  }
+export async function compressImage(source, maxEdge = 1920) {
+  const assets = window.__wallpaperAssets;
+  const blob = assets.isSafeImageBlob(source);
+  if (!blob && !assets.isSafeImageDataUrl(source)) throw new Error('Unsafe wallpaper asset');
   const image = new Image();
-  image.src = dataUrl;
-  await image.decode();
-  const { naturalWidth: sourceWidth, naturalHeight: sourceHeight } = image;
-  if (!sourceWidth || !sourceHeight) {
-    throw new Error('Invalid wallpaper image dimensions');
+  const url = blob ? URL.createObjectURL(source) : source;
+  try {
+    image.src = url;
+    await image.decode();
+    const { naturalWidth: sourceWidth, naturalHeight: sourceHeight } = image;
+    if (!sourceWidth || !sourceHeight) throw new Error('Invalid wallpaper image dimensions');
+    const maxPixels = window.__willowWallpaperPolicy?.LIMITS?.maxPixels || 64_000_000;
+    if (sourceWidth * sourceHeight > maxPixels) throw new Error('Wallpaper exceeds pixel limit');
+    const longEdge = Math.max(sourceWidth, sourceHeight);
+    if (longEdge <= maxEdge) return { data: source, sourceWidth, sourceHeight, image };
+
+    const scale = maxEdge / longEdge;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale));
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale));
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const data = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.85));
+    if (!data) throw new Error('Wallpaper encoding failed');
+    return { data, sourceWidth, sourceHeight };
+  } finally {
+    if (blob) URL.revokeObjectURL(url);
   }
-  const maxPixels = policy?.LIMITS?.maxPixels || 64_000_000;
-  const longEdge = Math.max(sourceWidth, sourceHeight);
-  if (longEdge <= maxEdge || sourceWidth * sourceHeight > maxPixels) {
-    return { data: dataUrl, sourceWidth, sourceHeight, image };
-  }
-  const scale = maxEdge / longEdge;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(sourceWidth * scale));
-  canvas.height = Math.max(1, Math.round(sourceHeight * scale));
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  return { data: canvas.toDataURL('image/webp', 0.85), sourceWidth, sourceHeight };
 }
 
 function summarizeImageData(imageData, width, height) {
@@ -47,11 +50,16 @@ function summarizeImageData(imageData, width, height) {
   let totalG = 0;
   let totalB = 0;
   const pixels = imageData.data;
-  const samples = [];
+  const samples = new Float64Array(pixels.length / 4);
+  let lowIndex = 0;
+  let highIndex = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     const color = { r: pixels[i], g: pixels[i + 1], b: pixels[i + 2] };
     const value = (0.299 * color.r + 0.587 * color.g + 0.114 * color.b) / 255;
-    samples.push({ value, color });
+    const index = i / 4;
+    samples[index] = value;
+    if (value < samples[lowIndex]) lowIndex = index;
+    if (value >= samples[highIndex]) highIndex = index;
     total += value;
     totalR += color.r;
     totalG += color.g;
@@ -67,14 +75,14 @@ function summarizeImageData(imageData, width, height) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const index = y * width + x;
-      const value = samples[index].value;
+      const value = samples[index];
       variance += (value - brightness) ** 2;
       if (x + 1 < width) {
-        neighborDiff += Math.abs(value - samples[index + 1].value);
+        neighborDiff += Math.abs(value - samples[index + 1]);
         neighborCount++;
       }
       if (y + 1 < height) {
-        neighborDiff += Math.abs(value - samples[index + width].value);
+        neighborDiff += Math.abs(value - samples[index + width]);
         neighborCount++;
       }
     }
@@ -82,17 +90,16 @@ function summarizeImageData(imageData, width, height) {
   const deviation = samples.length ? Math.sqrt(variance / samples.length) : 0;
   const texture = neighborCount ? neighborDiff / neighborCount : 0;
   const complexity = Math.min(1, Math.max(0, deviation * 1.35 + texture * 2.4));
-  const sorted = [...samples].sort((a, b) => a.value - b.value);
-  const lowSample = sorted.length ? sorted[0] : null;
-  const highSample = sorted.length ? sorted[sorted.length - 1] : null;
+  const colorAt = (i) => samples.length
+    ? { r: pixels[4 * i], g: pixels[4 * i + 1], b: pixels[4 * i + 2] } : null;
   return {
     brightness,
     complexity,
     color,
-    lowBrightness: lowSample ? lowSample.value : brightness,
-    highBrightness: highSample ? highSample.value : brightness,
-    lowColor: lowSample ? lowSample.color : color,
-    highColor: highSample ? highSample.color : color,
+    lowBrightness: samples[lowIndex] ?? brightness,
+    highBrightness: samples[highIndex] ?? brightness,
+    lowColor: colorAt(lowIndex),
+    highColor: colorAt(highIndex),
   };
 }
 
@@ -243,7 +250,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
     return true;
   }
 
-  function applyCssWallpaper(rawAsset, decodedImage, previewCandidate = '') {
+  function applyCssWallpaper(rawAsset, previewCandidate = '') {
     const isBlobAsset = Boolean(wallpaperAssets?.isSafeImageBlob?.(rawAsset));
     const normalizedRaw = typeof rawAsset === 'string' ? rawAsset.replace(/\s+/g, '') : '';
     const safeCandidate = typeof previewCandidate === 'string'
@@ -254,15 +261,6 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
       && wallpaperAssets?.isSafeImageDataUrl?.(safeCandidate)
       && setCssWallpaperUrl(safeCandidate, { predecode: safeCandidate !== normalizedRaw })) {
       return true;
-    }
-
-    if (decodedImage) {
-      const generated = wallpaperAssets?.makePreviewDataUrl?.(decodedImage, normalizedRaw) || '';
-      if (generated
-        && generated.length <= MAX_CSS_WALLPAPER_VAR_CHARS
-        && setCssWallpaperUrl(generated, { predecode: generated !== normalizedRaw })) {
-        return true;
-      }
     }
 
     if (normalizedRaw
@@ -1552,7 +1550,7 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           || wallpaperAssets?.getCachedThumbnail?.(active.id)
           || '';
         if (seedPreview) {
-          applyCssWallpaper(seedPreview, null, typeof seedPreview === 'string' ? seedPreview : '');
+          applyCssWallpaper(seedPreview, typeof seedPreview === 'string' ? seedPreview : '');
         }
       }
 
@@ -1647,10 +1645,8 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
           && previousTone === body.dataset.wallpaperTimeTone;
 
-        const savedPreview = decodedImage && needsPreview
-          ? (wallpaperAssets?.saveStartupPreview?.(active.id, decodedImage, rawData) || '')
-          : (active.id ? (wallpaperAssets?.getStartupPreview?.(active.id) || '') : '');
-        applyCssWallpaper(rawAsset, decodedImage, savedPreview);
+        const savedPreview = active.id ? wallpaperAssets?.getStartupPreview?.(active.id) : '';
+        applyCssWallpaper(rawAsset, savedPreview);
         const ambientColor = decodedImage ? computeAmbientColor(decodedImage, 0) : '';
         if (ambientColor) {
           root.style.setProperty('--wallpaper-ambient-color', ambientColor);
@@ -1658,6 +1654,12 @@ export function createWallpaperView({ settings, updateLibrary, onLibraryApplied,
           root.style.removeProperty('--wallpaper-ambient-color');
         }
         showWallpaperImage(stage, decodedImage, canCrossfade);
+        if (decodedImage && needsPreview) {
+          const isCurrent = () => token === wallpaperApplyToken && activeWallpaperId === active.id;
+          wallpaperAssets.saveStartupPreview(active.id, decodedImage, rawData, isCurrent).then((preview) => {
+            if (preview && isCurrent()) setCssWallpaperUrl(preview, { predecode: preview !== rawData });
+          }).catch(() => {});
+        }
         syncWallpaperSurfaceAnalysis(brightness, complexity, token, surfaceAnalysis);
         if (record && needsAnalysis && brightness >= 0) {
           wallpaperAssets.updateAnalysis(active.id, brightness, complexity)

@@ -2649,6 +2649,7 @@
   }
 
   .settings-nav-label {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3468,6 +3469,7 @@
 
   .wallpaper-library-header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
@@ -3492,6 +3494,7 @@
 
   .wallpaper-library-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     min-width: 0;
@@ -3725,12 +3728,12 @@
 
   .wallpaper-source-bar {
     display: flex;
+    min-height: 54px;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    flex-wrap: wrap;
     margin-bottom: 12px;
-    padding: 9px 11px;
+    padding: 7px 11px;
     border-radius: 12px;
     background: color-mix(in srgb, var(--panel-bg-secondary) 72%, transparent);
     border: 1px solid color-mix(in srgb, var(--panel-border) 34%, transparent);
@@ -3738,49 +3741,61 @@
 
   .wallpaper-source-bar .settings-inline-hint {
     margin: 0;
-    flex: 1 1 150px;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--panel-text-primary);
   }
 
-  .wallpaper-source-bar .action-btn {
-    flex: none;
+  .wallpaper-source-bar .action-btn,
+  .bing-daily-status-row .action-btn {
+    max-width: 50%;
+    padding-inline: 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
-  .wallpaper-source-badge {
+  /* Reserve the action slot so switching sources cannot move the controls below. */
+  .wallpaper-source-bar .action-btn[hidden] {
     display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 22px;
-    padding: 2px 9px;
-    border-radius: var(--radius-full);
-    font-size: 0.74rem;
-    font-weight: 500;
-    line-height: 1.2;
-    white-space: nowrap;
-    color: var(--panel-control-secondary);
-    background: color-mix(in srgb, var(--panel-bg-secondary) 78%, transparent);
-    border: 1px solid color-mix(in srgb, var(--panel-border) 42%, transparent);
+    visibility: hidden;
   }
 
-  .wallpaper-source-badge.is-active {
-    color: var(--panel-accent-text);
-    background: color-mix(in srgb, var(--panel-accent-subtle) 82%, transparent);
-    border-color: color-mix(in srgb, var(--panel-accent) 26%, transparent);
+  .wallpaper-tab,
+  .wallpaper-settings-content .theme-option {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
-  .wallpaper-source-badge.is-active::before {
-    content: '';
+  .wallpaper-source-dot.is-active {
     width: 6px;
     height: 6px;
+    margin-inline-end: 5px;
     border-radius: 50%;
-    background: var(--panel-accent);
+    background: currentColor;
     flex: none;
   }
 
-  html[data-color-scheme="dark"] .wallpaper-source-badge.is-active {
-    color: var(--panel-text-primary);
-    background: color-mix(in srgb, var(--panel-accent-subtle) 85%, transparent);
-    border-color: color-mix(in srgb, var(--panel-accent) 34%, transparent);
+  .bing-thumb[aria-busy="true"] .bing-thumb-visual::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--panel-border);
+    border-top-color: var(--panel-accent);
+    border-radius: 50%;
+    animation: bing-downloading 0.8s linear infinite;
+  }
+
+  @keyframes bing-downloading {
+    to { transform: rotate(360deg); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bing-thumb[aria-busy="true"] .bing-thumb-visual::after { animation: none; }
   }
 
   .wallpaper-timed-options {
@@ -3790,8 +3805,7 @@
   }
 
   .wallpaper-source-bar[hidden],
-  .wallpaper-source-badge[hidden],
-  .wallpaper-source-bar .action-btn[hidden],
+  .wallpaper-source-dot[hidden],
   .wallpaper-timed-options[hidden],
   .bing-daily-status-row[hidden] {
     display: none;
@@ -3854,6 +3868,7 @@
 
   .bing-permission-desc {
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--panel-control-secondary);
     font-size: 0.84rem;
     line-height: 1.55;
@@ -5101,6 +5116,12 @@
       padding: 8px 10px;
     }
 
+    .settings-nav-label {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      hyphens: auto;
+    }
+
     .settings-nav-item {
       min-height: 40px;
       padding: 6px 2px;
@@ -5137,6 +5158,11 @@
     .theme-options.compact .theme-option {
       font-size: 0.74rem;
       padding: 6px 3px;
+    }
+
+    .wallpaper-source-bar .action-btn {
+      font-size: 0.81rem;
+      padding-inline: 6px;
     }
 
     .wallpaper-library-count {

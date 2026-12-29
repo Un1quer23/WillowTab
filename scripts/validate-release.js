@@ -254,6 +254,7 @@ function assertVariantSemantics(manifests) {
     'modules/theme-picker.js',
     'modules/toast.js',
     'modules/wallpaper-bing.js',
+    'modules/wallpaper-controls.js',
     'modules/wallpaper-gallery.js',
     'modules/wallpaper-providers/bing.js',
     'modules/wallpaper-view.js',

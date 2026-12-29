@@ -130,15 +130,6 @@ function makeTimeoutError(timeoutMs) {
   });
 }
 
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(reader.error || new Error('Failed to read image blob'));
-    reader.readAsDataURL(blob);
-  });
-}
-
 function isChromeStoreBuild() {
   return Boolean(window.__willowPreferences?.isChromeStore);
 }
@@ -158,13 +149,10 @@ async function getPermittedOrigins() {
 }
 
 function getOrderedOrigins(lang, permittedOrigins) {
-  const allowed = Array.isArray(permittedOrigins) && permittedOrigins.length > 0
-    ? permittedOrigins
-    : [...BING_ALLOWED_ORIGINS];
   const baseOrder = isZhLocale(lang)
     ? [BING_CN_ORIGIN, BING_ORIGIN]
     : [BING_ORIGIN, BING_CN_ORIGIN];
-  const ordered = baseOrder.filter((origin) => allowed.includes(origin));
+  const ordered = baseOrder.filter((origin) => permittedOrigins.includes(origin));
   if (lastWorkingOrigin && ordered.includes(lastWorkingOrigin)) {
     return [lastWorkingOrigin, ...ordered.filter((origin) => origin !== lastWorkingOrigin)];
   }
@@ -229,12 +217,17 @@ export const bingWallpaperProvider = {
         abortErr.name = 'AbortError';
         throw abortErr;
       }
+      if (isChromeStoreBuild() && !(await getPermittedOrigins()).includes(origin)) continue;
+      signal?.throwIfAborted();
       const endpoint = `${origin}/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=${market}`;
       const timeoutCtrl = createTimeoutController(signal, timeoutMs);
       try {
         let response;
         try {
-          response = await fetch(endpoint, { signal: timeoutCtrl.signal, credentials: 'omit' });
+          response = await fetch(endpoint, {
+            signal: timeoutCtrl.signal, credentials: 'omit',
+            redirect: isChromeStoreBuild() ? 'error' : 'follow',
+          });
         } catch (error) {
           if (timeoutCtrl.didTimeout() && !signal?.aborted) {
             throw makeTimeoutError(timeoutMs);
@@ -267,7 +260,6 @@ export const bingWallpaperProvider = {
           }
           throw error;
         }
-        lastWorkingOrigin = finalOrigin;
         const images = Array.isArray(payload?.images) ? payload.images : [];
         const seen = new Set();
         const normalized = [];
@@ -277,6 +269,8 @@ export const bingWallpaperProvider = {
           seen.add(item.dateKey);
           normalized.push(item);
         }
+        if (!normalized.length) throw new Error('Bing archive contained no valid images');
+        lastWorkingOrigin = finalOrigin;
         normalized.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
         return normalized;
       } catch (error) {
@@ -284,9 +278,7 @@ export const bingWallpaperProvider = {
           throw error;
         }
         lastError = error;
-        if (isDeviceOffline()) {
-          throw error;
-        }
+        if (isDeviceOffline() || error?.status === 429) throw error;
       } finally {
         timeoutCtrl.cleanup();
       }
@@ -299,13 +291,20 @@ export const bingWallpaperProvider = {
     if (!safeUrl) {
       throw Object.assign(new Error('Unsafe Bing image URL'), { isItemError: true });
     }
+    if (isChromeStoreBuild() && !(await getPermittedOrigins()).includes(new URL(safeUrl).origin)) {
+      throw Object.assign(new Error('Bing permission not granted'), { isPermissionError: true });
+    }
+    signal?.throwIfAborted();
     const timeoutCtrl = createTimeoutController(signal, timeoutMs);
     let blob;
     let resolvedOrigin = new URL(safeUrl).origin;
     try {
       let response;
       try {
-        response = await fetch(safeUrl, { signal: timeoutCtrl.signal, credentials: 'omit' });
+        response = await fetch(safeUrl, {
+          signal: timeoutCtrl.signal, credentials: 'omit',
+          redirect: isChromeStoreBuild() ? 'error' : 'follow',
+        });
       } catch (error) {
         if (timeoutCtrl.didTimeout() && !signal?.aborted) {
           throw makeTimeoutError(timeoutMs);
@@ -351,11 +350,12 @@ export const bingWallpaperProvider = {
     if (!blob || blob.size <= 0 || blob.size > MAX_BING_IMAGE_BYTES) {
       throw Object.assign(new Error('Bing image size outside allowed limits'), { isItemError: true });
     }
-    const dataUrl = await blobToDataUrl(blob);
+    signal?.throwIfAborted();
     let processed;
     let analyzed;
     try {
-      processed = await compressImage(dataUrl, maxEdge);
+      processed = await compressImage(blob, maxEdge);
+      signal?.throwIfAborted();
       analyzed = await analyzeWallpaperImage(processed.image || processed.data, true);
     } catch (error) {
       if (error && typeof error === 'object') {
@@ -393,47 +393,28 @@ export const bingWallpaperProvider = {
       throw Object.assign(new Error('Bing permission not granted'), { isPermissionError: true });
     }
 
+    // A cached item can outlive a locale change. Try its original, permitted host first.
+    const original = new URL(rawFallback || rawUhd).origin;
+    origins.sort((a, b) => Number(b === original) - Number(a === original));
+    const deadline = Date.now() + uhdTimeoutMs + imageTimeoutMs;
     let lastError = null;
     for (const origin of origins) {
-      const uhdUrl = rawUhd ? rewriteBingOrigin(rawUhd, origin) : '';
-      const fallbackUrl = rawFallback ? rewriteBingOrigin(rawFallback, origin) : '';
-      let originDead = false;
-
-      if (uhdUrl && uhdUrl !== fallbackUrl) {
+      const uhd = rawUhd && rewriteBingOrigin(rawUhd, origin);
+      const standard = rawFallback && rewriteBingOrigin(rawFallback, origin);
+      const attempts = [];
+      if (uhd && uhd !== standard) attempts.push([uhd, uhdTimeoutMs]);
+      if (standard) attempts.push([standard, imageTimeoutMs]);
+      for (const [url, limit] of attempts) {
+        signal?.throwIfAborted();
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw lastError || makeTimeoutError(limit);
         try {
-          return await this.downloadImageAsset(uhdUrl, maxEdge, signal, { timeoutMs: uhdTimeoutMs });
+          return await this.downloadImageAsset(url, maxEdge, signal, { timeoutMs: Math.min(limit, remaining) });
         } catch (error) {
-          if (error?.name === 'AbortError' || signal?.aborted) {
-            throw error;
-          }
+          if (error?.name === 'AbortError' || signal?.aborted || error?.isPermissionError
+            || error?.status === 429 || isDeviceOffline()) throw error;
           lastError = error;
-          if (!fallbackUrl) {
-            if (isDeviceOffline() || (error?.isItemError && !error?.isTimeoutError && !error?.isServerError)) {
-              throw error;
-            }
-            continue;
-          }
-          if (error?.isNetworkError && !error?.isTimeoutError) {
-            if (isDeviceOffline()) throw error;
-            originDead = true;
-          }
-        }
-      }
-
-      if (originDead || !fallbackUrl) continue;
-
-      try {
-        return await this.downloadImageAsset(fallbackUrl, maxEdge, signal, { timeoutMs: imageTimeoutMs });
-      } catch (error) {
-        if (error?.name === 'AbortError' || signal?.aborted) {
-          throw error;
-        }
-        lastError = error;
-        if (isDeviceOffline()) {
-          throw error;
-        }
-        if (error?.isItemError && !error?.isTimeoutError && !error?.isServerError) {
-          throw error;
+          if (error?.isNetworkError && !error.isTimeoutError) break;
         }
       }
     }

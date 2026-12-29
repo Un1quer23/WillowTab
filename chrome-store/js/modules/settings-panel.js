@@ -246,6 +246,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     if (!wallpaperBing?.canAutoNetwork?.(settings)) {
       wallpaperBing?.abortAutoSync?.();
     }
+    wallpaperBing?.cancelSupersededPick(state.bingSelectionVersion);
     if (shouldAbortBingPick) {
       wallpaperBing?.abortPickDownloads?.();
     }
@@ -256,7 +257,12 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
       // A newly visible or longer credit needs its own backdrop sample, even in another tab.
       wallpaperView.updateWallpaperPresentation();
     }
-    if (!panel.hidden) syncUI();
+    if (!panel.hidden && activeCategory === 'appearance' && backgroundChanged) themePicker.syncThemePickerUI();
+    if (!panel.hidden && activeCategory === 'wallpaper') {
+      gallery.renderWallpaperGallery();
+      gallery.syncWallpaperControls();
+      wallpaperBing.syncUI();
+    }
     wallpaperView.scheduleWallpaperRotation();
   }
 
@@ -327,7 +333,6 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     ensureLibrary,
     applyLibrary,
     updateLibrary,
-    onSyncUI: () => syncUI(),
     panel,
   });
 
@@ -508,9 +513,11 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
     }
 
     if (nextCategory === 'wallpaper') {
-      gallery.renderWallpaperGallery();
-      gallery.syncWallpaperControls();
-      wallpaperBing.syncUI();
+      if (categoryChanged || panel.hidden) {
+        const useLocal = settings.bgMode === 'wallpaper' && settings.wallpaperSource === 'local' && settings.wallpapers.length > 0;
+        gallery.setWallpaperSubView(useLocal ? 'library' : 'bing');
+        if (useLocal) wallpaperBing.syncUI();
+      }
     } else if (nextCategory === 'clock') {
       clockSettings.syncClockSettingsUI();
       clockSettings.syncClockSize?.();
@@ -802,6 +809,7 @@ export function initSettingsPanel(searchApi, clockApi, onboardingApi) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       wallpaperView.pauseRotationTimer();
+      wallpaperBing.abortAutoSync();
     } else {
       runForegroundWallpaperChecks();
     }

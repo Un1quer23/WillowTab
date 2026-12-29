@@ -1122,6 +1122,33 @@ async function assertBingProviderSecurity() {
     return { provider, fetchedUrls, permCalls, granted };
   }
 
+  // No permission, no network, even for previously cached URLs.
+  {
+    const { provider, fetchedUrls } = makeProviderSandbox({ isChromeStore: true });
+    await assert.rejects(provider.fetchFeed(), { isPermissionError: true });
+    await assert.rejects(provider.downloadImage(withUrlBase), { isPermissionError: true });
+    await assert.rejects(provider.downloadImageAsset(withUrlBase.imageUrl, 1920), { isPermissionError: true });
+    assert.deepStrictEqual(fetchedUrls, []);
+  }
+  {
+    const { provider, fetchedUrls } = makeProviderSandbox({
+      onFetch: async (url) => ({
+        ok: true, url,
+        json: async () => ({ images: url.includes('cn.bing.com') ? [] : [{ enddate: '20261223', urlbase: '/th?id=OHR.Test' }] }),
+      }),
+    });
+    assert.strictEqual((await provider.fetchFeed('zh-CN')).length, 1);
+    assert.strictEqual(fetchedUrls.length, 2, 'An empty archive must try the other permitted host');
+    const invalid = makeProviderSandbox({
+      onFetch: async (url) => ({ ok: true, url, json: async () => ({ images: [{ url: 'invalid' }] }) }),
+    });
+    await assert.rejects(invalid.provider.fetchFeed(), /no valid images/);
+    assert.strictEqual(invalid.fetchedUrls.length, 2);
+    const throttled = makeProviderSandbox({ onFetch: async () => ({ ok: false, status: 429 }) });
+    await assert.rejects(throttled.provider.downloadImage(withUrlBase), { status: 429 });
+    assert.strictEqual(throttled.fetchedUrls.length, 1, 'Do not switch hosts or resolutions after 429');
+  }
+
   // 1) zh-CN prefers cn.bing.com and falls back to www.bing.com on timeout/error
   {
     const { provider, fetchedUrls } = makeProviderSandbox({
@@ -1751,7 +1778,7 @@ async function assertWallpaperImportHelpers() {
   const gallerySource = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-gallery.js'), 'utf8');
   const viewSource = fs.readFileSync(path.join(root, 'js', 'modules', 'wallpaper-view.js'), 'utf8');
 
-  assert.match(gallerySource, /compressImage\(dataUrl,\s*getTargetWallpaperMaxEdge\(\)\)/, 'Local wallpaper import must use shared getTargetWallpaperMaxEdge()');
+  assert.match(gallerySource, /compressImage\(readableBlob,\s*getTargetWallpaperMaxEdge\(\)\)/, 'Local wallpaper import must use shared getTargetWallpaperMaxEdge()');
   const isWallFnMatch = gallerySource.match(/function isWallpaperFile\(file\)\s*\{[\s\S]*?\}/);
   assert(isWallFnMatch, 'isWallpaperFile helper not found in wallpaper-gallery.js');
   const isWallpaperFile = vm.runInNewContext(`(${isWallFnMatch[0]})`, {});
@@ -1972,6 +1999,10 @@ async function assertBingResumeAndCompliance() {
           applyLibrary(sharedSettings);
           return { changed: true, state: structuredClone(sharedSettings) };
         },
+        async beginBingPick() {
+          sharedSettings.bingSelectionVersion = (Number(sharedSettings.bingSelectionVersion) || 0) + 1;
+          return { changed: true, state: structuredClone(sharedSettings) };
+        },
         async selectBingWallpaper(dateKey, opts = {}) {
           const curSelVer = Number.isInteger(sharedSettings.bingSelectionVersion) ? sharedSettings.bingSelectionVersion : 0;
           if (opts.expectedSelectionVersion !== undefined && curSelVer !== opts.expectedSelectionVersion) {
@@ -2124,6 +2155,8 @@ async function assertBingResumeAndCompliance() {
         },
         enableRadioKeyboard() {},
         syncRadioOptions() {},
+        syncWallpaperSource() {},
+        formatNextSwitchTime: String,
         syncContainerSegmentedIndicators(rootEl, opts) {
           segmentedSyncCalls.push({ id: rootEl?.id || '', opts: opts ? { ...opts } : {} });
         },
@@ -2968,6 +3001,7 @@ async function assertBingLibraryRotation() {
     return {
       get(key) { return req(storeObj.records.get(key)); },
       getAll() { return req(Array.from(storeObj.records.values())); },
+      getAllKeys() { return req(Array.from(storeObj.records.keys())); },
       getKey(key) { return req(storeObj.records.has(key) ? key : undefined); },
       add(val) {
         const key = storeObj.keyPath ? val[storeObj.keyPath] : val.id;
@@ -3309,6 +3343,7 @@ async function assertIssue34MigrationAndRules() {
     let dbVersionCreated = false;
     let currentNow = nowMs;
 
+    const operations = [];
     function makeStoreHandle(storeObj) {
       const req = (value) => {
         const r = { onsuccess: null, onerror: null, result: value };
@@ -3318,6 +3353,7 @@ async function assertIssue34MigrationAndRules() {
       return {
         get(key) { return req(storeObj.records.get(key)); },
         getAll() { return req(Array.from(storeObj.records.values())); },
+        getAllKeys() { return req(Array.from(storeObj.records.keys())); },
         getKey(key) { return req(storeObj.records.has(key) ? key : undefined); },
         add(val) {
           const key = storeObj.keyPath ? val[storeObj.keyPath] : val.id;
@@ -3365,8 +3401,9 @@ async function assertIssue34MigrationAndRules() {
             tx.objectStore = (name) => {
               const rawHandle = makeStoreHandle(dbStores.get(name));
               const wrapped = {};
-              for (const fn of ['get', 'getAll', 'getKey', 'add', 'put', 'delete']) {
+              for (const fn of ['get', 'getAll', 'getAllKeys', 'getKey', 'add', 'put', 'delete']) {
                 wrapped[fn] = (...args) => {
+                  operations.push({ name, mode, fn });
                   const r = { onsuccess: null, onerror: null, result: undefined };
                   ready.then(() => {
                     const inner = rawHandle[fn](...args);
@@ -3452,7 +3489,7 @@ async function assertIssue34MigrationAndRules() {
       return sb.window.__wallpaperAssets;
     }
 
-    return { createClient, localStore, dbStores, advanceMs(ms) { currentNow += ms; } };
+    return { createClient, localStore, dbStores, operations, advanceMs(ms) { currentNow += ms; } };
   }
 
   const now = new Date(2026, 11, 23, 12, 0, 0).getTime();
@@ -3562,6 +3599,22 @@ async function assertIssue34MigrationAndRules() {
     },
   ];
 
+  {
+    const old = { ...matrix[0].v1, activeBingDateKey: '20261223', bingAutoDaily: false };
+    const h = makeHarness({
+      initialV1Library: old,
+      initialOnlineRecords: [{ ...twoBingRecords[0], hasData: false, data: null }, twoBingRecords[1]],
+      initialLocalRecords: twoLocalRecords,
+      bingEnabledPref: { value: true, version: 'v1', failed: false },
+      nowMs: now,
+    });
+    const a = h.createClient();
+    const migrated = await a.initialize('旧壁纸');
+    assert.strictEqual(migrated.activeBingDateKey, '20261222', 'Migrate to the actually visible cached fallback');
+    await a.setOnlineWallpaperAsset('bing:20261223', { data: 'data:image/png;base64,AAAA' });
+    assert.strictEqual((await a.getLibrary()).activeBingDateKey, '20261222', 'Refreshing a fixed gallery must preserve selection');
+  }
+
   for (const tc of matrix) {
     const h = makeHarness({
       initialV1Library: tc.v1,
@@ -3572,7 +3625,10 @@ async function assertIssue34MigrationAndRules() {
     });
     // Concurrent dual-tab initialization must migrate once and stay idempotent on reopen
     const [s1, s2] = await Promise.all([h.createClient().initialize('旧壁纸'), h.createClient().initialize('旧壁纸')]);
+    h.operations.length = 0;
     const s3 = await h.createClient().initialize('旧壁纸');
+    assert(h.operations.every((op) => op.mode === 'readonly' && op.fn !== 'getAll'),
+      'An unchanged v2 library must reopen without a writer or a full image scan');
     assert.strictEqual(s1.schemaVersion, 2, `${tc.name}: schemaVersion must be 2`);
     assert.strictEqual(s2.revision, s1.revision, `${tc.name}: concurrent init must not double-migrate`);
     assert.strictEqual(s3.revision, s1.revision, `${tc.name}: reopen must not double-migrate`);
@@ -3705,6 +3761,24 @@ async function assertIssue34MigrationAndRules() {
     assert.strictEqual(pickCommit.changed, true, 'User Bing pick must not be rejected as stale after background rotateIfDue');
     assert.strictEqual(pickCommit.state.activeBingDateKey, '20261221');
 
+    const earlier = now - 8 * 60 * 60 * 1000;
+    const reset = await a.rotateIfDue(earlier);
+    assert.strictEqual(reset.state.bingLastRotationAt, earlier, 'A large backwards clock change restarts the timer');
+    assert.strictEqual(reset.state.activeBingDateKey, '20261221');
+    assert.strictEqual((await a.rotateIfDue(earlier + 3600000)).changed, true);
+
+    h.operations.length = 0;
+    const first = (await a.beginBingPick('20261222')).state.bingSelectionVersion;
+    const second = (await h.createClient().beginBingPick('20261221')).state.bingSelectionVersion;
+    assert(second > first);
+    const stale = await a.selectBingWallpaper('20261222', { expectedSelectionVersion: first });
+    assert(stale.stale, 'Older response cannot win even if it arrives first');
+    await a.setBingSwitchConfig({ bingAutoReplenish: true });
+    assert((await a.selectBingWallpaper('20261221', { expectedSelectionVersion: second })).changed,
+      'Changing auto-replenishment must not discard a pending manual selection');
+
+    assert(!h.operations.some((op) => op.fn === 'getAll'), 'Picking an image must not scan the Blob store');
+
     // Verify useSource('bing') and initialize() backfill empty activeBingDateKey when cached items exist
     await a.addWallpaper({ id: 'loc-p1', name: 'loc.png', sourcePath: 'loc.png', data: 'data:image/png;base64,DDDD' }, null, false);
     await a.useSource('local');
@@ -3751,6 +3825,12 @@ async function assertStartupPreviewAndPreload() {
 
   let oversize960 = false;
   const sandbox = {
+    FileReader: class {
+      readAsDataURL(value) {
+        this.result = value;
+        queueMicrotask(() => this.onload());
+      }
+    },
     Date,
     Math,
     JSON,
@@ -3784,7 +3864,10 @@ async function assertStartupPreviewAndPreload() {
           width: 0,
           height: 0,
           getContext() { return { drawImage() {} }; },
-          toDataURL(_mime, quality) {
+          toBlob(callback, _mime, quality) {
+            queueMicrotask(() => callback(this.encode(quality)));
+          },
+          encode(quality) {
             recordedCanvasMaxEdges.push({ w: this.width, h: this.height, quality });
             if (this.width >= 960) {
               return `data:image/webp;base64,${(oversize960 ? 'D' : 'B').repeat(oversize960 ? 130000 : 90000)}`;
@@ -3818,7 +3901,7 @@ async function assertStartupPreviewAndPreload() {
   // 2. Compact rawData (<= 110KB) with natural edge <= 1280px saves directly as v3 isFull & removes legacy key
   const smallImg = { naturalWidth: 960, naturalHeight: 600 };
   const compactRaw = `data:image/webp;base64,${'R'.repeat(1200)}`;
-  assets.saveStartupPreview('wall-hd-1', smallImg, compactRaw);
+  await assets.saveStartupPreview('wall-hd-1', smallImg, compactRaw);
   assert.strictEqual(localStore.has('wallpaper-startup-preview'), false, 'Legacy v1 key must be removed after v3 upgrade');
   assert.strictEqual(assets.getStartupPreview('wall-hd-1'), compactRaw);
   assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
@@ -3827,7 +3910,7 @@ async function assertStartupPreviewAndPreload() {
 
   // 3. Hi-res image (> 1280px) downscales via tiers even if rawData <= 110KB, selecting 960px (90KB)
   const mockImg = { naturalWidth: 2560, naturalHeight: 1440 };
-  assets.saveStartupPreview('wall-hd-1', mockImg, compactRaw);
+  await assets.saveStartupPreview('wall-hd-1', mockImg, compactRaw);
   const downscaledMeta = JSON.parse(localStore.get('wallpaper-startup-preview-meta'));
   assert.strictEqual(downscaledMeta.v, 3);
   assert.strictEqual(downscaledMeta.isFull, false);
@@ -3837,7 +3920,7 @@ async function assertStartupPreviewAndPreload() {
   // 4. Oversized 960px encode (> 110k chars) picks first WebP tier fitting under 110k chars (768px, 75KB)
   oversize960 = true;
   const hugeRaw = `data:image/webp;base64,${'H'.repeat(220000)}`;
-  const savedTieredPreview = assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  const savedTieredPreview = await assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
   const tieredMeta = JSON.parse(localStore.get('wallpaper-startup-preview-meta'));
   assert.strictEqual(tieredMeta.v, 3);
   assert.strictEqual(tieredMeta.isFull, false);
@@ -3846,14 +3929,21 @@ async function assertStartupPreviewAndPreload() {
   assert.strictEqual(savedTieredPreview, assets.getStartupPreview('wall-hd-1'), 'saveStartupPreview must return the compact preview data URL');
   assert.strictEqual(assets.hasCurrentStartupPreview('wall-hd-1'), true);
   assert.strictEqual(
-    assets.makePreviewDataUrl(mockImg, hugeRaw),
+    await assets.makePreviewDataUrl(mockImg, hugeRaw),
     savedTieredPreview,
     'makePreviewDataUrl must generate a compact preview without writing storage',
   );
 
+  const projection = localStore.get('wallpaper-startup-library');
+  const pending = assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  localStore.set('wallpaper-startup-library', JSON.stringify({ ...JSON.parse(projection), activeStartupId: 'bing:20261223' }));
+  assert.strictEqual(await pending, '', 'An old local id must not override a new Bing selection');
+  assert.strictEqual(assets.getStartupPreview('wall-hd-1'), savedTieredPreview);
+  localStore.set('wallpaper-startup-library', projection);
+
   // 5. Exhaustive quota failure leaves storage clean instead of throwing, while returning in-memory preview for CSS backdrop
   quotaLimit = 100;
-  const quotaFallbackPreview = assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
+  const quotaFallbackPreview = await assets.saveStartupPreview('wall-hd-1', mockImg, hugeRaw);
   assert.strictEqual(assets.getStartupPreview('wall-hd-1'), '');
   assert(
     assets.isSafeImageDataUrl(quotaFallbackPreview) && quotaFallbackPreview.length <= 110000,

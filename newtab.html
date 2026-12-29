@@ -202,22 +202,27 @@
 
         <section id="settings-pane-wallpaper" class="settings-content settings-pane wallpaper-settings-content" role="tabpanel" aria-labelledby="settings-tab-wallpaper" tabindex="0" hidden>
           <div id="wallpaper-tabs" class="wallpaper-tabs" role="tablist" data-i18n-aria="settings.wallpaperSettings" aria-label="壁纸设置">
-            <button id="wallpaper-bing-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-bing-panel" tabindex="0" data-wallpaper-tab="bing" data-i18n="settings.wallpaperBing">必应壁纸</button>
-            <button id="wallpaper-library-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-library-panel" tabindex="-1" data-wallpaper-tab="library" data-i18n="settings.wallpaperLibrary">本地壁纸库</button>
+            <button id="wallpaper-bing-tab" class="wallpaper-tab active" type="button" role="tab" aria-selected="true" aria-controls="wallpaper-bing-panel" tabindex="0" data-wallpaper-tab="bing">
+              <span id="bing-source-status" class="wallpaper-source-dot" role="img" data-i18n-aria="wallpaper.sourceCurrent" aria-label="当前使用中" hidden></span>
+              <span data-i18n="settings.wallpaperBing">必应壁纸</span>
+            </button>
+            <button id="wallpaper-library-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-library-panel" tabindex="-1" data-wallpaper-tab="library">
+              <span id="local-source-status" class="wallpaper-source-dot" role="img" data-i18n-aria="wallpaper.sourceCurrent" aria-label="当前使用中" hidden></span>
+              <span data-i18n="settings.wallpaperLibrary">本地壁纸库</span>
+            </button>
             <button id="wallpaper-preferences-tab" class="wallpaper-tab" type="button" role="tab" aria-selected="false" aria-controls="wallpaper-preferences-panel" tabindex="-1" data-wallpaper-tab="preferences" data-i18n="settings.wallpaperPreferences">显示调节</button>
           </div>
 
           <section id="wallpaper-library-panel" class="wallpaper-tab-panel" role="tabpanel" aria-labelledby="wallpaper-library-tab" tabindex="0" hidden>
             <section class="setting-group setting-card local-settings-card">
               <div id="local-source-bar" class="wallpaper-source-bar" hidden>
-                <p id="local-source-bar-text" class="settings-inline-hint"></p>
-                <button id="local-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useThisSource">使用此来源</button>
+                <p id="local-source-bar-text" class="settings-inline-hint" role="status"></p>
+                <button id="local-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useLibrary">改用本地壁纸</button>
               </div>
 
               <div class="setting-row">
                 <div class="setting-label setting-label-row">
                   <span data-i18n="settings.switchMode">换图方式</span>
-                  <span id="local-source-status" class="wallpaper-source-badge" hidden></span>
                 </div>
                 <div class="theme-options" id="local-switch-mode-options" role="radiogroup" data-i18n-aria="settings.switchMode" aria-label="换图方式">
                   <button type="button" class="theme-option active" data-local-switch-mode="fixed" data-i18n="settings.switchModeFixed">固定壁纸</button>
@@ -284,25 +289,25 @@
             <section class="setting-group setting-card bing-settings-card">
               <div class="setting-row">
                 <label class="setting-toggle-row" for="bing-enable-toggle">
-                  <span data-i18n="settings.bingEnable">启用必应壁纸</span>
+                  <span data-i18n="settings.bingEnable">开启必应图库</span>
                   <input type="checkbox" id="bing-enable-toggle" class="setting-switch">
                 </label>
               </div>
 
               <div id="bing-disabled-card" class="bing-disabled-card">
+                <p id="bing-disabled-source" class="settings-inline-hint"></p>
                 <p id="bing-permission-desc" class="bing-permission-desc" data-i18n="bing.permissionDescGeneric"></p>
               </div>
 
               <div id="bing-enabled-options" class="bing-enabled-options" hidden>
                 <div id="bing-source-bar" class="wallpaper-source-bar" hidden>
-                  <p id="bing-source-bar-text" class="settings-inline-hint"></p>
-                  <button id="bing-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useThisSource">使用此来源</button>
+                  <p id="bing-source-bar-text" class="settings-inline-hint" role="status"></p>
+                  <button id="bing-use-source-btn" class="action-btn small" type="button" data-i18n="wallpaper.useBing">改用必应壁纸</button>
                 </div>
 
                 <div class="setting-row">
                   <div class="setting-label setting-label-row">
                     <span data-i18n="settings.switchMode">换图方式</span>
-                    <span id="bing-source-status" class="wallpaper-source-badge" hidden></span>
                   </div>
                   <div class="theme-options" id="bing-switch-mode-options" role="radiogroup" data-i18n-aria="settings.switchMode" aria-label="换图方式">
                     <button type="button" class="theme-option active" data-bing-switch-mode="daily" data-i18n="settings.switchModeDaily">每日一图</button>

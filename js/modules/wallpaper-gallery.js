@@ -9,6 +9,7 @@ import {
   syncRadioOptions,
   syncSegmentedIndicator,
 } from './modal.js';
+import { formatNextSwitchTime, syncWallpaperSource } from './wallpaper-controls.js';
 import { showToast } from './toast.js';
 import { analyzeWallpaperImage, compressImage, getTargetWallpaperMaxEdge } from './wallpaper-view.js';
 
@@ -184,59 +185,26 @@ export function initWallpaperGallery({
     }
   }
 
-  function currentLang() {
-    return window.__i18n?.lang || document.documentElement.lang || 'zh-CN';
-  }
-
-  function formatNextSwitchTime(timestampMs) {
-    if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '';
-    try {
-      return new Intl.DateTimeFormat(currentLang(), {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }).format(new Date(timestampMs));
-    } catch (_) {
-      const d = new Date(timestampMs);
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    }
-  }
-
   function syncWallpaperControls() {
     reconcileState();
     const wallpaperCount = settings.wallpapers.length;
     const allSelected = wallpaperCount > 0 && selectedWallpaperIds.size === wallpaperCount;
-    const isLocalActive = settings.bgMode === 'wallpaper' && settings.wallpaperSource === 'local';
-    const isSolidColor = settings.bgMode === 'color';
+    const isLocalActive = settings.bgMode === 'wallpaper' && settings.wallpaperSource === 'local' && wallpaperCount > 0;
     const localSwitchMode = settings.localSwitchMode === 'timed' ? 'timed' : 'fixed';
     const localInterval = wallpaperAssets.ROTATION_INTERVALS?.[settings.localRotationInterval]
       ? settings.localRotationInterval
       : (wallpaperAssets.DEFAULT_TIMED_INTERVAL || '1h');
     const localOrder = settings.localRotationOrder === 'random' ? 'random' : 'sequence';
 
-    if (localSourceStatus) {
-      localSourceStatus.hidden = !isLocalActive;
-      localSourceStatus.textContent = isLocalActive ? t('wallpaper.sourceCurrent') : '';
-      localSourceStatus.classList.toggle('is-active', isLocalActive);
-    }
-    if (localSourceBar) {
-      localSourceBar.hidden = isLocalActive;
-    }
-    if (localSourceBarText) {
-      localSourceBarText.textContent = isLocalActive
-        ? ''
-        : t(isSolidColor ? 'wallpaper.sourceSolidColor' : 'wallpaper.sourceInactive');
-    }
-    if (localUseSourceBtn) {
-      localUseSourceBtn.hidden = isLocalActive;
-      localUseSourceBtn.disabled = wallpaperCount === 0;
-    }
+    const focusMode = isLocalActive && document.activeElement === localUseSourceBtn;
+    syncWallpaperSource({
+      status: localSourceStatus, bar: localSourceBar, text: localSourceBarText, button: localUseSourceBtn,
+      active: isLocalActive, settings, disabled: wallpaperCount === 0, t,
+    });
     if (localSwitchModeOptions) {
       syncRadioOptions(localSwitchModeOptions, '.theme-option', 'localSwitchMode', localSwitchMode);
     }
+    if (focusMode) localSwitchModeOptions?.querySelector('.active')?.focus({ preventScroll: true });
     const showLocalTimed = localSwitchMode === 'timed';
     const localTimedWasHidden = Boolean(localTimedOptions?.hidden);
     if (localTimedOptions) {
@@ -920,13 +888,7 @@ export function initWallpaperGallery({
 
         try {
           const readableBlob = await normalizeWallpaperBlobForRead(file);
-          const dataUrl = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(readableBlob);
-          });
-          const processed = await compressImage(dataUrl, getTargetWallpaperMaxEdge());
+          const processed = await compressImage(readableBlob, getTargetWallpaperMaxEdge());
           if (!wallpaperPolicy.validateFile(file, processed.sourceWidth, processed.sourceHeight).ok) {
             limited += 1;
             continue;
