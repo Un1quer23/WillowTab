@@ -229,7 +229,10 @@
   }
 
   function surfaceLimits(imageData, mask, surfaceOverlays, lowChannelAdjustment = 0, tail = 0.1) {
-    const samples = [];
+    // Order only the buckets containing the three required percentiles. Keep exact
+    // luminance and insertion order within each bucket, including equal values.
+    const buckets = new Array(256);
+    let count = 0;
     const api = colorApi();
     for (let index = 0; index < imageData.data.length; index += 4) {
       if (mask && mask[index + 3] < 8) continue;
@@ -241,22 +244,31 @@
       surfaceOverlays.forEach((surfaceOverlay) => {
         color = composite(color, surfaceOverlay);
       });
-      samples.push({ color, luminance: api.relativeLuminance(color) });
+      const luminance = api.relativeLuminance(color);
+      const bucket = Math.min(255, Math.floor(luminance * 256));
+      (buckets[bucket] ??= []).push({ color, luminance });
+      count++;
     }
     const fallback = { color: { r: 127, g: 127, b: 127 }, luminance: 0.212 };
-    let lowLimit = fallback;
-    let highLimit = fallback;
-    let medianLimit = fallback;
-    if (samples.length) {
-      samples.sort((a, b) => a.luminance - b.luminance);
-      const last = samples.length - 1;
-      const lowIdx = samples.length >= 16 ? Math.floor(last * tail) : 0;
-      const highIdx = samples.length >= 16 ? Math.ceil(last * (1 - tail)) : last;
-      const midIdx = Math.floor(last * 0.5);
-      lowLimit = samples[lowIdx];
-      highLimit = samples[highIdx];
-      medianLimit = samples[midIdx];
+    const last = count - 1;
+    const targets = [
+      count >= 16 ? Math.floor(last * tail) : 0,
+      Math.floor(last * 0.5),
+      count >= 16 ? Math.ceil(last * (1 - tail)) : last,
+    ];
+    const limits = [];
+    let offset = 0;
+    for (const bucket of buckets) {
+      if (!bucket) continue;
+      const end = offset + bucket.length;
+      if (targets[limits.length] < end) {
+        bucket.sort((a, b) => a.luminance - b.luminance);
+        while (targets[limits.length] < end) limits.push(bucket[targets[limits.length] - offset]);
+        if (limits.length === targets.length) break;
+      }
+      offset = end;
     }
+    const [lowLimit = fallback, medianLimit = fallback, highLimit = fallback] = limits;
     const adjustedLow = lowChannelAdjustment
       ? {
         r: clamp(lowLimit.color.r - lowChannelAdjustment, 0, 255),
@@ -269,7 +281,7 @@
       minLuminance: colorApi().relativeLuminance(adjustedLow),
       maxLuminance: highLimit.luminance,
       medianLuminance: medianLimit.luminance,
-      coveredPixels: samples.length,
+      coveredPixels: count,
       rawMinLuminance: lowLimit.luminance,
     };
   }

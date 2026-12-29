@@ -9,6 +9,7 @@ import {
   syncRadioOptions,
   syncSegmentedIndicator,
 } from './modal.js';
+import { formatNextSwitchTime, syncWallpaperSource } from './wallpaper-controls.js';
 import { showToast } from './toast.js';
 import { analyzeWallpaperImage, compressImage, getTargetWallpaperMaxEdge } from './wallpaper-view.js';
 
@@ -22,6 +23,7 @@ export function initWallpaperGallery({
   wallpaperView,
   onSyncUI,
   onSubViewChange,
+  onLocalSourceActivated,
   panel,
   closeBtn,
 }) {
@@ -42,9 +44,15 @@ export function initWallpaperGallery({
   const wallpaperFolderBtn = document.getElementById('wallpaper-folder-btn');
   const wallpaperFolderInput = document.getElementById('wallpaper-folder-input');
   const wallpaperGallery = document.getElementById('wallpaper-gallery');
-  const wallpaperRotationOptions = document.getElementById('wallpaper-rotation-options');
-  const wallpaperRotationModeOptions = document.getElementById('wallpaper-rotation-mode-options');
-  const wallpaperRotationHint = document.getElementById('wallpaper-rotation-hint');
+  const localSourceBar = document.getElementById('local-source-bar');
+  const localSourceBarText = document.getElementById('local-source-bar-text');
+  const localSourceStatus = document.getElementById('local-source-status');
+  const localUseSourceBtn = document.getElementById('local-use-source-btn');
+  const localSwitchModeOptions = document.getElementById('local-switch-mode-options');
+  const localTimedOptions = document.getElementById('local-timed-options');
+  const localRotationIntervalOptions = document.getElementById('local-rotation-interval-options');
+  const localRotationOrderOptions = document.getElementById('local-rotation-order-options');
+  const localRotationStatus = document.getElementById('local-rotation-status');
   const wallpaperSelectModeBtn = document.getElementById('wallpaper-select-mode-btn');
   const wallpaperManageToolbar = document.getElementById('wallpaper-manage-toolbar');
   const wallpaperSelectedCount = document.getElementById('wallpaper-selected-count');
@@ -179,42 +187,55 @@ export function initWallpaperGallery({
 
   function syncWallpaperControls() {
     reconcileState();
-    const canUseRotation = wallpaperView.hasEnoughWallpapersForRotation();
     const wallpaperCount = settings.wallpapers.length;
     const allSelected = wallpaperCount > 0 && selectedWallpaperIds.size === wallpaperCount;
+    const isLocalActive = settings.bgMode === 'wallpaper' && settings.wallpaperSource === 'local' && wallpaperCount > 0;
+    const localSwitchMode = settings.localSwitchMode === 'timed' ? 'timed' : 'fixed';
+    const localInterval = wallpaperAssets.ROTATION_INTERVALS?.[settings.localRotationInterval]
+      ? settings.localRotationInterval
+      : (wallpaperAssets.DEFAULT_TIMED_INTERVAL || '1h');
+    const localOrder = settings.localRotationOrder === 'random' ? 'random' : 'sequence';
 
-    if (wallpaperRotationOptions) {
-      const rotationUnavailable = !canUseRotation;
-      wallpaperRotationOptions.querySelectorAll('.theme-option').forEach((opt) => {
-        const unavailable = opt.dataset.rotation !== 'off' && rotationUnavailable;
-        opt.disabled = false;
-        opt.setAttribute('aria-disabled', String(unavailable));
-        opt.classList.toggle('is-disabled', unavailable);
-        if (unavailable) opt.setAttribute('aria-describedby', 'wallpaper-rotation-hint');
-        else opt.removeAttribute('aria-describedby');
-      });
-      syncRadioOptions(wallpaperRotationOptions, '.theme-option', 'rotation', settings.wallpaperRotation);
+    const focusMode = isLocalActive && document.activeElement === localUseSourceBtn;
+    syncWallpaperSource({
+      status: localSourceStatus, bar: localSourceBar, text: localSourceBarText, button: localUseSourceBtn,
+      active: isLocalActive, settings, disabled: wallpaperCount === 0, t,
+    });
+    if (localSwitchModeOptions) {
+      syncRadioOptions(localSwitchModeOptions, '.theme-option', 'localSwitchMode', localSwitchMode);
     }
-    if (wallpaperRotationModeOptions) {
-      const modeUnavailable = !canUseRotation || settings.wallpaperRotation === 'off';
-      wallpaperRotationModeOptions.querySelectorAll('.theme-option').forEach((opt) => {
-        opt.disabled = false;
-        opt.setAttribute('aria-disabled', String(modeUnavailable));
-        opt.classList.toggle('is-disabled', modeUnavailable);
-        if (modeUnavailable) opt.setAttribute('aria-describedby', 'wallpaper-rotation-hint');
-        else opt.removeAttribute('aria-describedby');
-      });
-      syncRadioOptions(wallpaperRotationModeOptions, '.theme-option', 'rotationMode', settings.wallpaperRotationMode);
+    if (focusMode) localSwitchModeOptions?.querySelector('.active')?.focus({ preventScroll: true });
+    const showLocalTimed = localSwitchMode === 'timed';
+    const localTimedWasHidden = Boolean(localTimedOptions?.hidden);
+    if (localTimedOptions) {
+      localTimedOptions.hidden = !showLocalTimed;
     }
-    if (wallpaperRotationHint) {
-      let hintKey = '';
-      if (!canUseRotation) {
-        hintKey = settings.wallpaperSource === 'bing' ? 'hint.rotationNeedTwoBing' : 'hint.rotationNeedTwo';
-      } else if (settings.wallpaperRotation === 'off') {
-        hintKey = 'hint.rotationEnableForMode';
+    if (localRotationIntervalOptions) {
+      syncRadioOptions(localRotationIntervalOptions, '.theme-option', 'localRotationInterval', localInterval);
+    }
+    if (localRotationOrderOptions) {
+      syncRadioOptions(localRotationOrderOptions, '.theme-option', 'localRotationOrder', localOrder);
+    }
+    if (localRotationStatus) {
+      if (!showLocalTimed) {
+        localRotationStatus.hidden = true;
+        localRotationStatus.textContent = '';
+      } else if (wallpaperCount < 2) {
+        localRotationStatus.hidden = false;
+        localRotationStatus.textContent = t('hint.rotationPausedLocal');
+      } else if (!isLocalActive) {
+        localRotationStatus.hidden = false;
+        localRotationStatus.textContent = t('hint.rotationInactiveLocal');
+      } else {
+        const intervalMs = wallpaperAssets.ROTATION_INTERVALS?.[localInterval] || 0;
+        const lastAt = Number(settings.localLastRotationAt) || Date.now();
+        const nextText = intervalMs > 0 ? formatNextSwitchTime(lastAt + intervalMs) : '';
+        localRotationStatus.hidden = !nextText;
+        localRotationStatus.textContent = nextText ? t('hint.nextSwitchAt', { time: nextText }) : '';
       }
-      wallpaperRotationHint.hidden = !hintKey;
-      wallpaperRotationHint.textContent = hintKey ? t(hintKey) : '';
+    }
+    if (wallpaperLibraryVisible() && showLocalTimed && localTimedWasHidden && localTimedOptions) {
+      syncContainerSegmentedIndicators(localTimedOptions, { instant: true });
     }
     const isEmpty = wallpaperCount === 0;
     const hideLibraryHeader = wallpaperSelectionMode || isEmpty;
@@ -278,10 +299,14 @@ export function initWallpaperGallery({
   }
 
   function updateThumbElement(thumb, wallpaper, index, total) {
-    const isActive = settings.wallpaperSource !== 'bing' && wallpaper.id === settings.activeWallpaperId;
+    const isActive = settings.bgMode === 'wallpaper'
+      && settings.wallpaperSource === 'local'
+      && wallpaper.id === settings.activeWallpaperId;
+    const isRemembered = !isActive && wallpaper.id === settings.activeWallpaperId;
     const isSelected = selectedWallpaperIds.has(wallpaper.id);
     const displayName = formatWallpaperDisplayName(wallpaper.name);
     thumb.classList.toggle('active', isActive);
+    thumb.classList.toggle('is-remembered', isRemembered);
     thumb.classList.toggle('selected', isSelected);
 
     const mainButton = thumb.querySelector('.wallpaper-thumb-main');
@@ -552,6 +577,10 @@ export function initWallpaperGallery({
     wallpaperSubView = nextView;
     clearFileDropState();
     closeWallpaperAddMenu(false);
+    const targetPanel = nextView === 'preferences'
+      ? wallpaperPreferencesPanel
+      : (nextView === 'library' ? wallpaperLibraryPanel : wallpaperBingPanel);
+    const targetWasHidden = Boolean(targetPanel?.hidden);
     if (wallpaperLibraryPanel) wallpaperLibraryPanel.hidden = nextView !== 'library';
     if (wallpaperBingPanel) wallpaperBingPanel.hidden = nextView !== 'bing';
     if (wallpaperPreferencesPanel) wallpaperPreferencesPanel.hidden = nextView !== 'preferences';
@@ -565,11 +594,12 @@ export function initWallpaperGallery({
       });
       syncSegmentedIndicator(wallpaperTabs);
     }
-    if (nextView === 'preferences' && wallpaperPreferencesPanel) {
-      syncContainerSegmentedIndicators(wallpaperPreferencesPanel, { instant: true });
-    }
     renderWallpaperGallery();
+    syncWallpaperControls();
     onSubViewChange?.(nextView);
+    if (targetPanel && targetWasHidden) {
+      syncContainerSegmentedIndicators(targetPanel, { instant: true });
+    }
   }
 
   function openWallpaperDeleteConfirm(ids, returnFocus = document.activeElement) {
@@ -858,13 +888,7 @@ export function initWallpaperGallery({
 
         try {
           const readableBlob = await normalizeWallpaperBlobForRead(file);
-          const dataUrl = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(readableBlob);
-          });
-          const processed = await compressImage(dataUrl, getTargetWallpaperMaxEdge());
+          const processed = await compressImage(readableBlob, getTargetWallpaperMaxEdge());
           if (!wallpaperPolicy.validateFile(file, processed.sourceWidth, processed.sourceHeight).ok) {
             limited += 1;
             continue;
@@ -999,6 +1023,7 @@ export function initWallpaperGallery({
       toggleWallpaperSelection(id);
       return;
     }
+    onLocalSourceActivated?.();
     updateLibrary(() => wallpaperAssets.activate(id));
   });
 
@@ -1099,22 +1124,42 @@ export function initWallpaperGallery({
     clearWallpaperDragIndicators();
   });
 
-  if (wallpaperRotationOptions) {
-    wallpaperRotationOptions.addEventListener('click', (e) => {
-      const opt = e.target.closest('.theme-option');
-      if (!opt || opt.disabled || opt.getAttribute('aria-disabled') === 'true') return;
-      updateLibrary(() => wallpaperAssets.setRotation({ wallpaperRotation: opt.dataset.rotation }));
+  if (localUseSourceBtn) {
+    localUseSourceBtn.addEventListener('click', () => {
+      onLocalSourceActivated?.();
+      updateLibrary(() => wallpaperAssets.useSource('local'));
     });
-    enableRadioKeyboard(wallpaperRotationOptions, '.theme-option');
   }
 
-  if (wallpaperRotationModeOptions) {
-    wallpaperRotationModeOptions.addEventListener('click', (e) => {
+  if (localSwitchModeOptions) {
+    localSwitchModeOptions.addEventListener('click', (e) => {
       const opt = e.target.closest('.theme-option');
-      if (!opt || opt.disabled || opt.getAttribute('aria-disabled') === 'true') return;
-      updateLibrary(() => wallpaperAssets.setRotation({ wallpaperRotationMode: opt.dataset.rotationMode }));
+      if (!opt || opt.disabled) return;
+      updateLibrary(() => wallpaperAssets.setLocalSwitchConfig({ localSwitchMode: opt.dataset.localSwitchMode }));
     });
-    enableRadioKeyboard(wallpaperRotationModeOptions, '.theme-option');
+    enableRadioKeyboard(localSwitchModeOptions, '.theme-option');
+  }
+
+  if (localRotationIntervalOptions) {
+    localRotationIntervalOptions.addEventListener('click', (e) => {
+      const opt = e.target.closest('.theme-option');
+      if (!opt || opt.disabled) return;
+      updateLibrary(() => wallpaperAssets.setLocalSwitchConfig({
+        localRotationInterval: opt.dataset.localRotationInterval,
+      }));
+    });
+    enableRadioKeyboard(localRotationIntervalOptions, '.theme-option');
+  }
+
+  if (localRotationOrderOptions) {
+    localRotationOrderOptions.addEventListener('click', (e) => {
+      const opt = e.target.closest('.theme-option');
+      if (!opt || opt.disabled) return;
+      updateLibrary(() => wallpaperAssets.setLocalSwitchConfig({
+        localRotationOrder: opt.dataset.localRotationOrder,
+      }));
+    });
+    enableRadioKeyboard(localRotationOrderOptions, '.theme-option');
   }
 
   if (wallpaperSelectModeBtn) {

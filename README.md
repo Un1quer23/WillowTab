@@ -17,7 +17,7 @@ Use the centered search box to start searching quickly. WillowTab supports Googl
 Use a solid color background or wallpapers:
 
 - **Solid color mode** offers **6 curated light palettes** and **4 curated dark palettes** defined as layered semantic tokens; legacy custom HEX colors migrate deterministically in OKLCH space to the nearest light preset on load.
-- **Wallpaper mode** supports local images/folders with batch management, drag reordering, and automatic rotation, plus **Bing Daily Wallpapers** (8-day local cache, attribution link, and one-click save to local library; enabled by default in the generic build and can be turned off anytime in Settings, while the Chrome Web Store build keeps it off by default with on-demand `www.bing.com` permission that is automatically revoked when disabled). WillowTab adapts text, controls, and the search surface to the active wallpaper.
+- **Wallpaper mode** separates switch modes per source: **Local Library** supports image/folder import, batch management, drag reordering, and **Fixed / Timed** rotation (`30m`, `1h`, `2h`, `24h`, sequential or non-repeating shuffle); **Bing Wallpapers** supports mutually exclusive **Daily / Timed (with optional daily auto-replenish) / Fixed** modes, an 8-day local cache (unsaved cache pruned after 14 days except for the currently selected Bing image), attribution link, and one-click save to local library. Automatic Bing requests run only while displaying Bing with permission in Daily mode or Timed mode with auto-replenish enabled (enabled on clean generic installs and opt-in with revocable `www.bing.com` / `cn.bing.com` permissions in Chrome Web Store). WillowTab adapts text, controls, and the search surface to the active wallpaper.
 
 ### Light and Dark Themes
 

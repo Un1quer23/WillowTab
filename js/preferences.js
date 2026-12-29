@@ -205,6 +205,7 @@
     normalizeReadabilityStrength,
     normalizeOverlayStrength,
     normalizeShadowStrength,
+    readLegacyState,
     readLegacy,
     readEntry,
     read,

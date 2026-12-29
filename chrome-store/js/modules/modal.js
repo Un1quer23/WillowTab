@@ -16,9 +16,7 @@ let segmentedResizeObserver = null;
 function ensureSegmentedResizeObserver() {
   if (segmentedResizeObserver || typeof ResizeObserver !== 'function') return segmentedResizeObserver;
   segmentedResizeObserver = new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      syncSegmentedIndicator(entry.target, { instant: true });
-    }
+    syncIndicators(entries.map((entry) => entry.target), true);
   });
   return segmentedResizeObserver;
 }
@@ -48,63 +46,69 @@ function measureSegmentRect(container, active) {
   };
 }
 
-export function syncSegmentedIndicator(container, { instant = false } = {}) {
-  if (!container || typeof container.matches !== 'function' || !container.matches(SEGMENTED_CONTAINER_SELECTOR)) {
-    return;
-  }
+const instantFrames = new WeakMap();
 
-  let indicator = container.querySelector(':scope > .segment-indicator');
-  if (!indicator) {
-    indicator = document.createElement('span');
-    indicator.className = 'segment-indicator';
-    indicator.setAttribute('aria-hidden', 'true');
-    container.prepend(indicator);
-  }
-  container.classList.add('has-segment-indicator');
-
+function syncIndicators(containers, instant) {
+  const visible = [];
   const observer = ensureSegmentedResizeObserver();
-  if (observer && !observedSegmentedContainers.has(container)) {
-    observedSegmentedContainers.add(container);
-    observer.observe(container);
+  for (const container of containers) {
+    if (!container?.matches?.(SEGMENTED_CONTAINER_SELECTOR) || container.closest?.('[hidden]')) continue;
+    let indicator = container.querySelector(':scope > .segment-indicator');
+    if (!indicator) {
+      indicator = document.createElement('span');
+      indicator.className = 'segment-indicator';
+      indicator.setAttribute('aria-hidden', 'true');
+      container.prepend(indicator);
+      container.classList.add('has-segment-indicator');
+    }
+    if (observer && !observedSegmentedContainers.has(container)) {
+      observedSegmentedContainers.add(container);
+      observer.observe(container);
+    }
+    const active = container.querySelector(':scope > .active');
+    if (active) visible.push({ container, active, indicator });
+    else indicator.classList.remove('is-visible');
   }
 
-  const active = container.querySelector(':scope > .active');
-  if (!active) {
-    indicator.classList.remove('is-visible');
-    return;
-  }
-  if (container.offsetWidth <= 0 || active.offsetWidth <= 0 || active.offsetHeight <= 0) {
-    return;
-  }
-
-  const wasVisible = indicator.classList.contains('is-visible');
-  const shouldInstant = instant || !wasVisible || prefersReducedMotion();
-  if (shouldInstant) {
-    container.classList.add('is-indicator-instant');
-    indicator.classList.add('is-instant');
-  }
-
-  const rect = measureSegmentRect(container, active);
-  indicator.style.width = `${rect.width}px`;
-  indicator.style.height = `${rect.height}px`;
-  indicator.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
-  indicator.classList.add('is-visible');
-
-  if (shouldInstant) {
-    void indicator.offsetWidth;
-    indicator.classList.remove('is-instant');
-    container.classList.remove('is-indicator-instant');
+  // Measure the whole group before applying any size/position changes.
+  for (const entry of visible) entry.rect = measureSegmentRect(entry.container, entry.active);
+  for (const { container, indicator, rect } of visible) {
+    if (!rect.width || !rect.height) continue;
+    const snap = instant || !indicator.classList.contains('is-visible') || prefersReducedMotion();
+    const pending = instantFrames.get(indicator);
+    if (pending != null) cancelAnimationFrame(pending);
+    const resume = () => {
+      indicator.classList.remove('is-instant');
+      container.classList.remove('is-indicator-instant');
+      instantFrames.delete(indicator);
+    };
+    if (snap) {
+      container.classList.add('is-indicator-instant');
+      indicator.classList.add('is-instant');
+      instantFrames.set(indicator, requestAnimationFrame(resume));
+    } else if (pending != null) {
+      resume();
+    }
+    // Equal grid tracks can differ by 1/64 px. Animating that difference forces
+    // a layout every frame even though the pill only needs to slide.
+    for (const dimension of ['width', 'height']) {
+      const previous = parseFloat(indicator.style[dimension]);
+      if (snap || !previous || Math.abs(previous - rect[dimension]) >= 0.1) {
+        indicator.style[dimension] = `${rect[dimension]}px`;
+      }
+    }
+    indicator.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
+    indicator.classList.add('is-visible');
   }
 }
 
-export function syncContainerSegmentedIndicators(root, options = {}) {
-  if (!root || typeof root.querySelectorAll !== 'function') return;
-  if (typeof root.matches === 'function' && root.matches(SEGMENTED_CONTAINER_SELECTOR)) {
-    syncSegmentedIndicator(root, options);
-  }
-  root.querySelectorAll(SEGMENTED_CONTAINER_SELECTOR).forEach((container) => {
-    syncSegmentedIndicator(container, options);
-  });
+export function syncSegmentedIndicator(container, { instant = false } = {}) {
+  syncIndicators([container], instant);
+}
+
+export function syncContainerSegmentedIndicators(root, { instant = false } = {}) {
+  if (!root?.querySelectorAll || root.closest?.('[hidden]')) return;
+  syncIndicators([root, ...root.querySelectorAll(SEGMENTED_CONTAINER_SELECTOR)], instant);
 }
 
 export function getFocusableElements(container) {
@@ -231,11 +235,13 @@ export function closeAnimatedLayer(element, overlay, timeout, onDone) {
 export function syncRadioOptions(container, selector, dataKey, selectedValue) {
   if (!container) return;
   const options = Array.from(container.querySelectorAll(selector));
+  let changed = false;
   let tabbableAssigned = false;
   options.forEach((option) => {
     const selected = option.dataset[dataKey] === selectedValue;
-    option.setAttribute('role', 'radio');
-    option.setAttribute('aria-checked', String(selected));
+    if (option.classList.contains('active') !== selected) changed = true;
+    if (option.getAttribute('role') !== 'radio') option.setAttribute('role', 'radio');
+    if (option.getAttribute('aria-checked') !== String(selected)) option.setAttribute('aria-checked', String(selected));
     const tabbable = selected && !option.disabled;
     option.tabIndex = tabbable ? 0 : -1;
     if (tabbable) tabbableAssigned = true;
@@ -245,7 +251,7 @@ export function syncRadioOptions(container, selector, dataKey, selectedValue) {
     const firstEnabled = options.find((option) => !option.disabled);
     if (firstEnabled) firstEnabled.tabIndex = 0;
   }
-  syncSegmentedIndicator(container);
+  if (changed || !observedSegmentedContainers.has(container)) syncSegmentedIndicator(container);
 }
 
 export function enableRadioKeyboard(container, selector) {
